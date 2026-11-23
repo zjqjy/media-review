@@ -1,0 +1,13 @@
+{
+  "feature": "S8-video-shotcraft-test",
+  "title": "video-shotcraft 实测（AI 画面/动效调研：demo 冒烟+真素材技能化→集成建议）",
+  "current": "verified",
+  "updated": "2026-11-23",
+  "stages": {
+    "S8-A": "done",
+    "S8-B": "done",
+    "S8-C": "done",
+    "S8-D": "done"
+  },
+  "verdict": "shotcraft 纯动画方向收录（用户终裁），S10 motion 子技能落地"
+}

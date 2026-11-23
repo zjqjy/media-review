@@ -221,3 +221,14 @@
 - 机制实锤（全部带痛换来）: ①ego 窗口标题=空间名（如 blog-gzh-459763）→win_window.ps1 v2 按标题作用域 restore/minimize/close(WM_CLOSE)，杀进程从流程移除（并行会话保护，用户点名批评后改的）②CDP page.cdp(method,params) 直调 Browser.setWindowBounds 还原/最小化自己窗口；强杀会留「ego 未正确关闭」崩溃弹窗③mp 编辑器=顶层 ProseMirror 非 ueditor iframe；PM 注入必须 ego keyboard.paste({text,html}) 原生粘贴（合成 ClipboardEvent 只进 8 字=placeholder widget 的字数，pms[last] 会抓到 widget，真 body 按 contenteditable!=false 过滤）④appmsg 直连必须带 token；登录判据=URL token+「新的创作」（后台首页也含「扫码登录」字样，文本判据假阴性害跑三轮）⑤插图：工具栏图片菜单的 input[type=file][accept*=gif] 直 setInputFiles 可落图+CDN 自动上传，但光标落位撕占位符留残渣+每图双份未解→人工兜底 ⑥ego 窗口一被最小化 Windows 冻结渲染：真鼠标/chooser/截图全死，DOM 级免疫（S6 契约复证）
 - 流程卫生: 驱动器 page.close 自关窗+取消取消残留=预清场用 WM_CLOSE 温和关（title 作用域）；草稿箱校准期攒 7+ 测试稿待用户批删
 - S7-E 待用户三处终审: ①选帧预览（换帧/删图兜底）②文章（已 commit d637213）③公众号草稿（blog-gzh-231904 传 5 图后终审）
+
+## [2026-11-08] 会话续3: S9 八步管线完整走通 + 用户裁定（talkcraft 不收录，方向改 shotcraft）
+- 用户「安装管线走一遍」→ 真全流程：skill junction 装进 .zcode/skills → ffprobe 补齐（BtbN 构建成功，gyan 两次超时的备选兑现）→ semantic_annotate --init+硬规修正（weight=main/sub、exempt 号召）PASS → SHOTBOOK（三卡 line-by-line/info-term/chapter，beats.json 机器生成零手敲）→ preflight 四轮迭代全过（shots.json 要裸数组/素材裸贴=包 ThemeFrame browser-retro/语义偏离行格式←/零 B-roll FAIL→真挂 R01 冷开场录屏）→ card_lint 3/3 保真 → beat_lint 6/6 Δ=0.000s → render_shots 分段渲（entry/comp 显式传、末镜 end=合成时长断言）→ ⑤-1 样板确认门 AskUserQuestion
+- lint 的 Windows 坑：-I 隔离屏蔽 PYTHONUTF8 → -X utf8 旗标解（坑 #10）
+- 蒙皮轮：用户「风格好丑」→ 风格档定深色科技玻璃三卡蒙皮（card_lint 复验过）→ 再「大字报」→ 复盘=hold 6.5s+scale2 满屏是我的编排锅（卡是一拍不是海报）→ hold 2.5+1.5x 中景面板修正
+- **裁定（终版）**：用户看片后 talkcraft 观感不合意不收录，shotcraft 纯动画方向收录 → S10=motion 子技能基于 shotcraft 抽卡挂 shoot 暂存区；talkcraft skill junction 已撤（测试仓库保留）；许可红线随不收录消解
+
+## [2026-11-23] 会话: S8 验收收录（/goal 收入S8）
+- 验收: HVR 补齐（两级实测证据入档：36s 模板渲染画质优+真素材三镜 15s 一次通+剪映 Win 三查+4 坑全解）；status.json→verified；整目录归档 history/；features 总表/state 同步（S9 归档另行）
+- 收录裁定落档: **shotcraft 纯动画方向正式收录**（用户终裁 11-08，本次 /goal 落档），收录形态=「只抽资产不改内核」→ S10 motion 子技能（抽卡内核挂 shoot 暂存区，坑解法三件套打包）
+- 下一步: S10 立项（/em new R0 追问）→ 开发

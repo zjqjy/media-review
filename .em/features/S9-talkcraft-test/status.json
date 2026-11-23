@@ -1,0 +1,12 @@
+{
+  "feature": "S9-talkcraft-test",
+  "title": "video-talkcraft 实测（口播动效正解候选：预剪→字级时间戳→渲染）",
+  "current": "S9-D",
+  "updated": "2026-11-08",
+  "stages": {
+    "S9-A": "done",
+    "S9-B": "done",
+    "S9-C": "done",
+    "S9-D": "done"
+  }
+}
