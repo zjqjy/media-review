@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { canvasFileOf, episodeFileOf } from '../lib/episode.js'
+import { runPowerShellDialog, setPickRunners } from '../lib/pick_directory.js'
 import { fakeCtx, fakeRes } from './helpers.js'
 
 const MD = [
@@ -55,12 +56,13 @@ test('POST bootstrap：无 md 空稿分支（script 阶段 active）', async t =
   assert.equal(opened.body.title, body.episode.title)
 })
 
-test('POST pick-directory：非 Electron 宿主降级为手填提示', async t => {
+test('POST pick-directory：PowerShell 分支注入假件返回路径', async t => {
+  setPickRunners({ powershell: async () => ({ ok: true, path: 'F:\\videos\\第5期' }) })
+  t.after(() => setPickRunners({ powershell: runPowerShellDialog }))
   const { api } = await setup(t)
   const { status, body } = await call(api, 'POST', '/studio/api/pick-directory')
   assert.equal(status, 200)
-  assert.equal(body.ok, false)
-  assert.match(body.error, /不支持原生目录对话框/)
+  assert.deepEqual(body, { ok: true, path: 'F:\\videos\\第5期' })
 })
 
 test('POST bootstrap：项目内相对路径 md 初始化成功', async t => {
