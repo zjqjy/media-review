@@ -121,3 +121,38 @@ test('studio_write_card：非法参数 → 中文报错', async t => {
     error => /design/.test(error.message),
   )
 })
+
+test('studio_*：cwd 显式指向另一项目，缺省仍走会话工作区', async t => {
+  const { dir, captured } = await setup(t)
+  const dirB = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-b-'))
+  t.after(() => rm(dirB, { recursive: true, force: true }))
+  const episodeB = {
+    version: 1,
+    rev: 5,
+    title: 'B 项目',
+    script: { mdPath: '', sha256: '', rows: [{ no: 'B01', section: '正片', voice: 'B 词', visual: '' }] },
+    cards: {},
+    annotations: [],
+    stages: {},
+    promptTemplate: 't',
+  }
+  await mkdir(dirname(episodeFileOf(dirB)), { recursive: true })
+  await writeFile(episodeFileOf(dirB), JSON.stringify(episodeB, null, 2), 'utf8')
+
+  const gotB = await captured['studio_get_episode'].execute({ cwd: dirB }, { signal: signal() })
+  assert.equal(gotB.title, 'B 项目')
+  assert.deepEqual(gotB.rows, [{ no: 'B01', section: '正片', voice: 'B 词' }])
+
+  const written = await captured['studio_write_card'].execute({ cwd: dirB, no: 'B01', design: 'B 设计' }, { signal: signal() })
+  assert.deepEqual(written, { ok: true, no: 'B01', cardRev: 1, episodeRev: 6 })
+  const onDiskB = JSON.parse(await readFile(episodeFileOf(dirB), 'utf8'))
+  assert.equal(onDiskB.rev, 6)
+  assert.equal(onDiskB.cards.B01.design, 'B 设计')
+  const onDiskA = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDiskA.rev, 3, '显式 cwd 时不该动会话工作区项目')
+
+  await assert.rejects(
+    captured['studio_get_episode'].execute({ cwd: join(dir, 'no-such-dir') }, { signal: signal() }),
+    error => /项目目录不存在/.test(error.message),
+  )
+})

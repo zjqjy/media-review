@@ -52,3 +52,9 @@ test('client 产物携带打开/新建项目、目录浏览与多会话特征', 
     assert.ok(bundle.includes(text), `应包含项目/多会话特征：${text}`)
   }
 })
+
+test('client 产物携带素材节点与发送前预览特征', () => {
+  for (const text of ['+ 素材', '发送预览（可直接编辑）', '项目目录：']) {
+    assert.ok(bundle.includes(text), `应包含素材/预览特征：${text}`)
+  }
+})

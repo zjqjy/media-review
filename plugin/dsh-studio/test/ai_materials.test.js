@@ -23,6 +23,22 @@ test('collectAiMaterials：便签/文本纳入素材，80 字截断与空便签�
   assert.equal(skipped, 0)
 })
 
+test('collectAiMaterials：素材节点纳入清单（basename · 路径）', () => {
+  const episode = { script: { rows: [] }, cards: {}, annotations: [] }
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'asset1', type: 'asset', data: { path: 'F:\\素材库\\开场视频.mp4' } },
+    { id: 'weird', type: 'unknown', data: {} },
+  ]
+  const edges = [
+    { source: 'asset1', target: 'ai1' },
+    { source: 'weird', target: 'ai1' },
+  ]
+  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.deepEqual(materials, ['[素材] 开场视频.mp4 · F:\\素材库\\开场视频.mp4'])
+  assert.equal(skipped, 1)
+})
+
 test('collectAiMaterials：镜头组/成品段/未知混合', () => {
   const episode = {
     script: { rows: [{ no: 'R01', voice: '口播词' }] },

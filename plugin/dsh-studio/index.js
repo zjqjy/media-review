@@ -2,7 +2,7 @@ import packageMetadata from './package.json' with { type: 'json' }
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
 import { pickDirectory } from './lib/pick_directory.js'
-import { pickFile } from './lib/pick_file.js'
+import { pickAsset, pickFile } from './lib/pick_file.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -24,15 +24,20 @@ function currentStageOf(stages) {
 }
 
 function toolDefinitions({ resolveCwd, storeFor }) {
+  // cwd 显式传入（prompt 尾部「项目目录：」行）优先；缺省回退会话工作区。
+  const cwdFor = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
+    ? assertProjectDir(explicit.trim())
+    : resolveCwd())
+  const cwdSchema = { type: 'string', description: '项目目录绝对路径（一期工作目录，来自 prompt 尾部的「项目目录：」行）；省略则用当前会话工作区' }
   return [
     {
       name: 'studio_get_episode',
       description: '读取当前一期视频的工作台状态：标题、当前阶段、逐字稿镜头清单（no+section+口播摘要）、脚本卡全量、未决批注全量。做任何画面设计/改动前先调它感知现状。',
-      parameters: plainObject({}, []),
+      parameters: plainObject({ cwd: cwdSchema }, []),
       output: objectOutput((_args, value) => [{ type: 'text', text: JSON.stringify(value) }]),
-      execute: async (_args, exec) => {
+      execute: async (args, exec) => {
         exec?.signal?.throwIfAborted?.()
-        const episode = await storeFor(resolveCwd()).read()
+        const episode = await storeFor(await cwdFor(args?.cwd)).read()
         return {
           title: episode.title,
           stage: currentStageOf(episode.stages),
@@ -48,6 +53,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
       parameters: plainObject({
         no: { type: 'string', description: '镜头编号，如 R01' },
         design: { type: 'string', description: '画面设计文本' },
+        cwd: cwdSchema,
       }, ['no', 'design']),
       output: objectOutput((_args, value) => [{
         type: 'text',
@@ -59,7 +65,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
         const design = typeof args?.design === 'string' ? args.design.trim() : ''
         if (no === '') throw new InputError('缺少参数 no：请传镜头编号（如 R01）')
         if (design === '') throw new InputError('缺少参数 design：请传画面设计文本')
-        const store = storeFor(resolveCwd())
+        const store = storeFor(await cwdFor(args?.cwd))
         let conflict = null
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const snapshot = await store.read()
@@ -244,6 +250,9 @@ export function apply(ctx) {
       }
       if (path === '/studio/api/pick-file' && req.method === 'POST') {
         return sendJson(res, 200, await pickFile())
+      }
+      if (path === '/studio/api/pick-asset' && req.method === 'POST') {
+        return sendJson(res, 200, await pickAsset())
       }
       return sendJson(res, 404, { error: '接口不存在' })
     } catch (error) {

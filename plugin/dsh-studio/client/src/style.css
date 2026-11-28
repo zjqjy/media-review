@@ -648,6 +648,72 @@
 .text-node-input:focus { outline: none; border-color: rgba(91, 141, 255, .5); }
 .text-node .react-flow__handle { border-color: #6f747d; }
 
+.asset-node { width: 240px; }
+.asset-title { color: #34c77b; }
+.asset-path {
+  margin: 8px 10px 10px;
+  padding: 6px 8px;
+  background: rgba(52, 199, 123, .07);
+  border: 1px solid rgba(52, 199, 123, .35);
+  border-radius: 6px;
+  color: #7fd6a4;
+  font-size: 10px;
+  line-height: 1.5;
+  word-break: break-all;
+  max-height: 64px;
+  overflow: hidden;
+}
+.asset-node .react-flow__handle { border-color: #34c77b; }
+
+.prompt-preview {
+  position: fixed;
+  z-index: 320;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  width: 600px;
+  max-width: calc(100vw - 40px);
+  padding: 12px;
+  background: #1a1b1f;
+  border: 1px solid #2f3033;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+.prompt-preview-title { color: #dfe3ea; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.prompt-preview-text {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  padding: 8px 10px;
+  background: #141518;
+  border: 1px solid #2f3033;
+  border-radius: 8px;
+  color: #dfe3ea;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: none;
+  overflow-y: auto;
+}
+.prompt-preview-text:focus { outline: none; border-color: rgba(91, 141, 255, .6); }
+.prompt-preview-error { margin: 8px 0 0; color: #f87171; font-size: 11px; line-height: 1.5; word-break: break-all; }
+.prompt-preview-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.prompt-preview-actions button {
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(91, 141, 255, .55);
+  background: rgba(91, 141, 255, .14);
+  color: #5b8dff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.prompt-preview-actions button:hover:not(:disabled) { background: rgba(91, 141, 255, .24); }
+.prompt-preview-actions button:disabled { cursor: not-allowed; opacity: .5; }
+.prompt-preview-actions button.ghost { background: transparent; border-color: #2f3033; color: #9aa0a6; font-weight: 500; }
+.prompt-preview-actions button.ghost:hover:not(:disabled) { background: transparent; color: #e8e9ec; }
+
 .react-flow__node.selected .node-card { border-color: #5b8dff; box-shadow: 0 0 0 1px rgba(91, 141, 255, .45); }
 .react-flow__handle {
   width: 9px;
