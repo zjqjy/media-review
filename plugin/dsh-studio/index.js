@@ -162,6 +162,8 @@ export function apply(ctx) {
         const episode = await store.write(current.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），换稿前请先回退脚本卡阶段')
           ep.script = { mdPath: script.mdPathRecorded, sha256: script.sha256, rows: script.rows }
+          ep.stages.research = 'done'
+          ep.stages.outline = 'done'
           ep.stages.script = 'done'
           ep.stages.cards = 'active'
           if (typeof body?.title === 'string' && body.title.trim() !== '') ep.title = body.title.trim()

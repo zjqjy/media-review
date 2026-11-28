@@ -68,7 +68,7 @@ export function deriveFlow(canvas) {
     && Number.isFinite(raw.zoom) && raw.zoom > 0
     ? { x: raw.x, y: raw.y, zoom: raw.zoom }
     : { x: 0, y: 0, zoom: 1 }
-  return { nodes, edges, camera, rawNodes }
+  return { nodes, edges, camera, rawNodes, guideDismissed: canvas?.guideDismissed === true }
 }
 
 export function flowToCanvas(nodes, edges, camera, rawNodes) {

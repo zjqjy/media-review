@@ -44,13 +44,15 @@ async function call(api, method, url, body) {
   return { status: res.statusCode, body: res.body === '' ? null : JSON.parse(res.body) }
 }
 
-test('POST bootstrap：无 md 空稿分支（script 阶段 active）', async t => {
+test('POST bootstrap：无 md 空稿分支（research 阶段起点）', async t => {
   const { dir, api } = await setup(t)
   const { status, body } = await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir })
   assert.equal(status, 200)
   assert.deepEqual(body.episode.script, { mdPath: '', sha256: '', rows: [] })
   assert.ok(body.episode.title.length > 0, '无 md 时标题缺省取目录名')
-  assert.equal(body.episode.stages.script, 'active')
+  assert.equal(body.episode.stages.research, 'active')
+  assert.equal(body.episode.stages.outline, 'locked')
+  assert.equal(body.episode.stages.script, 'locked')
   assert.equal(body.episode.stages.cards, 'locked')
   const opened = await call(api, 'GET', `/studio/api/episode?cwd=${encodeURIComponent(dir)}`)
   assert.equal(opened.status, 200)

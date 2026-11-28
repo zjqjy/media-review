@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchEpisode, pickDirectory, postBootstrap } from './api.js'
+import { fetchEpisode, pickDirectory, pickFile, postBootstrap } from './api.js'
 
 const CWD_KEY = 'dsh-studio:init-cwd'
 
@@ -11,7 +11,7 @@ function storeCwd(cwd) {
   try { window.localStorage.setItem(CWD_KEY, cwd) } catch { /* 隐私模式下忽略 */ }
 }
 
-// 初始化向导：打开已有项目（GET ?cwd=）或新建（POST bootstrap，逐字稿可留空后补）；目录可原生对话框浏览选取。
+// 初始化向导：打开已有项目（GET ?cwd=）或新建（POST bootstrap，逐字稿可留空后补）；目录/文件可原生对话框浏览选取。
 export function InitWizard({ onReady }) {
   const [tab, setTab] = useState('open')
   const [cwd, setCwd] = useState(readStoredCwd)
@@ -33,15 +33,28 @@ export function InitWizard({ onReady }) {
     }
   }
 
+  const browseFile = async () => {
+    if (busy) return
+    setError(null)
+    try {
+      const body = await pickFile()
+      if (body?.ok === true && typeof body.path === 'string' && body.path !== '') setMdPath(body.path)
+      else if (body?.canceled === true) { /* 用户取消，静默 */ }
+      else setError(body?.error ?? '无法打开文件对话框，请手填路径')
+    } catch (err) {
+      setError(err?.message ?? '无法打开文件对话框，请手填路径')
+    }
+  }
+
   const openProject = async event => {
     event.preventDefault()
     if (busy || cwd.trim() === '') return
     setBusy(true)
     setError(null)
     try {
-      await fetchEpisode(cwd.trim())
+      const data = await fetchEpisode(cwd.trim())
       storeCwd(cwd.trim())
-      onReady(cwd.trim())
+      onReady(cwd.trim(), data.title)
     } catch (err) {
       setError(err?.notFound === true ? '该项目还没有 .studio 状态，切到新建项目' : err?.message ?? String(err))
     } finally {
@@ -55,9 +68,9 @@ export function InitWizard({ onReady }) {
     setBusy(true)
     setError(null)
     try {
-      await postBootstrap({ cwd: cwd.trim(), mdPath: mdPath.trim(), title: title.trim() })
+      const body = await postBootstrap({ cwd: cwd.trim(), mdPath: mdPath.trim(), title: title.trim() })
       storeCwd(cwd.trim())
-      onReady(cwd.trim())
+      onReady(cwd.trim(), body.episode?.title)
     } catch (err) {
       setError(err?.message ?? String(err))
     } finally {
@@ -107,15 +120,18 @@ export function InitWizard({ onReady }) {
               <button type="button" className="wizard-browse" disabled={busy} onClick={browse}>浏览…</button>
             </div>
           </div>
-          <label className="wizard-field">
+          <div className="wizard-field">
             <span className="wizard-label">逐字稿 md 路径（可选）</span>
-            <input
-              type="text"
-              value={mdPath}
-              placeholder="没有可先建项目，稿子随时补"
-              onChange={event => setMdPath(event.target.value)}
-            />
-          </label>
+            <div className="wizard-row">
+              <input
+                type="text"
+                value={mdPath}
+                placeholder="没有可先建项目，稿子随时补"
+                onChange={event => setMdPath(event.target.value)}
+              />
+              <button type="button" className="wizard-browse" disabled={busy} onClick={browseFile}>浏览…</button>
+            </div>
+          </div>
           <label className="wizard-field">
             <span className="wizard-label">一期标题（可选）</span>
             <input

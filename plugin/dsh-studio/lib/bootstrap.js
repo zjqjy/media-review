@@ -116,9 +116,9 @@ async function initStudioCore({ workdir, mdPath, title, requireInside, mdOptiona
     : hasMd ? mdStem : basename(dir)
   const episode = buildEpisode({ title: finalTitle, ...script })
   if (!hasMd) {
-    // 没稿先写稿：script 阶段直接开工，cards 等 import-script 再点亮。
-    episode.stages.script = 'active'
-    episode.stages.cards = 'locked'
+    // 没稿先自由用画布：从调研阶段开工，逐字稿可后补。
+    for (const key of STAGE_KEYS) episode.stages[key] = 'locked'
+    episode.stages.research = 'active'
   }
   const errors = validateEpisode(episode)
   if (errors.length > 0) throw new InputError(errors.join('\n'))
