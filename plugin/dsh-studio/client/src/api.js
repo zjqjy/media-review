@@ -60,14 +60,25 @@ export async function putAnnotations(rev, annotations, cwd) {
   return body
 }
 
-export async function postSession({ cwd, session }) {
-  const res = await fetch('/studio/api/session', {
+export async function postConversation({ cwd, conversation }) {
+  const res = await fetch('/studio/api/conversations', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(cwd ? { cwd, session } : { session }),
+    body: JSON.stringify(cwd ? { cwd, conversation } : { conversation }),
   })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `会话绑定失败（HTTP ${res.status}）`)
+  if (!res.ok) throw new Error(body.error ?? `会话绑定保存失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function touchConversation({ cwd, id }) {
+  const res = await fetch('/studio/api/conversations', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(cwd ? { cwd, touch: { id } } : { touch: { id } }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `会话活跃记录失败（HTTP ${res.status}）`)
   return body
 }
 

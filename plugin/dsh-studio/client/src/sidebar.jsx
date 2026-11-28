@@ -1,39 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { STAGES } from './stages.js'
 
-// 会话绑定：episode.session 持久绑定 DSH 会话；绑定/解绑经 POST /studio/api/session，轮询刷新后跟着显示。
-function SessionBinding({ episode, onBind, onUnbind }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const session = episode?.session ?? null
-  const run = action => {
-    if (busy) return
-    setBusy(true)
-    setError(null)
-    Promise.resolve().then(action)
-      .then(result => { if (result?.ok !== true) setError(result?.message ?? '操作失败') })
-      .catch(err => setError(err?.message ?? String(err)))
-      .finally(() => setBusy(false))
-  }
-  return (
-    <div className="side-section session-bind">
-      <div className="side-label">会话绑定</div>
-      {session === null ? (
-        <>
-          <div className="session-none">◌ 未绑定会话</div>
-          <button type="button" className="session-btn" disabled={busy} onClick={() => run(onBind)}>绑定当前会话</button>
-        </>
-      ) : (
-        <>
-          <div className="session-active" title={session.id}>● 会话：{session.title || session.id}</div>
-          <button type="button" className="session-btn small" disabled={busy} onClick={() => run(onUnbind)}>解绑</button>
-        </>
-      )}
-      {error !== null ? <p className="session-error">{error}</p> : null}
-    </div>
-  )
-}
-
 function shortCwd(cwd) {
   const parts = cwd.split(/[\\/]/).filter(part => part !== '')
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : cwd
@@ -104,7 +71,7 @@ function EpisodeSwitcher({ episode, recents, onOpenProject, onOpenWizard }) {
   )
 }
 
-export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, onBindSession, onUnbindSession }) {
+export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
   return (
     <aside className="studio-sidebar">
       <div className="brand">
@@ -115,7 +82,6 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, onBindS
         </div>
       </div>
       <EpisodeSwitcher episode={episode} recents={recents} onOpenProject={onOpenProject} onOpenWizard={onOpenWizard} />
-      <SessionBinding episode={episode} onBind={onBindSession} onUnbind={onUnbindSession} />
       <div className="side-section side-stages">
         <div className="side-label">阶段</div>
         {STAGES.map(stage => {

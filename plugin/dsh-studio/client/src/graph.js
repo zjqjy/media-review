@@ -39,7 +39,15 @@ export function deriveFlow(canvas) {
     if (remap.has(id)) continue
     const position = positionOf(node, id, positions) ?? { x: 0, y: 0 }
     if (node.kind === 'ai') {
-      nodes.push({ id, type: 'ai', position, data: { instruction: typeof node.instruction === 'string' ? node.instruction : '' } })
+      nodes.push({
+        id,
+        type: 'ai',
+        position,
+        data: {
+          instruction: typeof node.instruction === 'string' ? node.instruction : '',
+          conversation: typeof node.conversation === 'string' ? node.conversation : undefined,
+        },
+      })
     } else if (node.kind === 'deliverable') {
       nodes.push({ id, type: 'deliverable', position, data: { rxx: typeof node.rxx === 'string' ? node.rxx : '' } })
     } else if (node.kind === 'sticky' || node.kind === 'text') {
@@ -78,7 +86,12 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
     if (node.type === 'shot') {
       doc.nodes[node.id] = { kind: 'script_card', rxx: node.id, ...position }
     } else if (node.type === 'ai') {
-      doc.nodes[node.id] = { kind: 'ai', instruction: node.data?.instruction ?? '', ...position }
+      doc.nodes[node.id] = {
+        kind: 'ai',
+        instruction: node.data?.instruction ?? '',
+        conversation: typeof node.data?.conversation === 'string' ? node.data.conversation : '',
+        ...position,
+      }
     } else if (node.type === 'deliverable') {
       doc.nodes[node.id] = { kind: 'deliverable', rxx: node.data?.rxx ?? '', ...position }
     } else if (node.type === 'sticky' || node.type === 'text') {

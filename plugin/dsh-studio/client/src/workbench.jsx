@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchCanvas, fetchEpisode, postSession } from './api.js'
-import { currentSession } from './bridge.js'
+import { fetchCanvas, fetchEpisode } from './api.js'
 import { readRecents, upsertRecent } from './recents.js'
 import { Sidebar } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
@@ -50,28 +49,6 @@ export function Workbench({ active, ctx }) {
     }
   }, [reload])
 
-  const bindCurrentSession = useCallback(async () => {
-    const current = currentSession(ctx)
-    if (current === null) return { ok: false, message: '没有正在打开的会话，请先在对话里打开要绑定的会话' }
-    try {
-      await postSession({ cwd: projectCwd ?? undefined, session: { id: current.id, title: current.title ?? '' } })
-      reload()
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, message: error?.message ?? '绑定失败' }
-    }
-  }, [ctx, projectCwd, reload])
-
-  const unbindSession = useCallback(async () => {
-    try {
-      await postSession({ cwd: projectCwd ?? undefined, session: null })
-      reload()
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, message: error?.message ?? '解绑失败' }
-    }
-  }, [projectCwd, reload])
-
   const syncRecentTitle = useCallback(imported => {
     if (projectCwd !== null) setRecents(upsertRecent({ cwd: projectCwd, title: imported?.title }))
   }, [projectCwd])
@@ -91,8 +68,6 @@ export function Workbench({ active, ctx }) {
           recents={recents}
           onOpenProject={openProject}
           onOpenWizard={() => setWizardOpen(true)}
-          onBindSession={bindCurrentSession}
-          onUnbindSession={unbindSession}
         />
         <main className="studio-main">
           <div className="studio-empty">
@@ -110,8 +85,6 @@ export function Workbench({ active, ctx }) {
         recents={recents}
         onOpenProject={openProject}
         onOpenWizard={() => setWizardOpen(true)}
-        onBindSession={bindCurrentSession}
-        onUnbindSession={unbindSession}
       />
       <main className="studio-main">
         {canvasDoc === null

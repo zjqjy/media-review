@@ -170,6 +170,44 @@ export function apply(ctx) {
         })
         return sendJson(res, 200, { ok: true, episode })
       }
+      if (path === '/studio/api/conversations' && req.method === 'POST') {
+        const body = await readJson(req)
+        const store = storeFor(await cwdFrom(body?.cwd))
+        const current = await store.read()
+        const now = new Date().toISOString()
+        let episode
+        if (body?.touch !== undefined) {
+          const touchId = body.touch?.id
+          if (typeof touchId !== 'string' || touchId.trim() === '') throw new InputError('touch 需要会话 id')
+          episode = await store.write(current.rev, ep => {
+            const list = Array.isArray(ep.conversations) ? ep.conversations : []
+            const found = list.find(item => item.id === touchId)
+            if (found === undefined) throw new InputError(`touch 的会话不存在：${touchId}`)
+            found.lastActiveAt = now
+          })
+        } else {
+          const conv = body?.conversation
+          const id = typeof conv?.id === 'string' ? conv.id.trim() : ''
+          const sessionId = typeof conv?.sessionId === 'string' ? conv.sessionId.trim() : ''
+          if (id === '') throw new InputError('conversation 缺少 id')
+          if (sessionId === '') throw new InputError('conversation 缺少 sessionId')
+          const role = typeof conv?.role === 'string' ? conv.role : '其他'
+          const title = typeof conv?.title === 'string' ? conv.title : ''
+          episode = await store.write(current.rev, ep => {
+            if (!Array.isArray(ep.conversations)) ep.conversations = []
+            const found = ep.conversations.find(item => item.id === id)
+            if (found === undefined) {
+              ep.conversations.push({ id, sessionId, title, role, createdAt: now, lastActiveAt: now })
+            } else {
+              found.sessionId = sessionId
+              found.title = title
+              found.role = role
+              found.lastActiveAt = now
+            }
+          })
+        }
+        return sendJson(res, 200, { ok: true, conversations: episode.conversations ?? [], episodeRev: episode.rev })
+      }
       if (path === '/studio/api/session' && req.method === 'POST') {
         const body = await readJson(req)
         const store = storeFor(await cwdFrom(body?.cwd))

@@ -26,6 +26,7 @@ export function buildEpisode({ title, mdPath, sha256, rows }) {
     script: { mdPath, sha256, rows },
     cards: {},
     annotations: [],
+    conversations: [],
     stages: defaultStages(),
     promptTemplate: DEFAULT_PROMPT_TEMPLATE,
   }

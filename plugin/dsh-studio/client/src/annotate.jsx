@@ -12,7 +12,7 @@ const KINDS = [
 const clamp = (value, max) => Math.min(Math.max(value, 8), Math.max(8, max))
 const brief = (text, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
-function useDismiss(boxRef, onClose) {
+export function useDismiss(boxRef, onClose) {
   useEffect(() => {
     const onDown = event => {
       if (boxRef.current !== null && boxRef.current.contains(event.target)) return

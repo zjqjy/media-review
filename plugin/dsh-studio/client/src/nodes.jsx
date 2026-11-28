@@ -130,16 +130,48 @@ export function ShotNode({ data }) {
   )
 }
 
+const CONV_STATUS = {
+  none: { label: '未绑定', cls: 'idle' },
+  running: { label: '运行中', cls: 'running' },
+  idle: { label: '空闲', cls: 'idle' },
+  dead: { label: '已失效', cls: 'dead' },
+}
+
 export function AiNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const inputs = canvas?.aiInputs?.[id] ?? 0
   const runnable = (data.instruction ?? '').trim() !== '' && inputs > 0
   const [sendState, runSend] = useSendState()
+  const conversation = (canvas?.conversations ?? []).find(item => item.id === data.conversation) ?? null
+  const sessionId = conversation?.sessionId ?? null
+  const snapshot = canvas?.ctx?.sessions?.list?.getSnapshot?.()
+  const status = sessionId === null
+    ? 'none'
+    : snapshot?.byId?.[sessionId] === undefined
+      ? 'dead'
+      : snapshot.byId[sessionId].running === true ? 'running' : 'idle'
+  const statusInfo = CONV_STATUS[status]
   return (
     <div className="node-card ai-node">
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
         <span className="head-meta">{inputs > 0 ? `${inputs} 路输入` : '输入按连线顺序'}</span>
+      </div>
+      <div className="conv-row">
+        <span className={`conv-dot conv-${statusInfo.cls}`} />
+        <span className="conv-title" title={conversation?.title ?? ''}>{conversation?.title || '未绑定会话'}</span>
+        <span className="conv-status">{statusInfo.label}</span>
+        {sessionId !== null ? (
+          <button
+            type="button"
+            className="conv-link nodrag"
+            title="在 DSH 会话列表中打开该会话"
+            onClick={() => canvas?.openSessionInWorkspace?.(sessionId)}
+          >在会话中打开</button>
+        ) : null}
+        <button type="button" className="conv-link nodrag" onClick={() => canvas?.openBindPanel?.(id)}>
+          {conversation === null ? '绑定' : '重新绑定'}
+        </button>
       </div>
       <textarea
         className="ai-instruction nodrag nowheel"
@@ -154,7 +186,7 @@ export function AiNode({ id, data }) {
           type="button"
           className="ai-run nodrag"
           disabled={!runnable || sendState !== 'idle'}
-          title={runnable ? '按连线顺序组装上游素材，直通当前会话' : '写一句要求，并从上游连入至少一条素材'}
+          title={runnable ? '素材发往该元素绑定的会话' : '写一句要求，并从上游连入至少一条素材'}
           onClick={() => runSend(() => canvas.processAiNode(id))}
         >
           {sendState === 'sent' ? '已发送' : sendState === 'sending' ? '发送中…' : '» 处理'}
