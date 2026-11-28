@@ -140,6 +140,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     setBindingAiId(id)
   }, [applyNodes, persist, rf])
 
+  const [toast, setToast] = useState(null)
+  const [bindingAiId, setBindingAiId] = useState(null)
+  const [promptPreview, setPromptPreview] = useState(null)
+  const bindingAiIdRef = useRef(null)
+  const toastTimer = useRef(null)
+  const notify = useCallback(message => {
+    setToast(message)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(null), 2000)
+  }, [])
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -168,7 +179,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     let title = session?.displayTitle ?? session?.title ?? ''
     if (mode === 'create') {
       try {
-        sessionId = await ctx.sessions.create(projectCwd ? { cwd: projectCwd } : {})
+        sessionId = await ctx.sessions.create(cwd ? { cwd } : {})
       } catch {
         return { ok: false, error: '新建会话失败：请确认宿主支持且已选工作目录' }
       }
@@ -192,7 +203,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     } catch (error) {
       return { ok: false, error: error?.message ?? '会话绑定保存失败' }
     }
-  }, [applyNodes, ctx, cwd, episode, onEpisodeSync, persist, projectCwd])
+  }, [applyNodes, ctx, cwd, episode, onEpisodeSync, persist])
 
   const closeBindPanel = useCallback(() => { bindingAiIdRef.current = null; setBindingAiId(null) }, [])
 
@@ -272,17 +283,6 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   const showGuide = !generatedRef.current && rows.length > 0 && nodes.length === 0
 
-  const [toast, setToast] = useState(null)
-  const [bindingAiId, setBindingAiId] = useState(null)
-  const [promptPreview, setPromptPreview] = useState(null)
-  const bindingAiIdRef = useRef(null)
-  const toastTimer = useRef(null)
-  const notify = useCallback(message => {
-    setToast(message)
-    clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), 2000)
-  }, [])
-  useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   const commitAnnotations = useCallback(async mutate => {
     if (episode === null) { notify('episode 还没加载好，稍后再试'); return }
