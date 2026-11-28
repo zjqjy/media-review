@@ -25,7 +25,7 @@ function nextSimpleId(nodes, prefix) {
   return `${prefix}${max + 1}`
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -154,8 +154,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
-    try { ctx.uiWorkspace.openSession(sessionId) } catch { notify('在会话中打开失败') }
-  }, [ctx, notify])
+    try {
+      ctx.uiWorkspace.openSession(sessionId)
+      switchToDialog?.()
+    } catch { notify('在会话中打开失败') }
+  }, [ctx, notify, switchToDialog])
 
   const listSessionsForPanel = useCallback(() => {
     const snapshot = ctx?.sessions?.list?.getSnapshot?.()

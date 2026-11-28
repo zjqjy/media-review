@@ -5,7 +5,7 @@ import { Sidebar } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
 import { InitWizard } from './init-wizard.jsx'
 
-export function Workbench({ active, ctx }) {
+export function Workbench({ active, ctx, switchToDialog }) {
   const [episode, setEpisode] = useState(null)
   const [episodeError, setEpisodeError] = useState(null)
   const [canvasDoc, setCanvasDoc] = useState(null)
@@ -98,6 +98,7 @@ export function Workbench({ active, ctx }) {
               cwd={projectCwd}
               onEpisodeSync={setEpisode}
               onImported={syncRecentTitle}
+              switchToDialog={switchToDialog}
             />
           )}
       </main>

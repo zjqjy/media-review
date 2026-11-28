@@ -36,7 +36,7 @@ export function StudioApp({ ctx }) {
         >工作台</button>
       </div>
       <section className="studio-overlay" hidden={view !== 'studio'}>
-        {opened ? <Workbench active={view === 'studio'} ctx={ctx} /> : null}
+        {opened ? <Workbench active={view === 'studio'} ctx={ctx} switchToDialog={() => setView('dialog')} /> : null}
       </section>
     </>
   )
