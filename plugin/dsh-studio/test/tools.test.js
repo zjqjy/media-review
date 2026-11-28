@@ -1,0 +1,123 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { apply } from '../index.js'
+import { episodeFileOf } from '../lib/episode.js'
+import { fakeCtx } from './helpers.js'
+
+async function setup(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const episode = {
+    version: 1,
+    rev: 3,
+    title: '测试一期',
+    script: {
+      mdPath: '逐字稿.md',
+      sha256: 'a'.repeat(64),
+      rows: [
+        { no: 'R01', section: '冷开场', voice: '你好呀', visual: '' },
+        { no: 'R02', section: '正片', voice: '接下来我们聊聊', visual: '' },
+      ],
+    },
+    cards: { R01: { rev: 1, design: '旧设计', source: 'human', updatedAt: '2026-11-28T00:00:00.000Z' } },
+    annotations: [
+      { id: 'a1', rxx: 'R01', kind: 'comment', quote: '你好', text: '开场慢半拍', resolved: false, createdAt: '2026-11-28T00:00:00.000Z' },
+      { id: 'a2', rxx: 'R02', kind: 'replace', quote: '接下来', text: '顺一下节奏', resolved: true, createdAt: '2026-11-28T00:00:00.000Z' },
+    ],
+    stages: { script: 'done', cards: 'active' },
+    promptTemplate: '给 R{no} 做画面设计…现有批注：{annotations}',
+  }
+  await mkdir(dirname(episodeFileOf(dir)), { recursive: true })
+  await writeFile(episodeFileOf(dir), JSON.stringify(episode, null, 2), 'utf8')
+  const captured = {}
+  const tools = { register: definition => { captured[definition.name] = definition } }
+  const { ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
+  ctx.inject = (_deps, cb) => cb({ get: key => (key === 'tools' ? tools : undefined), effect: fn => fn() })
+  apply(ctx)
+  return { dir, captured }
+}
+
+const signal = () => new AbortController().signal
+
+test('工具注册：经 ctx.inject 的 tools 服务捕获两个 studio_* 定义', async t => {
+  const { captured } = await setup(t)
+  assert.ok(captured['studio_get_episode'], '应注册 studio_get_episode')
+  assert.ok(captured['studio_write_card'], '应注册 studio_write_card')
+  assert.match(captured['studio_get_episode'].description, /画面设计|工作台/)
+  assert.deepEqual(captured['studio_write_card'].parameters.required, ['no', 'design'])
+})
+
+test('工具注册降级：无 ctx.inject 时走 ctx.tools 直注', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-fb-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const captured = {}
+  const { ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
+  ctx.tools = { register: definition => { captured[definition.name] = definition } }
+  apply(ctx)
+  assert.ok(captured['studio_get_episode'] && captured['studio_write_card'], '降级路径应注册两个工具')
+})
+
+test('studio_get_episode：返回结构与渲染文本含关键字段', async t => {
+  const { captured } = await setup(t)
+  const value = await captured['studio_get_episode'].execute({}, { signal: signal() })
+  assert.deepEqual(Object.keys(value).sort(), ['cards', 'pendingAnnotations', 'rows', 'stage', 'title'])
+  assert.equal(value.title, '测试一期')
+  assert.equal(value.stage, 'cards')
+  assert.deepEqual(value.rows, [
+    { no: 'R01', section: '冷开场', voice: '你好呀' },
+    { no: 'R02', section: '正片', voice: '接下来我们聊聊' },
+  ])
+  assert.equal(value.cards.R01.rev, 1)
+  assert.equal(value.pendingAnnotations.length, 1)
+  assert.equal(value.pendingAnnotations[0].id, 'a1')
+  const [block] = captured['studio_get_episode'].output.render({}, value)
+  assert.equal(block.type, 'text')
+  assert.ok(block.text.includes('"title":"测试一期"'), '渲染文本应是含 title 的紧凑 JSON')
+  assert.ok(block.text.includes('"pendingAnnotations"'), '渲染文本应含未决批注')
+  assert.ok(!block.text.includes('\n'), '渲染文本应为紧凑单行 JSON')
+})
+
+test('studio_write_card：已有卡回写 rev+1 且落盘 source=ai', async t => {
+  const { dir, captured } = await setup(t)
+  const value = await captured['studio_write_card'].execute({ no: 'R01', design: '新设计' }, { signal: signal() })
+  assert.deepEqual(value, { ok: true, no: 'R01', cardRev: 2, episodeRev: 4 })
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDisk.rev, 4)
+  assert.equal(onDisk.cards.R01.rev, 2)
+  assert.equal(onDisk.cards.R01.design, '新设计')
+  assert.equal(onDisk.cards.R01.source, 'ai')
+  assert.match(onDisk.cards.R01.updatedAt, /^\d{4}-\d{2}-\d{2}T/)
+  const [block] = captured['studio_write_card'].output.render({}, value)
+  assert.equal(block.type, 'text')
+  assert.match(block.text, /R01 画面设计已回写（第 2 版）/)
+})
+
+test('studio_write_card：全新镜头从第 1 版起', async t => {
+  const { captured } = await setup(t)
+  const value = await captured['studio_write_card'].execute({ no: 'R02', design: '从零设计' }, { signal: signal() })
+  assert.deepEqual(value, { ok: true, no: 'R02', cardRev: 1, episodeRev: 4 })
+})
+
+test('studio_write_card：编号不存在 → 中文报错', async t => {
+  const { captured } = await setup(t)
+  await assert.rejects(
+    captured['studio_write_card'].execute({ no: 'R99', design: 'x' }, { signal: signal() }),
+    error => /镜头编号不存在/.test(error.message),
+  )
+})
+
+test('studio_write_card：非法参数 → 中文报错', async t => {
+  const { captured } = await setup(t)
+  await assert.rejects(captured['studio_write_card'].execute({}, { signal: signal() }), error => /no/.test(error.message))
+  await assert.rejects(
+    captured['studio_write_card'].execute({ no: 'R01' }, { signal: signal() }),
+    error => /design/.test(error.message),
+  )
+  await assert.rejects(
+    captured['studio_write_card'].execute({ no: 'R01', design: '   ' }, { signal: signal() }),
+    error => /design/.test(error.message),
+  )
+})

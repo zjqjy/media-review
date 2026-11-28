@@ -43,7 +43,8 @@
       "platform": "web",
       "inject": [
         "sessions",
-        "workspaces"
+        "workspaces",
+        "uiConversation"
       ],
       "immediately": false
     }

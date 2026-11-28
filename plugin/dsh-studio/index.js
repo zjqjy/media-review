@@ -8,6 +8,84 @@ export const inject = ['webServer', 'sessions']
 const PLUGIN_INFO = Object.freeze({ name: packageMetadata.name, version: packageMetadata.version, ok: true })
 const MAX_BODY_BYTES = 256 * 1024
 
+const plainObject = (properties, required) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+})
+const objectOutput = render => ({ schema: { type: 'object', additionalProperties: true }, render })
+
+function currentStageOf(stages) {
+  const entries = Object.entries(stages ?? {})
+  return (entries.find(([, state]) => state === 'active') ?? entries[0])?.[0] ?? 'cards'
+}
+
+function toolDefinitions({ resolveCwd, storeFor }) {
+  return [
+    {
+      name: 'studio_get_episode',
+      description: '读取当前一期视频的工作台状态：标题、当前阶段、逐字稿镜头清单（no+section+口播摘要）、脚本卡全量、未决批注全量。做任何画面设计/改动前先调它感知现状。',
+      parameters: plainObject({}, []),
+      output: objectOutput((_args, value) => [{ type: 'text', text: JSON.stringify(value) }]),
+      execute: async (_args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const episode = await storeFor(resolveCwd()).read()
+        return {
+          title: episode.title,
+          stage: currentStageOf(episode.stages),
+          rows: episode.script.rows.map(row => ({ no: row.no, section: row.section, voice: row.voice.slice(0, 40) })),
+          cards: episode.cards,
+          pendingAnnotations: episode.annotations.filter(item => item.resolved === false),
+        }
+      },
+    },
+    {
+      name: 'studio_write_card',
+      description: '把某一镜头（Rxx）的画面设计回写进工作台脚本卡。只允许写 cards，不改批注、不定稿、不推进阶段。写前先用 studio_get_episode 确认镜头编号。',
+      parameters: plainObject({
+        no: { type: 'string', description: '镜头编号，如 R01' },
+        design: { type: 'string', description: '画面设计文本' },
+      }, ['no', 'design']),
+      output: objectOutput((_args, value) => [{
+        type: 'text',
+        text: `${value.no} 画面设计已回写（第 ${value.cardRev} 版）`,
+      }]),
+      execute: async (args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const no = typeof args?.no === 'string' ? args.no.trim() : ''
+        const design = typeof args?.design === 'string' ? args.design.trim() : ''
+        if (no === '') throw new InputError('缺少参数 no：请传镜头编号（如 R01）')
+        if (design === '') throw new InputError('缺少参数 design：请传画面设计文本')
+        const store = storeFor(resolveCwd())
+        let conflict = null
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const snapshot = await store.read()
+          try {
+            const episode = await store.write(snapshot.rev, ep => {
+              if (!ep.script.rows.some(row => row.no === no)) {
+                throw new InputError(`镜头编号不存在：${no}。可用编号：${ep.script.rows.map(row => row.no).join('、') || '（暂无）'}`)
+              }
+              const previous = ep.cards[no]
+              ep.cards[no] = {
+                rev: (Number.isSafeInteger(previous?.rev) ? previous.rev : 0) + 1,
+                design,
+                source: 'ai',
+                updatedAt: new Date().toISOString(),
+              }
+            })
+            return { ok: true, no, cardRev: episode.cards[no].rev, episodeRev: episode.rev }
+          } catch (error) {
+            if (error instanceof ConflictError && attempt < 2) { conflict = error; continue }
+            throw error
+          }
+        }
+        throw conflict
+      },
+    },
+  ]
+}
+
 function sendJson(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
@@ -95,4 +173,21 @@ export function apply(ctx) {
 
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/studio/api/info', handler: infoHandler }), 'studio: info')
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/studio/api', handler: api }), 'studio: api')
+
+  // tools 注册双保险：主路 ctx.inject(['tools'])（remote 同款）；inject 缺失时兜底 ctx.tools 直注。tools 不进导出 inject，免得旧 harness 缺服务时 apply 挂起。
+  const definitions = toolDefinitions({ resolveCwd, storeFor })
+  let toolsRegistered = false
+  try {
+    ctx.inject?.(['tools'], tc => {
+      const tools = tc.get('tools')
+      if (tools?.register === undefined) return
+      toolsRegistered = true
+      for (const definition of definitions) tc.effect(() => tools.register(definition))
+    })
+  } catch {}
+  if (!toolsRegistered && typeof ctx.inject !== 'function') {
+    for (const definition of definitions) {
+      try { ctx.tools?.register?.(definition) } catch {}
+    }
+  }
 }

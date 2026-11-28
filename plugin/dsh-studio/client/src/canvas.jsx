@@ -6,12 +6,13 @@ import {
 import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas } from './graph.js'
 import { AiNode, DeliverableNode, ShotNode, UnknownNode } from './nodes.jsx'
-import { putCanvas } from './api.js'
+import { fetchEpisode, putAnnotations, putCanvas } from './api.js'
+import { buildAiNodePrompt, buildCardPrompt, formatAnnotation, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = { shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode }
 let edgeSeq = 0
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -124,12 +125,119 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef }) {
 
   const showGuide = !generatedRef.current && rows.length > 0 && nodes.length === 0
 
+  const [toast, setToast] = useState(null)
+  const toastTimer = useRef(null)
+  const notify = useCallback(message => {
+    setToast(message)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(null), 2000)
+  }, [])
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
+
+  const commitAnnotations = useCallback(async mutate => {
+    if (episode === null) { notify('episode 还没加载好，稍后再试'); return }
+    try {
+      const next = await putAnnotations(episode.rev, mutate([...(episode.annotations ?? [])]))
+      onEpisodeSync(next)
+    } catch (error) {
+      if (error?.conflict === true) {
+        try { onEpisodeSync(await fetchEpisode()) } catch { /* 轮询会兜底重取 */ }
+        notify('刚才有人改了，请重试')
+      } else {
+        notify(`批注保存失败：${error?.message ?? error}`)
+      }
+    }
+  }, [episode, notify, onEpisodeSync])
+
+  const submitAnnotation = useCallback(annotation => {
+    commitAnnotations(list => [...list, annotation])
+  }, [commitAnnotations])
+
+  const resolveAnnotation = useCallback(id => {
+    commitAnnotations(list => list.map(item => (item.id === id ? { ...item, resolved: true } : item)))
+  }, [commitAnnotations])
+
+  const sendCardToAi = useCallback(rxx => {
+    if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
+    const row = rows.find(item => item.no === rxx)
+    const promptText = buildCardPrompt({
+      episode,
+      row,
+      card: episode.cards?.[rxx] ?? null,
+      annotations: pendingAnnotationsOf(episode, rxx),
+    })
+    return sendPrompt(ctx, promptText).catch(error => { notify(error?.message ?? '发送失败'); throw error })
+  }, [ctx, episode, notify, rows])
+
+  const processAiNode = useCallback(id => {
+    if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
+    const node = nodesRef.current.find(item => item.id === id)
+    const instruction = (node?.data?.instruction ?? '').trim()
+    const incoming = edgesRef.current.filter(edge => edge.target === id)
+    if (node === undefined || instruction === '' || incoming.length === 0) {
+      const reason = instruction === '' ? '先写一句要求' : '先从上游连入至少一条素材'
+      notify(`还不能处理：${reason}`)
+      return Promise.reject(new Error(reason))
+    }
+    const rowsByNo = Object.fromEntries(rows.map(row => [row.no, row]))
+    const materials = []
+    let skipped = 0
+    for (const edge of incoming) {
+      const source = nodesRef.current.find(item => item.id === edge.source)
+      if (source?.type === 'shot') {
+        const rxx = source.data?.rxx
+        const card = episode.cards?.[rxx] ?? null
+        const pending = pendingAnnotationsOf(episode, rxx)
+        materials.push([
+          `[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
+          `画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
+          pending.length > 0 ? `未决批注：\n${pending.map(formatAnnotation).join('\n')}` : '未决批注：无',
+        ].join('\n'))
+      } else if (source?.type === 'deliverable') {
+        materials.push(`[${source.data?.rxx || '—'}] 成品段`)
+      } else {
+        skipped += 1
+      }
+    }
+    if (materials.length === 0) {
+      notify('还不能处理：上游没有可用素材')
+      return Promise.reject(new Error('上游没有可用素材'))
+    }
+    const promptText = buildAiNodePrompt({ instruction, materials, skipped })
+    return sendPrompt(ctx, promptText).catch(error => { notify(error?.message ?? '发送失败'); throw error })
+  }, [ctx, episode, notify, rows])
+
+  const aiInputs = useMemo(() => {
+    const counts = {}
+    for (const edge of edges) counts[edge.target] = (counts[edge.target] ?? 0) + 1
+    return counts
+  }, [edges])
+
+  const annoCounts = useMemo(() => {
+    const counts = {}
+    for (const item of episode?.annotations ?? []) {
+      if (item.resolved === true) continue
+      const perRxx = counts[item.rxx] ?? (counts[item.rxx] = {})
+      perRxx[item.kind] = (perRxx[item.kind] ?? 0) + 1
+    }
+    return counts
+  }, [episode?.annotations])
+
   const contextValue = useMemo(() => ({
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
     cards: episode?.cards ?? {},
+    annotations: episode?.annotations ?? [],
     onInstruction,
     onInstructionFlush,
-  }), [rows, episode?.cards, onInstruction, onInstructionFlush])
+    ctx,
+    annoCounts,
+    aiInputs,
+    submitAnnotation,
+    resolveAnnotation,
+    sendCardToAi,
+    processAiNode,
+    notify,
+  }), [rows, episode?.cards, episode?.annotations, onInstruction, onInstructionFlush, ctx, annoCounts, aiInputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, notify])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -168,6 +276,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef }) {
         </div>
       ) : null}
       {saveError !== null ? <div className="canvas-save-error">画布保存失败：{saveError}</div> : null}
+      {toast !== null ? <div className="canvas-toast">{toast}</div> : null}
     </div>
   )
 }

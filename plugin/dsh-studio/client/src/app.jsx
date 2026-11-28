@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Workbench } from './workbench.jsx'
 
-export function StudioApp() {
+export function StudioApp({ ctx }) {
   const [view, setView] = useState('dialog')
   const [opened, setOpened] = useState(false)
 
@@ -36,7 +36,7 @@ export function StudioApp() {
         >工作台</button>
       </div>
       <section className="studio-overlay" hidden={view !== 'studio'}>
-        {opened ? <Workbench active={view === 'studio'} /> : null}
+        {opened ? <Workbench active={view === 'studio'} ctx={ctx} /> : null}
       </section>
     </>
   )
