@@ -2,6 +2,7 @@ import packageMetadata from './package.json' with { type: 'json' }
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
 import { pickDirectory } from './lib/pick_directory.js'
+import { pickFile } from './lib/pick_file.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -155,7 +156,7 @@ export function apply(ctx) {
       }
       if (path === '/studio/api/import-script' && req.method === 'POST') {
         const body = await readJson(req)
-        const script = await resolveScriptFile({ cwd: body?.cwd, mdPath: body?.mdPath })
+        const script = await resolveScriptFile({ cwd: body?.cwd ?? await resolveCwd(), mdPath: body?.mdPath })
         const store = storeFor(script.dir)
         const current = await store.read()
         const episode = await store.write(current.rev, ep => {
@@ -200,6 +201,9 @@ export function apply(ctx) {
       }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
+      }
+      if (path === '/studio/api/pick-file' && req.method === 'POST') {
+        return sendJson(res, 200, await pickFile())
       }
       return sendJson(res, 404, { error: '接口不存在' })
     } catch (error) {

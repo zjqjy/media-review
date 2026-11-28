@@ -5,12 +5,24 @@ import {
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas } from './graph.js'
-import { AiNode, DeliverableNode, ShotNode, UnknownNode } from './nodes.jsx'
-import { fetchEpisode, putAnnotations, putCanvas } from './api.js'
+import { AiNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { fetchEpisode, pickFile, postImportScript, putAnnotations, putCanvas } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, formatAnnotation, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
-const NODE_TYPES = { shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode }
+const NODE_TYPES = {
+  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode,
+}
+const SCRIPT_GUIDE_KEY = 'dsh-studio:skip-script-guide'
 let edgeSeq = 0
+
+function nextSimpleId(nodes, prefix) {
+  let max = 0
+  for (const node of nodes) {
+    const match = new RegExp(`^${prefix}(\\d+)$`).exec(node.id)
+    if (match !== null) max = Math.max(max, Number(match[1]))
+  }
+  return `${prefix}${max + 1}`
+}
 
 function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync }) {
   const rf = useReactFlow()
@@ -53,9 +65,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyEdges, persist])
 
-  // M3 只放行连线删除；节点删除挡回，防误删镜头组。
-  const onBeforeDelete = useCallback(async ({ edges: selected }) => ({ nodes: [], edges: selected }), [])
+  // 便利贴/文本可删，镜头组/AI/成品段挡回防误删。
+  const onBeforeDelete = useCallback(async ({ nodes, edges }) => ({
+    nodes: nodes.filter(node => node.type === 'sticky' || node.type === 'text'),
+    edges,
+  }), [])
   const onEdgesDelete = useCallback(() => { setTimeout(persist, 0) }, [persist])
+  const onNodesDelete = useCallback(() => { setTimeout(persist, 0) }, [persist])
 
   const onNodeDragStart = useCallback(() => { draggingRef.current = true }, [draggingRef])
   const onNodeDragStop = useCallback(() => { draggingRef.current = false; persist() }, [draggingRef, persist])
@@ -97,18 +113,54 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     const center = rect
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-    let max = 0
-    for (const node of nodesRef.current) {
-      const match = /^ai(\d+)$/.exec(node.id)
-      if (match !== null) max = Math.max(max, Number(match[1]))
-    }
     applyNodes([...nodesRef.current, {
-      id: `ai${max + 1}`,
+      id: nextSimpleId(nodesRef.current, 'ai'),
       type: 'ai',
       position: rf.screenToFlowPosition(center),
       data: { instruction: '' },
     }])
     persist()
+  }, [applyNodes, persist, rf])
+
+  const addSimpleNode = useCallback(type => {
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    const center = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    applyNodes([...nodesRef.current, {
+      id: nextSimpleId(nodesRef.current, type),
+      type,
+      position: rf.screenToFlowPosition(center),
+      data: { text: '' },
+    }])
+    persist()
+  }, [applyNodes, persist, rf])
+
+  const onNodeText = useCallback((id, value) => {
+    applyNodes(current => current.map(node => node.id === id
+      ? { ...node, data: { ...node.data, text: value } }
+      : node))
+    const timers = timersRef.current
+    clearTimeout(timers.get(id))
+    timers.set(id, setTimeout(() => { timers.delete(id); persist() }, 300))
+  }, [applyNodes, persist])
+
+  // 双击画布空白加便利贴（xyflow v13 无 onPaneDoubleClick，用 pane 目标过滤 dblclick）。
+  useEffect(() => {
+    const wrapper = wrapperRef.current
+    if (wrapper === null) return undefined
+    const onDblClick = event => {
+      if (!(event.target instanceof Element) || !event.target.classList.contains('react-flow__pane')) return
+      applyNodes([...nodesRef.current, {
+        id: nextSimpleId(nodesRef.current, 'sticky'),
+        type: 'sticky',
+        position: rf.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+        data: { text: '' },
+      }])
+      persist()
+    }
+    wrapper.addEventListener('dblclick', onDblClick)
+    return () => wrapper.removeEventListener('dblclick', onDblClick)
   }, [applyNodes, persist, rf])
 
   const rows = episode?.script?.rows ?? []
@@ -161,6 +213,26 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     boundSessionId: episode?.session?.id,
     onFallback: () => notify('发送到当前会话（原绑定已失效，建议重新绑定）'),
   }).catch(error => { notify(error?.message ?? '发送失败'); throw error }), [ctx, episode, notify])
+
+  const [scriptGuideDismissed, setScriptGuideDismissed] = useState(() => {
+    try { return window.localStorage.getItem(SCRIPT_GUIDE_KEY) === '1' } catch { return false }
+  })
+  const dismissScriptGuide = useCallback(() => {
+    setScriptGuideDismissed(true)
+    try { window.localStorage.setItem(SCRIPT_GUIDE_KEY, '1') } catch { /* 隐私模式下忽略 */ }
+  }, [])
+  const importScript = useCallback(async () => {
+    try {
+      const picked = await pickFile()
+      if (picked?.ok === false && picked?.error !== undefined) { notify(picked.error); return }
+      if (picked?.ok !== true || typeof picked.path !== 'string' || picked.path === '') return
+      const body = await postImportScript({ cwd: cwd ?? undefined, mdPath: picked.path })
+      onEpisodeSync(body.episode)
+      notify(`已导入 ${(body.episode?.script?.rows ?? []).length} 个镜头`)
+    } catch (error) {
+      notify(error?.message ?? '导入失败')
+    }
+  }, [cwd, notify, onEpisodeSync])
 
   const sendCardToAi = useCallback(rxx => {
     if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
@@ -234,6 +306,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     annotations: episode?.annotations ?? [],
     onInstruction,
     onInstructionFlush,
+    onNodeText,
     ctx,
     annoCounts,
     aiInputs,
@@ -242,7 +315,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     sendCardToAi,
     processAiNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, onInstruction, onInstructionFlush, ctx, annoCounts, aiInputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, notify])
+  }), [rows, episode?.cards, episode?.annotations, onInstruction, onInstructionFlush, onNodeText, ctx, annoCounts, aiInputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, notify])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -256,6 +329,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onConnect={onConnect}
           onBeforeDelete={onBeforeDelete}
           onEdgesDelete={onEdgesDelete}
+          onNodesDelete={onNodesDelete}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onMoveEnd={onMoveEnd}
@@ -272,8 +346,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       </CanvasContext.Provider>
       <div className="canvas-toolbar">
         <button type="button" onClick={addAiNode}>+ AI 处理器</button>
-        <span className="canvas-hint">拖拽端口连线 · 选中连线按 Delete 删除 · 滚轮缩放 · Esc 返回对话</span>
+        <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
+        <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
+        {episode?.stages?.script === 'active' ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
+        <span className="canvas-hint">+ AI 处理器 / + 便利贴 / + 文本 · 双击空白加便利贴 · 拖端口连线 · 滚轮缩放 · Esc 返回对话</span>
       </div>
+      {(episode?.script?.rows ?? []).length === 0 && episode?.stages?.script === 'active' && !scriptGuideDismissed ? (
+        <div className="canvas-guide script-guide">
+          <p className="script-guide-title">此期还没有逐字稿</p>
+          <div className="script-guide-actions">
+            <button type="button" onClick={importScript}>导入逐字稿</button>
+            <button type="button" className="ghost" onClick={dismissScriptGuide}>先用画布</button>
+          </div>
+        </div>
+      ) : null}
       {showGuide ? (
         <div className="canvas-guide">
           <button type="button" onClick={generateShots}>从逐字稿生成 Rxx 镜头卡</button>

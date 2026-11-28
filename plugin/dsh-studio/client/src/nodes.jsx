@@ -190,3 +190,37 @@ export function UnknownNode({ data }) {
     </div>
   )
 }
+
+export function StickyNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const text = typeof data?.text === 'string' ? data.text : ''
+  return (
+    <div className="node-card sticky-node">
+      <textarea
+        className="sticky-text nodrag nowheel"
+        value={text}
+        placeholder="便利贴：随手记…"
+        onChange={event => canvas?.onNodeText?.(id, event.target.value.slice(0, 2000))}
+        onBlur={() => canvas?.onInstructionFlush?.(id)}
+      />
+      <Ports />
+    </div>
+  )
+}
+
+export function TextNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const text = typeof data?.text === 'string' ? data.text : ''
+  return (
+    <div className="node-card text-node">
+      <textarea
+        className="text-node-input nodrag nowheel"
+        value={text}
+        placeholder="文本随手记…"
+        onChange={event => canvas?.onNodeText?.(id, event.target.value)}
+        onBlur={() => canvas?.onInstructionFlush?.(id)}
+      />
+      <Ports />
+    </div>
+  )
+}

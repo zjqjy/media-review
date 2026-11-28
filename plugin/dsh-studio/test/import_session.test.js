@@ -135,15 +135,16 @@ test('POST import-script：cards 已定稿 → 409 中文', async t => {
   assert.match(body.error, /已定稿/)
 })
 
-test('POST import-script：md 不存在 / 缺 cwd → 中文报错', async t => {
+test('POST import-script：md 不存在 → 中文报错；缺 cwd 走会话推断', async t => {
   const { dirA, api } = await setup(t)
   await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA, mdPath: '稿A.md' })
   const noMd = await call(api, 'POST', '/studio/api/import-script', { cwd: dirA, mdPath: 'nope.md' })
   assert.equal(noMd.status, 404)
   assert.match(noMd.body.error, /逐字稿不存在/)
   const noCwd = await call(api, 'POST', '/studio/api/import-script', { mdPath: '稿A.md' })
-  assert.equal(noCwd.status, 400)
-  assert.match(noCwd.body.error, /缺少项目目录/)
+  assert.equal(noCwd.status, 200)
+  assert.deepEqual(noCwd.body.episode.script.rows.map(row => row.no), ['R01'])
+  assert.equal(noCwd.body.episode.rev, 2)
 })
 
 test('POST session：绑定 / 幂等 / 解绑', async t => {
