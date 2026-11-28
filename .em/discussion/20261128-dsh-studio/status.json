@@ -1,0 +1,23 @@
+{
+  "discussion_id": "20261128-dsh-studio",
+  "created_at": "2026-11-28",
+  "current_phase": "build",
+  "phases": {
+    "split": "completed",
+    "research": "completed",
+    "requirements": "completed",
+    "brainstorm": "completed",
+    "milestones": "completed"
+  },
+  "feature": "S10 DSH 自媒体工作台插件（dsh-studio）",
+  "direction": "DSH 原生深集成 + MVP 先行 + 零切换丝滑交互 + 调研先行不重复造轮子",
+  "subsystems": [
+    "插件壳(host)",
+    "阶段状态机(episode)",
+    "草稿点评组件",
+    "口播粗剪桥接",
+    "无限画布",
+    "发布复盘接线",
+    "专属agent化"
+  ]
+}

@@ -1,0 +1,258 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+
+export class InputError extends Error {}
+export class ConflictError extends Error {}
+export class NotFoundError extends Error {}
+export class UnavailableError extends Error {}
+
+export const ANNOTATION_KINDS = ['comment', 'replace', 'del', 'highlight']
+export const CARD_SOURCES = ['ai', 'human']
+export const STAGE_STATES = ['locked', 'active', 'done']
+
+export function episodeFileOf(cwd) {
+  return join(cwd, '.studio', 'episode.json')
+}
+
+export function canvasFileOf(cwd) {
+  return join(cwd, '.studio', 'canvas.json')
+}
+
+export function defaultCanvas() {
+  return { nodes: {}, edges: [], positions: {}, camera: { x: 0, y: 0, zoom: 1 } }
+}
+
+export function validateEpisode(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return ['episode 必须是对象']
+  const errors = []
+  if (value.version !== 1) errors.push('version 必须是 1')
+  if (!Number.isSafeInteger(value.rev) || value.rev < 0) errors.push('rev 必须是非负整数')
+  if (typeof value.title !== 'string' || value.title.trim() === '') errors.push('title 不能为空')
+  const script = value.script
+  if (script === null || typeof script !== 'object' || Array.isArray(script)) {
+    errors.push('script 必须是对象')
+  } else {
+    if (typeof script.mdPath !== 'string' || script.mdPath.trim() === '') errors.push('script.mdPath 不能为空')
+    if (typeof script.sha256 !== 'string' || script.sha256.trim() === '') errors.push('script.sha256 不能为空')
+    if (!Array.isArray(script.rows)) {
+      errors.push('script.rows 必须是数组')
+    } else {
+      script.rows.forEach((row, index) => {
+        const at = `script.rows[${index}]`
+        if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+          errors.push(`${at} 必须是对象`)
+          return
+        }
+        if (typeof row.no !== 'string' || row.no.trim() === '') errors.push(`${at}.no 不能为空`)
+        if (typeof row.section !== 'string') errors.push(`${at}.section 必须是文本`)
+        if (typeof row.voice !== 'string') errors.push(`${at}.voice 必须是文本`)
+        if (typeof row.visual !== 'string') errors.push(`${at}.visual 必须是文本`)
+      })
+    }
+  }
+  if (value.cards === null || typeof value.cards !== 'object' || Array.isArray(value.cards)) {
+    errors.push('cards 必须是对象')
+  } else {
+    for (const [no, card] of Object.entries(value.cards)) {
+      const at = `cards.${no}`
+      if (card === null || typeof card !== 'object' || Array.isArray(card)) {
+        errors.push(`${at} 必须是对象`)
+        continue
+      }
+      if (!Number.isSafeInteger(card.rev) || card.rev < 1) errors.push(`${at}.rev 必须是正整数`)
+      if (typeof card.design !== 'string') errors.push(`${at}.design 必须是文本`)
+      if (!CARD_SOURCES.includes(card.source)) errors.push(`${at}.source 必须是 ai 或 human`)
+      if (typeof card.updatedAt !== 'string' || card.updatedAt.trim() === '') errors.push(`${at}.updatedAt 不能为空`)
+    }
+  }
+  if (!Array.isArray(value.annotations)) {
+    errors.push('annotations 必须是数组')
+  } else {
+    value.annotations.forEach((item, index) => {
+      const at = `annotations[${index}]`
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        errors.push(`${at} 必须是对象`)
+        return
+      }
+      if (typeof item.id !== 'string' || item.id.trim() === '') errors.push(`${at}.id 不能为空`)
+      if (typeof item.rxx !== 'string' || item.rxx.trim() === '') errors.push(`${at}.rxx 不能为空`)
+      if (!ANNOTATION_KINDS.includes(item.kind)) errors.push(`${at}.kind 必须是 comment/replace/del/highlight 之一`)
+      if (typeof item.quote !== 'string') errors.push(`${at}.quote 必须是文本`)
+      if (typeof item.text !== 'string') errors.push(`${at}.text 必须是文本`)
+      if (typeof item.resolved !== 'boolean') errors.push(`${at}.resolved 必须是布尔值`)
+      if (typeof item.createdAt !== 'string' || item.createdAt.trim() === '') errors.push(`${at}.createdAt 不能为空`)
+    })
+  }
+  if (value.stages === null || typeof value.stages !== 'object' || Array.isArray(value.stages)) {
+    errors.push('stages 必须是对象')
+  } else {
+    for (const [key, state] of Object.entries(value.stages)) {
+      if (!STAGE_STATES.includes(state)) errors.push(`stages.${key} 必须是 locked/active/done 之一`)
+    }
+  }
+  if (typeof value.promptTemplate !== 'string' || value.promptTemplate.trim() === '') errors.push('promptTemplate 不能为空')
+  return errors
+}
+
+export function validateCanvas(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return ['canvas 必须是对象']
+  const errors = []
+  if (value.nodes === null || typeof value.nodes !== 'object' || Array.isArray(value.nodes)) {
+    errors.push('nodes 必须是对象')
+  } else {
+    for (const [id, node] of Object.entries(value.nodes)) {
+      const at = `nodes.${id}`
+      if (node === null || typeof node !== 'object' || Array.isArray(node)) {
+        errors.push(`${at} 必须是对象`)
+        continue
+      }
+      if (typeof node.kind !== 'string' || node.kind.trim() === '') errors.push(`${at}.kind 不能为空`)
+      for (const axis of ['x', 'y']) {
+        if (node[axis] !== undefined && !Number.isFinite(node[axis])) errors.push(`${at}.${axis} 必须是数字`)
+      }
+    }
+  }
+  if (!Array.isArray(value.edges)) {
+    errors.push('edges 必须是数组')
+  } else {
+    value.edges.forEach((edge, index) => {
+      const at = `edges[${index}]`
+      if (edge === null || typeof edge !== 'object' || Array.isArray(edge)) {
+        errors.push(`${at} 必须是对象`)
+        return
+      }
+      if (typeof edge.from !== 'string' || edge.from.trim() === '') errors.push(`${at}.from 不能为空`)
+      if (typeof edge.to !== 'string' || edge.to.trim() === '') errors.push(`${at}.to 不能为空`)
+      if (edge.seq !== undefined && !Number.isSafeInteger(edge.seq)) errors.push(`${at}.seq 必须是整数`)
+    })
+  }
+  if (value.positions === null || typeof value.positions !== 'object' || Array.isArray(value.positions)) {
+    errors.push('positions 必须是对象')
+  } else {
+    for (const [id, position] of Object.entries(value.positions)) {
+      const at = `positions.${id}`
+      if (position === null || typeof position !== 'object' || Array.isArray(position)) {
+        errors.push(`${at} 必须是对象`)
+        continue
+      }
+      for (const axis of ['x', 'y']) {
+        if (!Number.isFinite(position[axis])) errors.push(`${at}.${axis} 必须是数字`)
+      }
+    }
+  }
+  const camera = value.camera
+  if (camera === null || typeof camera !== 'object' || Array.isArray(camera)) {
+    errors.push('camera 必须是对象')
+  } else {
+    for (const key of ['x', 'y', 'zoom']) {
+      if (!Number.isFinite(camera[key])) errors.push(`camera.${key} 必须是数字`)
+    }
+    if (Number.isFinite(camera.zoom) && camera.zoom <= 0) errors.push('camera.zoom 必须大于 0')
+  }
+  return errors
+}
+
+export async function saveJson(file, value) {
+  await mkdir(dirname(file), { recursive: true })
+  const temporaryFile = `${file}.${process.pid}.tmp`
+  await writeFile(temporaryFile, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+  await rename(temporaryFile, file)
+}
+
+export async function loadEpisode(file) {
+  let text
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      const notFound = new NotFoundError('未初始化：先在会话里让我跑 studio 初始化')
+      notFound.missingEpisode = true
+      throw notFound
+    }
+    throw error
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new InputError(`episode.json 不是有效 JSON：${error.message}`)
+  }
+  const errors = validateEpisode(parsed)
+  if (errors.length > 0) throw new InputError(`episode.json 校验失败：\n${errors.join('\n')}`)
+  return parsed
+}
+
+export async function loadCanvas(file) {
+  let text
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return defaultCanvas()
+    throw error
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new InputError(`canvas.json 不是有效 JSON：${error.message}`)
+  }
+  const errors = validateCanvas(parsed)
+  if (errors.length > 0) throw new InputError(`canvas.json 校验失败：\n${errors.join('\n')}`)
+  return parsed
+}
+
+/** episode/canvas 进程内单写者：写操作经同一 promise 串行队列，episode 乐观 rev 防覆盖。 */
+export class EpisodeStore {
+  constructor(cwd) {
+    this.cwd = cwd
+    this.episodeFile = episodeFileOf(cwd)
+    this.canvasFile = canvasFileOf(cwd)
+    this.serial = Promise.resolve()
+  }
+
+  read() {
+    return loadEpisode(this.episodeFile)
+  }
+
+  readCanvas() {
+    return loadCanvas(this.canvasFile)
+  }
+
+  write(expectedRev, mutator) {
+    const task = this.serial.then(async () => {
+      const episode = await loadEpisode(this.episodeFile)
+      if (!Number.isSafeInteger(expectedRev)) throw new InputError('写操作必须带 expectedRev（乐观版本号，取自最近一次读取的 rev）')
+      if (expectedRev !== episode.rev) {
+        const error = new ConflictError(`版本冲突：episode 当前 rev=${episode.rev}，提交基于 rev=${expectedRev}；请先重新读取最新内容再提交`)
+        error.currentRev = episode.rev
+        error.expectedRev = expectedRev
+        throw error
+      }
+      mutator(episode)
+      const errors = validateEpisode(episode)
+      if (errors.length > 0) throw new InputError(errors.join('\n'))
+      episode.rev += 1
+      await saveJson(this.episodeFile, episode)
+      return episode
+    })
+    this.serial = task.catch(() => {})
+    return task
+  }
+
+  saveCanvas(patch) {
+    const task = this.serial.then(async () => {
+      const current = await loadCanvas(this.canvasFile)
+      const next = { nodes: current.nodes, edges: current.edges, positions: current.positions, camera: current.camera }
+      if (patch?.nodes !== undefined) next.nodes = patch.nodes
+      if (patch?.edges !== undefined) next.edges = patch.edges
+      if (patch?.positions !== undefined) next.positions = patch.positions
+      if (patch?.camera !== undefined) next.camera = patch.camera
+      const errors = validateCanvas(next)
+      if (errors.length > 0) throw new InputError(errors.join('\n'))
+      await saveJson(this.canvasFile, next)
+      return next
+    })
+    this.serial = task.catch(() => {})
+    return task
+  }
+}

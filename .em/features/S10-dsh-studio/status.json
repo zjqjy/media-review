@@ -1,0 +1,10 @@
+{
+  "step": "S10",
+  "name": "dsh-studio DSH 原生自媒体工作台插件（MVP：脚本点评丝滑闭环）",
+  "status": "in_progress",
+  "branch": "feature/dsh-studio",
+  "discussion": ".em/discussion/20261128-dsh-studio/",
+  "milestone": "M1",
+  "milestones": { "M1": "pending", "M2": "pending", "M3": "pending", "M4": "pending", "M5": "pending" },
+  "updated": "2026-11-28"
+}
