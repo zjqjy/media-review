@@ -1,6 +1,7 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
+import { pickDirectory } from './lib/pick_directory.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -133,31 +134,6 @@ export function apply(ctx) {
 
   const infoHandler = (_req, res) => {
     sendJson(res, 200, PLUGIN_INFO)
-  }
-
-  // 原生目录对话框：Electron 宿主弹窗；非 Electron 或异常一律降级为手填提示，不抛异常。
-  let lastDirectoryPickAt = 0
-  const pickDirectory = async () => {
-    const now = Date.now()
-    if (now - lastDirectoryPickAt < 300) return { ok: false, canceled: true }
-    lastDirectoryPickAt = now
-    try {
-      const electronModule = await import('electron')
-      const electron = electronModule?.default ?? electronModule
-      const dialog = electron?.dialog
-      if (dialog === undefined) return { ok: false, error: '当前宿主不支持原生目录对话框，请手填路径' }
-      const options = { title: '选择项目目录', properties: ['openDirectory', 'createDirectory'] }
-      const focused = electron.BrowserWindow?.getFocusedWindow?.()
-      const picked = focused !== null && focused !== undefined
-        ? await dialog.showOpenDialog(focused, options)
-        : await dialog.showOpenDialog(options)
-      const chosen = typeof picked?.filePaths?.[0] === 'string' ? picked.filePaths[0] : ''
-      if (picked?.canceled === true || chosen === '') return { ok: false, canceled: true }
-      return { ok: true, path: chosen }
-    } catch (error) {
-      ctx.logger?.warn?.(error instanceof Error ? error : new Error(String(error)))
-      return { ok: false, error: '当前宿主不支持原生目录对话框，请手填路径' }
-    }
   }
 
   const api = async (req, res) => {
