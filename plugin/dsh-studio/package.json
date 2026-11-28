@@ -6,20 +6,30 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js",
+    "./client": "./dist/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
-    "client.js",
+    "client",
+    "dist",
     "lib",
     "cordis.patch.yml",
     "README.md"
   ],
   "scripts": {
-    "build": "node --check index.js && node --check client.js && node --check lib/episode.js && node --check lib/script_md.js && node --check lib/bootstrap.js",
+    "build": "node --check index.js && node --check lib/episode.js && node --check lib/script_md.js && node --check lib/bootstrap.js && vite build",
     "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "vite": "^8.4.0"
   },
   "engines": {
     "node": ">=22.19.0"
