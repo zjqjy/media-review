@@ -256,3 +256,18 @@ export function TextNode({ id, data }) {
     </div>
   )
 }
+
+export function AssetNode({ data }) {
+  const path = typeof data?.path === 'string' ? data.path : ''
+  const base = path.split(/[\\/]/).pop() ?? path
+  return (
+    <div className="node-card asset-node">
+      <div className="node-head">
+        <span className="asset-title">▤ 素材</span>
+        <span className="head-meta">{base || '未选择'}</span>
+      </div>
+      <div className="asset-path" title={path}>{path || '（无路径）'}</div>
+      <Ports />
+    </div>
+  )
+}

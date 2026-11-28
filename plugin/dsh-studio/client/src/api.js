@@ -96,6 +96,13 @@ export async function pickFile() {
   return body
 }
 
+export async function pickAsset() {
+  const res = await fetch('/studio/api/pick-asset', { method: 'POST' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `无法打开素材对话框（HTTP ${res.status}）`)
+  return body
+}
+
 export async function postImportScript({ cwd, mdPath, title }) {
   const res = await fetch('/studio/api/import-script', {
     method: 'POST',

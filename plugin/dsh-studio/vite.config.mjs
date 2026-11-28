@@ -17,5 +17,8 @@ export default defineConfig({
       formats: ['iife'],
       fileName: () => 'client.js',
     },
+    rollupOptions: {
+      treeshake: { moduleLevelDirectives: false },
+    },
   },
 })

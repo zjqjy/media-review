@@ -5,13 +5,14 @@ import {
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas } from './graph.js'
-import { AiNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { AiNode, AssetNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
-import { fetchEpisode, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { PromptPreviewPanel } from './prompt-preview.jsx'
+import { fetchEpisode, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
-  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode,
+  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode, asset: AssetNode,
 }
 let edgeSeq = 0
 
@@ -69,9 +70,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyEdges, persist])
 
-  // 便利贴/文本可删，镜头组/AI/成品段挡回防误删。
+  // 便利贴/文本/素材可删，镜头组/AI/成品段挡回防误删。
   const onBeforeDelete = useCallback(async ({ nodes, edges }) => ({
-    nodes: nodes.filter(node => node.type === 'sticky' || node.type === 'text'),
+    nodes: nodes.filter(node => node.type === 'sticky' || node.type === 'text' || node.type === 'asset'),
     edges,
   }), [])
   const onEdgesDelete = useCallback(() => { setTimeout(persist, 0) }, [persist])
@@ -218,6 +219,27 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     timers.set(id, setTimeout(() => { timers.delete(id); persist() }, 300))
   }, [applyNodes, persist])
 
+  const addAssetNode = useCallback(async () => {
+    try {
+      const picked = await pickAsset()
+      if (picked?.ok === false && picked?.error !== undefined) { notify(picked.error); return }
+      if (picked?.ok !== true || typeof picked.path !== 'string' || picked.path === '') return
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      const center = rect
+        ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+      applyNodes([...nodesRef.current, {
+        id: nextSimpleId(nodesRef.current, 'asset'),
+        type: 'asset',
+        position: rf.screenToFlowPosition(center),
+        data: { path: picked.path },
+      }])
+      persist()
+    } catch (error) {
+      notify(error?.message ?? '素材选择失败')
+    }
+  }, [applyNodes, notify, persist, rf])
+
   // 双击画布空白加便利贴（xyflow v13 无 onPaneDoubleClick，用 pane 目标过滤 dblclick）。
   useEffect(() => {
     const wrapper = wrapperRef.current
@@ -252,6 +274,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   const [toast, setToast] = useState(null)
   const [bindingAiId, setBindingAiId] = useState(null)
+  const [promptPreview, setPromptPreview] = useState(null)
   const bindingAiIdRef = useRef(null)
   const toastTimer = useRef(null)
   const notify = useCallback(message => {
@@ -284,10 +307,28 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     commitAnnotations(list => list.map(item => (item.id === id ? { ...item, resolved: true } : item)))
   }, [commitAnnotations])
 
-  const sendViaBridge = useCallback(text => sendPrompt(ctx, text, {
-    boundSessionId: episode?.session?.id,
+  const sendViaBridge = useCallback((text, boundSessionId) => sendPrompt(ctx, text, {
+    boundSessionId,
     onFallback: () => notify('发送到当前会话（原绑定已失效，建议重新绑定）'),
-  }).catch(error => { notify(error?.message ?? '发送失败'); throw error }), [ctx, episode, notify])
+  }).catch(error => { notify(error?.message ?? '发送失败'); throw error }), [ctx, notify])
+
+  // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
+  const openPromptPreview = useCallback(({ text, send }) => new Promise((resolve, reject) => {
+    setPromptPreview({
+      text,
+      onSend: async finalText => {
+        try {
+          await send(finalText)
+          resolve(true)
+          setPromptPreview(null)
+        } catch (error) {
+          reject(error)
+          throw error
+        }
+      },
+      onCancel: () => { reject(new Error('已取消')); setPromptPreview(null) },
+    })
+  }), [])
 
   const dismissCanvasGuide = useCallback(() => {
     guideDismissedRef.current = true
@@ -316,9 +357,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       row,
       card: episode.cards?.[rxx] ?? null,
       annotations: pendingAnnotationsOf(episode, rxx),
+      projectCwd: cwd,
     })
-    return sendViaBridge(promptText)
-  }, [episode, rows, sendViaBridge])
+    return openPromptPreview({ text: promptText, send: finalText => sendViaBridge(finalText, episode?.session?.id) })
+  }, [cwd, episode, openPromptPreview, rows, sendViaBridge])
 
   const processAiNode = useCallback(id => {
     if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
@@ -339,12 +381,15 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       ? (episode.conversations ?? []).find(item => item.id === node.data.conversation) ?? null
       : null
     const boundSessionId = conversation?.sessionId ?? episode?.session?.id
-    const promptText = buildAiNodePrompt({ instruction, materials, skipped })
-    return sendViaBridge(promptText, boundSessionId).then(() => {
-      if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
-      return true
+    const promptText = buildAiNodePrompt({ instruction, materials, skipped, projectCwd: cwd })
+    return openPromptPreview({
+      text: promptText,
+      send: async finalText => {
+        await sendViaBridge(finalText, boundSessionId)
+        if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
+      },
     })
-  }, [cwd, episode, notify, sendViaBridge])
+  }, [cwd, episode, notify, openPromptPreview, sendViaBridge])
 
   const aiInputs = useMemo(() => {
     const counts = {}
@@ -413,6 +458,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <button type="button" onClick={addAiNode}>+ AI 处理器</button>
         <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
+        <button type="button" onClick={addAssetNode}>+ 素材</button>
         {episode?.stages?.script === 'active' ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
         <span className="canvas-hint">+ AI 处理器 / + 便利贴 / + 文本 · 双击空白加便利贴 · 拖端口连线 · 滚轮缩放 · Esc 返回对话</span>
       </div>
@@ -423,6 +469,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onPick={pickConversation}
           onClose={closeBindPanel}
         />
+      ) : null}
+      {promptPreview !== null ? (
+        <PromptPreviewPanel initialText={promptPreview.text} onSend={promptPreview.onSend} onCancel={promptPreview.onCancel} />
       ) : null}
       {!guideDismissed && (episode?.stages?.research === 'active' || episode?.stages?.outline === 'active') ? (
         <div className="canvas-guide script-guide">

@@ -49,19 +49,27 @@ export function pendingAnnotationsOf(episode, rxx) {
   return (episode?.annotations ?? []).filter(item => item.rxx === rxx && item.resolved === false)
 }
 
-export function buildCardPrompt({ episode, row, card, annotations }) {
+// 尾部固定「项目目录：」行（AI 调 studio_* 工具的 cwd 依据），截断不吞掉该行。
+function withProjectCwd(text, projectCwd) {
+  const body = text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT) : text
+  return typeof projectCwd === 'string' && projectCwd !== '' ? `${body}\n项目目录：${projectCwd}` : body
+}
+
+export function buildCardPrompt({ episode, row, card, annotations, projectCwd }) {
   const template = typeof episode?.promptTemplate === 'string' && episode.promptTemplate.trim() !== ''
     ? episode.promptTemplate
     : FALLBACK_TEMPLATE
   const design = typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'
   const no = row?.no ?? ''
+  const projectDir = typeof projectCwd === 'string' && projectCwd !== '' ? projectCwd : ''
   let text = template
     .replaceAll('{no}', no)
     .replaceAll('{voice}', row?.voice ?? '')
     .replaceAll('{design}', design)
     .replaceAll('{annotations}', annotations.map(formatAnnotation).join('\n'))
+    .replaceAll('{cwd}', projectDir)
   text += `\n请用 studio_write_card 工具回写 ${no} 的画面设计`
-  return text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT) : text
+  return withProjectCwd(text, projectCwd)
 }
 
 // AI 元素上游素材收集：镜头组→口播+设计+未决批注，成品段→标签，便签/文本→[便签] 前 80 字，未知→略过计数。
@@ -86,6 +94,10 @@ export function collectAiMaterials({ id, nodes, edges, episode }) {
     } else if (source?.type === 'sticky' || source?.type === 'text') {
       const text = typeof source.data?.text === 'string' ? source.data.text.trim() : ''
       materials.push(`[便签] ${text === '' ? '（空）' : text.slice(0, 80)}`)
+    } else if (source?.type === 'asset') {
+      const assetPath = typeof source.data?.path === 'string' ? source.data.path : ''
+      const base = assetPath.split(/[\\/]/).pop() ?? ''
+      materials.push(`[素材] ${base} · ${assetPath}`)
     } else {
       skipped += 1
     }
@@ -93,10 +105,10 @@ export function collectAiMaterials({ id, nodes, edges, episode }) {
   return { materials, skipped }
 }
 
-export function buildAiNodePrompt({ instruction, materials, skipped }) {
+export function buildAiNodePrompt({ instruction, materials, skipped, projectCwd }) {
   const list = materials.map((item, index) => `${index + 1}. ${item}`)
   let text = `${instruction}\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
   if (skipped > 0) text += '\n（未知节点已略过）'
   text += '\n\n请基于以上素材处理，结果用 studio_write_card 回写对应镜头（多镜头时多次调用）'
-  return text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT) : text
+  return withProjectCwd(text, projectCwd)
 }

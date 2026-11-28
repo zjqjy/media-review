@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 import { canvasFileOf, episodeFileOf } from '../lib/episode.js'
 import { runPowerShellDialog, setPickRunners } from '../lib/pick_directory.js'
-import { runPowerShellFileDialog, setPickFileRunners } from '../lib/pick_file.js'
+import { runPowerShellAssetDialog, runPowerShellFileDialog, setPickAssetRunners, setPickFileRunners } from '../lib/pick_file.js'
 import { fakeCtx, fakeRes } from './helpers.js'
 
 const MD = [
@@ -75,6 +75,15 @@ test('POST pick-file：PowerShell 分支注入假件返回路径', async t => {
   const { status, body } = await call(api, 'POST', '/studio/api/pick-file')
   assert.equal(status, 200)
   assert.deepEqual(body, { ok: true, path: 'F:\\稿\\逐字稿.md' })
+})
+
+test('POST pick-asset：注入假件返回媒体路径', async t => {
+  setPickAssetRunners({ powershell: async () => ({ ok: true, path: 'F:\\素材库\\开场.mp4' }) })
+  t.after(() => setPickAssetRunners({ powershell: runPowerShellAssetDialog }))
+  const { api } = await setup(t)
+  const { status, body } = await call(api, 'POST', '/studio/api/pick-asset')
+  assert.equal(status, 200)
+  assert.deepEqual(body, { ok: true, path: 'F:\\素材库\\开场.mp4' })
 })
 
 test('POST bootstrap：项目内相对路径 md 初始化成功', async t => {

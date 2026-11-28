@@ -69,3 +69,18 @@ test('graph：未知节点透传不受 sticky/text 影响', () => {
   assert.equal(nodes.find(node => node.id === 'weird').type, 'unknown')
   assert.deepEqual(rawNodes.weird, { kind: 'weird', x: 1, y: 1 })
 })
+
+test('graph：asset 节点渲染路径并 round-trip 落盘', () => {
+  const canvas = {
+    nodes: { asset1: { kind: 'asset', path: 'F:\\素材\\clip.mp4', x: 9, y: 8 } },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const asset = nodes.find(node => node.id === 'asset1')
+  assert.equal(asset.type, 'asset')
+  assert.equal(asset.data.path, 'F:\\素材\\clip.mp4')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.deepEqual(back.nodes.asset1, { kind: 'asset', path: 'F:\\素材\\clip.mp4', x: 9, y: 8 })
+})
