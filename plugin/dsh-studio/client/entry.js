@@ -6,7 +6,7 @@ import { StudioApp } from './src/app.jsx'
 
 window.__ModuleLoader__.load({
   id: 'dsh-studio',
-  factory: () => ({ inject: ['sessions', 'workspaces', 'uiConversation'], apply }),
+  factory: () => ({ inject: ['sessions', 'workspaces', 'uiWorkspace', 'uiConversation'], apply }),
 })
 
 function apply(ctx) {

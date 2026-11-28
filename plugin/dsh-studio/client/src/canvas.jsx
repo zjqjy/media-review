@@ -6,8 +6,9 @@ import {
 import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas } from './graph.js'
 import { AiNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
-import { fetchEpisode, pickFile, postImportScript, putAnnotations, putCanvas } from './api.js'
-import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, pendingAnnotationsOf, sendPrompt } from './bridge.js'
+import { ConversationBindPanel } from './bind-conversation.jsx'
+import { fetchEpisode, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
   shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode,
@@ -127,14 +128,72 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     const center = rect
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const id = nextSimpleId(nodesRef.current, 'ai')
     applyNodes([...nodesRef.current, {
-      id: nextSimpleId(nodesRef.current, 'ai'),
+      id,
       type: 'ai',
       position: rf.screenToFlowPosition(center),
       data: { instruction: '' },
     }])
     persist()
+    setBindingAiId(id)
   }, [applyNodes, persist, rf])
+
+  const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
+  const openSessionInWorkspace = useCallback(sessionId => {
+    if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
+    try { ctx.uiWorkspace.openSession(sessionId) } catch { notify('在会话中打开失败') }
+  }, [ctx, notify])
+
+  const listSessionsForPanel = useCallback(() => {
+    const snapshot = ctx?.sessions?.list?.getSnapshot?.()
+    const archived = new Set(ctx?.workspaces?.list?.getSnapshot?.()?.archivedSessionIds ?? [])
+    return (snapshot?.ids ?? [])
+      .map(sessionId => snapshot.byId[sessionId])
+      .filter(row => row !== undefined && row.blank !== true && !archived.has(row.id))
+  }, [ctx])
+
+  const pickConversation = useCallback(async (mode, session) => {
+    const nodeId = bindingAiIdRef.current
+    const node = nodesRef.current.find(item => item.id === nodeId)
+    if (node === undefined) return { ok: false, error: 'AI 元素不存在' }
+    if (mode === 'skip') return { ok: true }
+    if (mode === 'current') {
+      const current = currentSession(ctx)
+      if (current === null) return { ok: false, error: '没有正在打开的会话' }
+      session = { id: current.id, displayTitle: current.title }
+    }
+    let sessionId = session?.id
+    let title = session?.displayTitle ?? session?.title ?? ''
+    if (mode === 'create') {
+      try {
+        sessionId = await ctx.sessions.create(projectCwd ? { cwd: projectCwd } : {})
+      } catch {
+        return { ok: false, error: '新建会话失败：请确认宿主支持且已选工作目录' }
+      }
+      title = `Studio · ${episode?.title ?? '一期'}`
+    }
+    const existingConvId = typeof node.data?.conversation === 'string' && node.data.conversation !== '' ? node.data.conversation : null
+    const convId = existingConvId ?? `conv${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+    try {
+      const body = await postConversation({
+        cwd: cwd ?? undefined,
+        conversation: { id: convId, sessionId, title, role: '画面设计' },
+      })
+      if (episode !== null) {
+        onEpisodeSync({ ...episode, conversations: body.conversations ?? [], rev: body.episodeRev })
+      }
+      applyNodes(current => current.map(item => (item.id === nodeId
+        ? { ...item, data: { ...item.data, conversation: convId } }
+        : item)))
+      persist()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error?.message ?? '会话绑定保存失败' }
+    }
+  }, [applyNodes, ctx, cwd, episode, onEpisodeSync, persist, projectCwd])
+
+  const closeBindPanel = useCallback(() => { bindingAiIdRef.current = null; setBindingAiId(null) }, [])
 
   const addSimpleNode = useCallback(type => {
     const rect = wrapperRef.current?.getBoundingClientRect()
@@ -192,6 +251,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const showGuide = !generatedRef.current && rows.length > 0 && nodes.length === 0
 
   const [toast, setToast] = useState(null)
+  const [bindingAiId, setBindingAiId] = useState(null)
+  const bindingAiIdRef = useRef(null)
   const toastTimer = useRef(null)
   const notify = useCallback(message => {
     setToast(message)
@@ -274,9 +335,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify('还不能处理：上游没有可用素材')
       return Promise.reject(new Error('上游没有可用素材'))
     }
+    const conversation = typeof node.data?.conversation === 'string'
+      ? (episode.conversations ?? []).find(item => item.id === node.data.conversation) ?? null
+      : null
+    const boundSessionId = conversation?.sessionId ?? episode?.session?.id
     const promptText = buildAiNodePrompt({ instruction, materials, skipped })
-    return sendViaBridge(promptText)
-  }, [episode, notify, sendViaBridge])
+    return sendViaBridge(promptText, boundSessionId).then(() => {
+      if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
+      return true
+    })
+  }, [cwd, episode, notify, sendViaBridge])
 
   const aiInputs = useMemo(() => {
     const counts = {}
@@ -298,10 +366,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
     cards: episode?.cards ?? {},
     annotations: episode?.annotations ?? [],
+    conversations: episode?.conversations ?? [],
     onInstruction,
     onInstructionFlush,
     onNodeText,
     ctx,
+    openBindPanel,
+    openSessionInWorkspace,
     annoCounts,
     aiInputs,
     submitAnnotation,
@@ -309,7 +380,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     sendCardToAi,
     processAiNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, onInstruction, onInstructionFlush, onNodeText, ctx, annoCounts, aiInputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, notify])
+  }), [rows, episode?.cards, episode?.annotations, onInstruction, onInstructionFlush, onNodeText, ctx, annoCounts, aiInputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, notify, openBindPanel, openSessionInWorkspace])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -345,6 +416,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         {episode?.stages?.script === 'active' ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
         <span className="canvas-hint">+ AI 处理器 / + 便利贴 / + 文本 · 双击空白加便利贴 · 拖端口连线 · 滚轮缩放 · Esc 返回对话</span>
       </div>
+      {bindingAiId !== null ? (
+        <ConversationBindPanel
+          currentSessionInfo={currentSession(ctx)}
+          sessions={listSessionsForPanel()}
+          onPick={pickConversation}
+          onClose={closeBindPanel}
+        />
+      ) : null}
       {!guideDismissed && (episode?.stages?.research === 'active' || episode?.stages?.outline === 'active') ? (
         <div className="canvas-guide script-guide">
           <p className="script-guide-title">先自由使用画布</p>

@@ -83,6 +83,26 @@ export function validateEpisode(value) {
       if (typeof item.createdAt !== 'string' || item.createdAt.trim() === '') errors.push(`${at}.createdAt 不能为空`)
     })
   }
+  if (value.conversations !== undefined && value.conversations !== null) {
+    const conversations = value.conversations
+    if (!Array.isArray(conversations)) {
+      errors.push('conversations 必须是数组')
+    } else {
+      conversations.forEach((item, index) => {
+        const at = `conversations[${index}]`
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+          errors.push(`${at} 必须是对象`)
+          return
+        }
+        if (typeof item.id !== 'string' || item.id.trim() === '') errors.push(`${at}.id 不能为空`)
+        if (typeof item.sessionId !== 'string' || item.sessionId.trim() === '') errors.push(`${at}.sessionId 不能为空`)
+        if (typeof item.title !== 'string') errors.push(`${at}.title 必须是文本`)
+        if (typeof item.role !== 'string') errors.push(`${at}.role 必须是文本`)
+        if (typeof item.createdAt !== 'string') errors.push(`${at}.createdAt 必须是文本`)
+        if (typeof item.lastActiveAt !== 'string') errors.push(`${at}.lastActiveAt 必须是文本`)
+      })
+    }
+  }
   if (value.stages === null || typeof value.stages !== 'object' || Array.isArray(value.stages)) {
     errors.push('stages 必须是对象')
   } else {

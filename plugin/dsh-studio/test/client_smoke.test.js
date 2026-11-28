@@ -47,8 +47,8 @@ test('client 产物携带画布内初始化向导特征', () => {
   }
 })
 
-test('client 产物携带打开/新建项目、目录浏览与会话绑定特征', () => {
-  for (const text of ['打开项目', '新建项目', '绑定当前会话', 'pick-directory', '未绑定会话']) {
-    assert.ok(bundle.includes(text), `应包含项目/绑定特征：${text}`)
+test('client 产物携带打开/新建项目、目录浏览与多会话特征', () => {
+  for (const text of ['打开项目', '新建项目', 'pick-directory', '新建会话', '在会话中打开', '暂不绑定']) {
+    assert.ok(bundle.includes(text), `应包含项目/多会话特征：${text}`)
   }
 })

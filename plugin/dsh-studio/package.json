@@ -44,6 +44,7 @@
       "inject": [
         "sessions",
         "workspaces",
+        "uiWorkspace",
         "uiConversation"
       ],
       "immediately": false
