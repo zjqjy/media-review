@@ -119,7 +119,7 @@ episode 根目录 = DSH 会话工作区 cwd（视频项目根）。两个文件�
 
 **首环实测记录**：便签 → AI 拆稿 → studio_import_script → R01 生成（阶段翻转 cards）→ studio_write_card 回写第 1 版——MVP 主链全通。
 
-1. **回写协议 v2（typed 产物清单）**：新工具 `studio_deliver_result`——outputs 数组多形态（text/image/video/audio/file/script），媒体约定落 `<项目>/AI产出/`（外部路径 host 复制归档）；产物节点自动落发起 AI 元素右侧下游 + 自动连线，image 缩略图/video+audio 播放控件/text 卡片；产物只许追加。会话文字汇报保留，画布同步出实体
+1. **回写协议 v2（typed 产物清单，2026-11-28 用户拍板）**：新工具 `studio_write_artifact`——artifacts 数组多形态（text/image/video/audio/file/transcript）；**项目目录树定稿**：`00_口播 / 01_素材{图片,视频,音频} / 02_AI产出/<轮次id>/ / 03_字幕卡 / 04_成片 / 05_发布`（新建项目自动脚手架，旧项目不迁移）；媒体落 `02_AI产出/<轮次id>/`（外部路径 host 复制归档，host 静态服务 `/studio/api/file` 供预览，限 cwd 内只读）；产物节点自动落发起 AI 元素右侧下游 + 自动连线（AI 禁改坐标白名单），同 kind 成列、碰撞 28px 下移；产物登记 episode.artifacts[] 只许追加；媒体预览 image img / video poster / audio controls
 2. **画布 → AI 反向增强**：图片素材 prompt 注明「可用 Read 工具查看图片内容」（agent 多模态直读本地文件）
 3. **容器**：框选一批节点 →「打包为容器」（xyflow group/parentId 机制）→ 容器可命名 → 连线给 AI = 整批按序输入；collectAiMaterials 展开容器子节点
 4. **生态调研**（进行中）：NINKCH canvas_* 产物组织 / ComfyUI typed slots / dsh-artifact 产物协议 / Flora 媒体节点
