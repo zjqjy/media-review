@@ -39,6 +39,37 @@ test('collectAiMaterials：素材节点纳入清单（basename · 路径）', ()
   assert.equal(skipped, 1)
 })
 
+test('collectAiMaterials：容器展开成员并带标题前缀；直连成员也带前缀；图片素材附查看提示', () => {
+  const episode = { script: { rows: [] }, cards: {}, annotations: [] }
+  const nodes = [
+    { id: 'g1', type: 'group', data: { title: '容器 1', members: ['s1', 't1'] } },
+    { id: 's1', type: 'sticky', data: { text: '组内便签' }, parentId: 'g1' },
+    { id: 't1', type: 'text', data: { text: '组内文本' }, parentId: 'g1' },
+    { id: 'asset1', type: 'asset', data: { path: 'F:\\素材\\海报.png' }, parentId: 'g1' },
+    { id: 'asset2', type: 'asset', data: { path: 'F:\\素材\\配音.mp3' } },
+    { id: 'ai1', type: 'ai', data: {} },
+  ]
+  const edges = [
+    { source: 'g1', target: 'ai1' },
+    { source: 'asset2', target: 'ai1' },
+  ]
+  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.deepEqual(materials, [
+    '[容器 1] [便签] 组内便签',
+    '[容器 1] [便签] 组内文本',
+    '[素材] 配音.mp3 · F:\\素材\\配音.mp3',
+  ])
+  assert.equal(skipped, 0)
+
+  const direct = collectAiMaterials({
+    id: 'ai1',
+    nodes,
+    edges: [{ source: 'asset1', target: 'ai1' }],
+    episode,
+  })
+  assert.deepEqual(direct.materials, ['[容器 1] [素材] 海报.png · F:\\素材\\海报.png（可用 Read 工具查看图片内容）'])
+})
+
 test('collectAiMaterials：镜头组/成品段/未知混合', () => {
   const episode = {
     script: { rows: [{ no: 'R01', voice: '口播词' }] },

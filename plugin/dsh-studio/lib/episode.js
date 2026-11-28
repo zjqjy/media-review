@@ -104,6 +104,33 @@ export function validateEpisode(value) {
       })
     }
   }
+  if (value.artifacts !== undefined && value.artifacts !== null) {
+    const artifacts = value.artifacts
+    if (!Array.isArray(artifacts)) {
+      errors.push('artifacts 必须是数组')
+    } else {
+      artifacts.forEach((item, index) => {
+        const at = `artifacts[${index}]`
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+          errors.push(`${at} 必须是对象`)
+          return
+        }
+        if (typeof item.id !== 'string' || item.id.trim() === '') errors.push(`${at}.id 不能为空`)
+        if (typeof item.kind !== 'string' || item.kind.trim() === '') errors.push(`${at}.kind 不能为空`)
+        if (typeof item.title !== 'string') errors.push(`${at}.title 必须是文本`)
+        if (typeof item.rel !== 'string' || item.rel.trim() === '') errors.push(`${at}.rel 不能为空`)
+        if (typeof item.turn !== 'string' || item.turn.trim() === '') errors.push(`${at}.turn 不能为空`)
+        const origin = item.origin
+        if (origin === null || typeof origin !== 'object' || Array.isArray(origin)) {
+          errors.push(`${at}.origin 必须是对象`)
+        } else {
+          if (typeof origin.nodeId !== 'string') errors.push(`${at}.origin.nodeId 必须是文本`)
+          if (typeof origin.session !== 'string') errors.push(`${at}.origin.session 必须是文本`)
+        }
+        if (typeof item.createdAt !== 'string' || item.createdAt.trim() === '') errors.push(`${at}.createdAt 不能为空`)
+      })
+    }
+  }
   if (value.stages === null || typeof value.stages !== 'object' || Array.isArray(value.stages)) {
     errors.push('stages 必须是对象')
   } else {

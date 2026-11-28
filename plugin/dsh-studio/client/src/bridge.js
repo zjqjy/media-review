@@ -72,35 +72,64 @@ export function buildCardPrompt({ episode, row, card, annotations, projectCwd })
   return withProjectCwd(text, projectCwd)
 }
 
-// AI 元素上游素材收集：镜头组→口播+设计+未决批注，成品段→标签，便签/文本→[便签] 前 80 字，未知→略过计数。
+// AI 元素上游素材收集：容器节点展开成员（条目带容器标题前缀）；直连成员也带其容器前缀。
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
+
 export function collectAiMaterials({ id, nodes, edges, episode }) {
+  const all = nodes ?? []
+  const groupsById = new Map(all.filter(node => node.type === 'group').map(node => [node.id, node]))
   const incoming = (edges ?? []).filter(edge => edge.target === id)
   const rowsByNo = Object.fromEntries((episode?.script?.rows ?? []).map(row => [row.no, row]))
-  const materials = []
-  let skipped = 0
-  for (const edge of incoming) {
-    const source = (nodes ?? []).find(item => item.id === edge.source)
+  const describe = (source, prefix) => {
     if (source?.type === 'shot') {
       const rxx = source.data?.rxx
       const card = episode?.cards?.[rxx] ?? null
       const pending = pendingAnnotationsOf(episode, rxx)
-      materials.push([
-        `[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
-        `画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
-        pending.length > 0 ? `未决批注：\n${pending.map(formatAnnotation).join('\n')}` : '未决批注：无',
-      ].join('\n'))
-    } else if (source?.type === 'deliverable') {
-      materials.push(`[${source.data?.rxx || '—'}] 成品段`)
-    } else if (source?.type === 'sticky' || source?.type === 'text') {
+      return [
+        [
+          `${prefix}[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
+          `${prefix}画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
+          pending.length > 0
+            ? `${prefix}未决批注：\n${pending.map(formatAnnotation).join('\n')}`
+            : `${prefix}未决批注：无`,
+        ].join('\n'),
+      ]
+    }
+    if (source?.type === 'deliverable') {
+      return [`${prefix}[${source.data?.rxx || '—'}] 成品段`]
+    }
+    if (source?.type === 'sticky' || source?.type === 'text') {
       const text = typeof source.data?.text === 'string' ? source.data.text.trim() : ''
-      materials.push(`[便签] ${text === '' ? '（空）' : text.slice(0, 80)}`)
-    } else if (source?.type === 'asset') {
+      return [`${prefix}[便签] ${text === '' ? '（空）' : text.slice(0, 80)}`]
+    }
+    if (source?.type === 'asset') {
       const assetPath = typeof source.data?.path === 'string' ? source.data.path : ''
       const base = assetPath.split(/[\\/]/).pop() ?? ''
-      materials.push(`[素材] ${base} · ${assetPath}`)
-    } else {
-      skipped += 1
+      const dot = assetPath.lastIndexOf('.')
+      const ext = dot >= 0 ? assetPath.slice(dot).toLowerCase() : ''
+      const hint = IMAGE_EXTS.has(ext) ? '（可用 Read 工具查看图片内容）' : ''
+      return [`${prefix}[素材] ${base} · ${assetPath}${hint}`]
     }
+    return null
+  }
+  const materials = []
+  let skipped = 0
+  for (const edge of incoming) {
+    const source = all.find(item => item.id === edge.source)
+    if (source?.type === 'group') {
+      const title = typeof source.data?.title === 'string' && source.data.title !== '' ? source.data.title : '容器'
+      for (const memberId of Array.isArray(source.data?.members) ? source.data.members : []) {
+        const lines = describe(all.find(item => item.id === memberId), `[${title}] `)
+        if (lines === null) skipped += 1
+        else materials.push(...lines)
+      }
+      continue
+    }
+    const group = typeof source?.parentId === 'string' ? groupsById.get(source.parentId) : undefined
+    const prefix = group !== undefined ? `[${group.data?.title ?? '容器'}] ` : ''
+    const lines = describe(source, prefix)
+    if (lines === null) skipped += 1
+    else materials.push(...lines)
   }
   return { materials, skipped }
 }

@@ -97,3 +97,48 @@ test('graph：asset 节点渲染路径并 round-trip 落盘', () => {
   const back = flowToCanvas(nodes, [], CAMERA, {})
   assert.deepEqual(back.nodes.asset1, { kind: 'asset', path: 'F:\\素材\\clip.mp4', x: 9, y: 8 })
 })
+
+test('graph：容器 round-trip（group + 成员 parentId）', () => {
+  const canvas = {
+    nodes: {
+      g1: { kind: 'group', title: '容器 1', members: ['s1', 't1'], width: 400, height: 300, x: 10, y: 20 },
+      s1: { kind: 'sticky', text: 'a', x: 30, y: 40, parentId: 'g1' },
+      t1: { kind: 'text', text: 'b', x: 60, y: 80, parentId: 'g1' },
+    },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const group = nodes.find(node => node.id === 'g1')
+  assert.equal(group.type, 'group')
+  assert.deepEqual(group.data.members, ['s1', 't1'])
+  assert.deepEqual(group.style, { width: 400, height: 300 })
+  const sticky = nodes.find(node => node.id === 's1')
+  assert.equal(sticky.parentId, 'g1')
+  assert.equal(sticky.extent, 'parent')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(back.nodes.g1.kind, 'group')
+  assert.equal(back.nodes.g1.title, '容器 1')
+  assert.deepEqual(back.nodes.g1.members, ['s1', 't1'])
+  assert.equal(back.nodes.g1.width, 400)
+  assert.deepEqual(back.nodes.s1, { kind: 'sticky', text: 'a', x: 30, y: 40, parentId: 'g1' })
+})
+
+test('graph：artifact 节点 round-trip', () => {
+  const canvas = {
+    nodes: { 'ai1:ar:1': { kind: 'artifact', art: 'image', title: '配图', rel: '02_AI产出/t1/img1.png', mime: 'image/png', x: 5, y: 6 } },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const artifact = nodes.find(node => node.id === 'ai1:ar:1')
+  assert.equal(artifact.type, 'artifact')
+  assert.equal(artifact.data.art, 'image')
+  assert.equal(artifact.data.rel, '02_AI产出/t1/img1.png')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.deepEqual(back.nodes['ai1:ar:1'], {
+    kind: 'artifact', art: 'image', title: '配图', rel: '02_AI产出/t1/img1.png', mime: 'image/png', x: 5, y: 6,
+  })
+})

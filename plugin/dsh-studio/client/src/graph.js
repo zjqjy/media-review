@@ -60,9 +60,46 @@ export function deriveFlow(canvas) {
       nodes.push({ id, type: node.kind, position, data: { text: typeof node.text === 'string' ? node.text : '' } })
     } else if (node.kind === 'asset') {
       nodes.push({ id, type: 'asset', position, data: { path: typeof node.path === 'string' ? node.path : '' } })
+    } else if (node.kind === 'artifact') {
+      nodes.push({
+        id,
+        type: 'artifact',
+        position,
+        data: {
+          art: typeof node.art === 'string' ? node.art : 'file',
+          title: typeof node.title === 'string' ? node.title : '产物',
+          rel: typeof node.rel === 'string' ? node.rel : '',
+          mime: typeof node.mime === 'string' ? node.mime : '',
+        },
+      })
+    } else if (node.kind === 'group') {
+      const sized = Number.isFinite(node.width) && Number.isFinite(node.height)
+        && node.width > 0 && node.height > 0
+        ? { style: { width: node.width, height: node.height } }
+        : {}
+      nodes.push({
+        id,
+        type: 'group',
+        position,
+        zIndex: -1,
+        data: {
+          title: typeof node.title === 'string' ? node.title : '容器',
+          members: Array.isArray(node.members) ? node.members : [],
+        },
+        ...sized,
+      })
     } else {
       rawNodes[id] = node
       nodes.push({ id, type: 'unknown', position, data: { kind: node.kind, label: id } })
+    }
+  }
+  for (const node of nodes) {
+    const parent = typeof canvas?.nodes?.[node.id]?.parentId === 'string' && canvas.nodes[node.id].parentId !== ''
+      ? canvas.nodes[node.id].parentId
+      : undefined
+    if (parent !== undefined) {
+      node.parentId = parent
+      node.extent = 'parent'
     }
   }
   const known = new Set(nodes.map(node => node.id))
@@ -106,10 +143,36 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
       doc.nodes[node.id] = { kind: node.type, text: typeof node.data?.text === 'string' ? node.data.text : '', ...position }
     } else if (node.type === 'asset') {
       doc.nodes[node.id] = { kind: 'asset', path: typeof node.data?.path === 'string' ? node.data.path : '', ...position }
+    } else if (node.type === 'artifact') {
+      const entry = {
+        kind: 'artifact',
+        art: typeof node.data?.art === 'string' ? node.data.art : 'file',
+        title: typeof node.data?.title === 'string' ? node.data.title : '',
+        rel: typeof node.data?.rel === 'string' ? node.data.rel : '',
+        ...position,
+      }
+      if (typeof node.data?.mime === 'string' && node.data.mime !== '') entry.mime = node.data.mime
+      doc.nodes[node.id] = entry
+    } else if (node.type === 'group') {
+      const entry = {
+        kind: 'group',
+        title: typeof node.data?.title === 'string' ? node.data.title : '容器',
+        members: Array.isArray(node.data?.members) ? node.data.members : [],
+        ...position,
+      }
+      if (Number.isFinite(node.style?.width) && node.style.width > 0) entry.width = node.style.width
+      if (Number.isFinite(node.style?.height) && node.style.height > 0) entry.height = node.style.height
+      doc.nodes[node.id] = entry
     } else {
       doc.nodes[node.id] = { ...(rawNodes?.[node.id] ?? { kind: node.data?.kind ?? 'unknown' }), ...position }
     }
   }
   for (const edge of edges) doc.edges.push({ from: edge.source, to: edge.target, seq: doc.edges.length })
+  for (const node of nodes) {
+    const entry = doc.nodes[node.id]
+    if (entry !== undefined && typeof node.parentId === 'string' && node.parentId !== '' && node.parentId in doc.nodes) {
+      entry.parentId = node.parentId
+    }
+  }
   return doc
 }
