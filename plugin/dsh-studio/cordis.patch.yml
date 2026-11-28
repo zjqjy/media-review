@@ -1,0 +1,6 @@
+# dsh-studio 复用 DSH web server，不另起进程。
+- insert:
+    - id: studio
+      name: dsh-studio
+      config:
+        enabled: true
