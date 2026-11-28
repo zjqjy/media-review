@@ -97,13 +97,15 @@ test('GET episode?cwd= 显式优先于会话推断', async t => {
   assert.match(missing.body.error, /项目目录不存在/)
 })
 
-test('POST import-script：空稿项目补稿并点亮 cards', async t => {
+test('POST import-script：空稿项目补稿并翻到脚本阶段', async t => {
   const { dirA, api } = await setup(t)
   await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA })
   const { status, body } = await call(api, 'POST', '/studio/api/import-script', { cwd: dirA, mdPath: '稿A.md' })
   assert.equal(status, 200)
   assert.deepEqual(body.episode.script.rows.map(row => row.no), ['R01'])
   assert.equal(body.episode.script.mdPath, '稿A.md')
+  assert.equal(body.episode.stages.research, 'done')
+  assert.equal(body.episode.stages.outline, 'done')
   assert.equal(body.episode.stages.script, 'done')
   assert.equal(body.episode.stages.cards, 'active')
   assert.equal(body.episode.rev, 2)
@@ -117,6 +119,8 @@ test('POST import-script：换稿按 body.cwd 显式目录更新', async t => {
   assert.equal(status, 200)
   assert.deepEqual(body.episode.script.rows.map(row => row.no), ['R01', 'R02'])
   assert.equal(body.episode.script.mdPath, '稿B.md')
+  assert.equal(body.episode.stages.research, 'done')
+  assert.equal(body.episode.stages.outline, 'done')
   assert.equal(body.episode.stages.script, 'done')
   assert.equal(body.episode.stages.cards, 'active')
   assert.equal(body.episode.rev, 2)
@@ -145,6 +149,24 @@ test('POST import-script：md 不存在 → 中文报错；缺 cwd 走会话推�
   assert.equal(noCwd.status, 200)
   assert.deepEqual(noCwd.body.episode.script.rows.map(row => row.no), ['R01'])
   assert.equal(noCwd.body.episode.rev, 2)
+})
+
+test('canvas guideDismissed：落盘、保留与非法值', async t => {
+  const { dirA, api } = await setup(t)
+  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA, mdPath: '稿A.md' })
+  const put = await call(api, 'PUT', '/studio/api/canvas', { camera: { x: 0, y: 0, zoom: 1 }, guideDismissed: true })
+  assert.equal(put.status, 200)
+  const got = await call(api, 'GET', `/studio/api/canvas?cwd=${encodeURIComponent(dirA)}`)
+  assert.equal(got.body.guideDismissed, true)
+  const putAgain = await call(api, 'PUT', '/studio/api/canvas', { camera: { x: 1, y: 1, zoom: 1 } })
+  assert.equal(putAgain.status, 200)
+  const gotAgain = await call(api, 'GET', `/studio/api/canvas?cwd=${encodeURIComponent(dirA)}`)
+  assert.equal(gotAgain.body.guideDismissed, true)
+  const off = await call(api, 'PUT', '/studio/api/canvas', { camera: { x: 0, y: 0, zoom: 1 }, guideDismissed: false })
+  assert.equal(off.status, 200)
+  const bad = await call(api, 'PUT', '/studio/api/canvas', { camera: { x: 0, y: 0, zoom: 1 }, guideDismissed: 'yes' })
+  assert.equal(bad.status, 400)
+  assert.match(bad.body.error, /guideDismissed/)
 })
 
 test('POST session：绑定 / 幂等 / 解绑', async t => {

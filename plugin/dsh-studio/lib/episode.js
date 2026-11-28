@@ -149,6 +149,9 @@ export function validateCanvas(value) {
       }
     }
   }
+  if (value.guideDismissed !== undefined && typeof value.guideDismissed !== 'boolean') {
+    errors.push('guideDismissed 必须是布尔值')
+  }
   const camera = value.camera
   if (camera === null || typeof camera !== 'object' || Array.isArray(camera)) {
     errors.push('camera 必须是对象')
@@ -256,6 +259,8 @@ export class EpisodeStore {
       if (patch?.edges !== undefined) next.edges = patch.edges
       if (patch?.positions !== undefined) next.positions = patch.positions
       if (patch?.camera !== undefined) next.camera = patch.camera
+      if (patch?.guideDismissed !== undefined) next.guideDismissed = patch.guideDismissed
+      else if (current.guideDismissed === true) next.guideDismissed = true
       const errors = validateCanvas(next)
       if (errors.length > 0) throw new InputError(errors.join('\n'))
       await saveJson(this.canvasFile, next)

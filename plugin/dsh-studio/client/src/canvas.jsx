@@ -7,12 +7,11 @@ import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas } from './graph.js'
 import { AiNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { fetchEpisode, pickFile, postImportScript, putAnnotations, putCanvas } from './api.js'
-import { buildAiNodePrompt, buildCardPrompt, formatAnnotation, pendingAnnotationsOf, sendPrompt } from './bridge.js'
+import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
   shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode,
 }
-const SCRIPT_GUIDE_KEY = 'dsh-studio:skip-script-guide'
 let edgeSeq = 0
 
 function nextSimpleId(nodes, prefix) {
@@ -24,7 +23,7 @@ function nextSimpleId(nodes, prefix) {
   return `${prefix}${max + 1}`
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -35,6 +34,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const edgesRef = useRef(edges)
   const cameraRef = useRef(initial.camera)
   const rawNodesRef = useRef(initial.rawNodes)
+  const guideDismissedRef = useRef(initial.guideDismissed === true)
+  const [guideDismissed, setGuideDismissed] = useState(initial.guideDismissed === true)
   const timersRef = useRef(new Map())
   const generatedRef = useRef(false)
 
@@ -50,7 +51,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [])
 
   const persist = useCallback(() => {
-    putCanvas(flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current), cwd)
+    const doc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
+    if (guideDismissedRef.current === true) doc.guideDismissed = true
+    putCanvas(doc, cwd)
       .then(() => setSaveError(null))
       .catch(error => setSaveError(error instanceof Error ? error.message : String(error)))
   }, [cwd])
@@ -107,6 +110,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       persist()
     }
   }, [persist])
+
+  // 项目切换：canvasDoc 换源后整体重置节点/相机/引导态。
+  useEffect(() => {
+    applyNodes(initial.nodes)
+    applyEdges(initial.edges)
+    cameraRef.current = initial.camera
+    rawNodesRef.current = initial.rawNodes
+    guideDismissedRef.current = initial.guideDismissed === true
+    setGuideDismissed(initial.guideDismissed === true)
+    rf.setViewport({ x: initial.camera.x, y: initial.camera.y, zoom: initial.camera.zoom })
+  }, [applyNodes, applyEdges, initial, rf])
 
   const addAiNode = useCallback(() => {
     const rect = wrapperRef.current?.getBoundingClientRect()
@@ -214,13 +228,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     onFallback: () => notify('发送到当前会话（原绑定已失效，建议重新绑定）'),
   }).catch(error => { notify(error?.message ?? '发送失败'); throw error }), [ctx, episode, notify])
 
-  const [scriptGuideDismissed, setScriptGuideDismissed] = useState(() => {
-    try { return window.localStorage.getItem(SCRIPT_GUIDE_KEY) === '1' } catch { return false }
-  })
-  const dismissScriptGuide = useCallback(() => {
-    setScriptGuideDismissed(true)
-    try { window.localStorage.setItem(SCRIPT_GUIDE_KEY, '1') } catch { /* 隐私模式下忽略 */ }
-  }, [])
+  const dismissCanvasGuide = useCallback(() => {
+    guideDismissedRef.current = true
+    setGuideDismissed(true)
+    persist()
+  }, [persist])
   const importScript = useCallback(async () => {
     try {
       const picked = await pickFile()
@@ -228,11 +240,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       if (picked?.ok !== true || typeof picked.path !== 'string' || picked.path === '') return
       const body = await postImportScript({ cwd: cwd ?? undefined, mdPath: picked.path })
       onEpisodeSync(body.episode)
+      onImported?.(body.episode)
       notify(`已导入 ${(body.episode?.script?.rows ?? []).length} 个镜头`)
     } catch (error) {
       notify(error?.message ?? '导入失败')
     }
-  }, [cwd, notify, onEpisodeSync])
+  }, [cwd, notify, onEpisodeSync, onImported])
 
   const sendCardToAi = useCallback(rxx => {
     if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
@@ -256,33 +269,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify(`还不能处理：${reason}`)
       return Promise.reject(new Error(reason))
     }
-    const rowsByNo = Object.fromEntries(rows.map(row => [row.no, row]))
-    const materials = []
-    let skipped = 0
-    for (const edge of incoming) {
-      const source = nodesRef.current.find(item => item.id === edge.source)
-      if (source?.type === 'shot') {
-        const rxx = source.data?.rxx
-        const card = episode.cards?.[rxx] ?? null
-        const pending = pendingAnnotationsOf(episode, rxx)
-        materials.push([
-          `[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
-          `画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
-          pending.length > 0 ? `未决批注：\n${pending.map(formatAnnotation).join('\n')}` : '未决批注：无',
-        ].join('\n'))
-      } else if (source?.type === 'deliverable') {
-        materials.push(`[${source.data?.rxx || '—'}] 成品段`)
-      } else {
-        skipped += 1
-      }
-    }
+    const { materials, skipped } = collectAiMaterials({ id, nodes: nodesRef.current, edges: edgesRef.current, episode })
     if (materials.length === 0) {
       notify('还不能处理：上游没有可用素材')
       return Promise.reject(new Error('上游没有可用素材'))
     }
     const promptText = buildAiNodePrompt({ instruction, materials, skipped })
     return sendViaBridge(promptText)
-  }, [episode, notify, rows, sendViaBridge])
+  }, [episode, notify, sendViaBridge])
 
   const aiInputs = useMemo(() => {
     const counts = {}
@@ -351,12 +345,22 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         {episode?.stages?.script === 'active' ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
         <span className="canvas-hint">+ AI 处理器 / + 便利贴 / + 文本 · 双击空白加便利贴 · 拖端口连线 · 滚轮缩放 · Esc 返回对话</span>
       </div>
-      {(episode?.script?.rows ?? []).length === 0 && episode?.stages?.script === 'active' && !scriptGuideDismissed ? (
+      {!guideDismissed && (episode?.stages?.research === 'active' || episode?.stages?.outline === 'active') ? (
+        <div className="canvas-guide script-guide">
+          <p className="script-guide-title">先自由使用画布</p>
+          <p className="script-guide-desc">调研/大纲阶段：便利贴/文本随便铺；已有成稿可导入逐字稿直接进脚本阶段</p>
+          <div className="script-guide-actions">
+            <button type="button" onClick={importScript}>导入逐字稿</button>
+            <button type="button" className="ghost" onClick={dismissCanvasGuide}>知道了</button>
+          </div>
+        </div>
+      ) : null}
+      {!guideDismissed && episode?.stages?.script === 'active' && rows.length === 0 ? (
         <div className="canvas-guide script-guide">
           <p className="script-guide-title">此期还没有逐字稿</p>
           <div className="script-guide-actions">
             <button type="button" onClick={importScript}>导入逐字稿</button>
-            <button type="button" className="ghost" onClick={dismissScriptGuide}>先用画布</button>
+            <button type="button" className="ghost" onClick={dismissCanvasGuide}>先用画布</button>
           </div>
         </div>
       ) : null}

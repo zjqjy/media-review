@@ -64,6 +64,35 @@ export function buildCardPrompt({ episode, row, card, annotations }) {
   return text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT) : text
 }
 
+// AI 元素上游素材收集：镜头组→口播+设计+未决批注，成品段→标签，便签/文本→[便签] 前 80 字，未知→略过计数。
+export function collectAiMaterials({ id, nodes, edges, episode }) {
+  const incoming = (edges ?? []).filter(edge => edge.target === id)
+  const rowsByNo = Object.fromEntries((episode?.script?.rows ?? []).map(row => [row.no, row]))
+  const materials = []
+  let skipped = 0
+  for (const edge of incoming) {
+    const source = (nodes ?? []).find(item => item.id === edge.source)
+    if (source?.type === 'shot') {
+      const rxx = source.data?.rxx
+      const card = episode?.cards?.[rxx] ?? null
+      const pending = pendingAnnotationsOf(episode, rxx)
+      materials.push([
+        `[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
+        `画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
+        pending.length > 0 ? `未决批注：\n${pending.map(formatAnnotation).join('\n')}` : '未决批注：无',
+      ].join('\n'))
+    } else if (source?.type === 'deliverable') {
+      materials.push(`[${source.data?.rxx || '—'}] 成品段`)
+    } else if (source?.type === 'sticky' || source?.type === 'text') {
+      const text = typeof source.data?.text === 'string' ? source.data.text.trim() : ''
+      materials.push(`[便签] ${text === '' ? '（空）' : text.slice(0, 80)}`)
+    } else {
+      skipped += 1
+    }
+  }
+  return { materials, skipped }
+}
+
 export function buildAiNodePrompt({ instruction, materials, skipped }) {
   const list = materials.map((item, index) => `${index + 1}. ${item}`)
   let text = `${instruction}\n\n引用素材（按连线顺序）：\n${list.join('\n')}`

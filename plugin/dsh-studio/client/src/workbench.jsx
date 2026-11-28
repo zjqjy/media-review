@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchCanvas, fetchEpisode, postSession } from './api.js'
 import { currentSession } from './bridge.js'
+import { readRecents, upsertRecent } from './recents.js'
 import { Sidebar } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
 import { InitWizard } from './init-wizard.jsx'
@@ -11,6 +12,8 @@ export function Workbench({ active, ctx }) {
   const [canvasDoc, setCanvasDoc] = useState(null)
   const [canvasError, setCanvasError] = useState(null)
   const [projectCwd, setProjectCwd] = useState(null)
+  const [recents, setRecents] = useState(readRecents)
+  const [wizardOpen, setWizardOpen] = useState(false)
   const draggingRef = useRef(false)
 
   const reload = useCallback((cwd = projectCwd) => {
@@ -34,6 +37,19 @@ export function Workbench({ active, ctx }) {
     return () => clearInterval(timer)
   }, [active, projectCwd])
 
+  const openProject = useCallback(async cwd => {
+    try {
+      const data = await fetchEpisode(cwd)
+      setRecents(upsertRecent({ cwd, title: data.title }))
+      setProjectCwd(cwd)
+      setWizardOpen(false)
+      reload(cwd)
+      return { ok: true }
+    } catch (error) {
+      return error?.notFound === true ? { ok: false, missing: true } : { ok: false }
+    }
+  }, [reload])
+
   const bindCurrentSession = useCallback(async () => {
     const current = currentSession(ctx)
     if (current === null) return { ok: false, message: '没有正在打开的会话，请先在对话里打开要绑定的会话' }
@@ -56,13 +72,31 @@ export function Workbench({ active, ctx }) {
     }
   }, [projectCwd, reload])
 
-  if (episodeError !== null) {
+  const syncRecentTitle = useCallback(imported => {
+    if (projectCwd !== null) setRecents(upsertRecent({ cwd: projectCwd, title: imported?.title }))
+  }, [projectCwd])
+
+  const onWizardReady = useCallback((cwd, title) => {
+    setProjectCwd(cwd)
+    setWizardOpen(false)
+    setRecents(upsertRecent({ cwd, title }))
+    reload(cwd)
+  }, [reload])
+
+  if (episodeError !== null || wizardOpen) {
     return (
       <div className="studio-shell">
-        <Sidebar episode={null} />
+        <Sidebar
+          episode={episodeError === null ? episode : null}
+          recents={recents}
+          onOpenProject={openProject}
+          onOpenWizard={() => setWizardOpen(true)}
+          onBindSession={bindCurrentSession}
+          onUnbindSession={unbindSession}
+        />
         <main className="studio-main">
           <div className="studio-empty">
-            <InitWizard onReady={cwd => { setProjectCwd(cwd); reload(cwd) }} />
+            <InitWizard onReady={onWizardReady} />
           </div>
         </main>
       </div>
@@ -71,11 +105,28 @@ export function Workbench({ active, ctx }) {
 
   return (
     <div className="studio-shell">
-      <Sidebar episode={episode} onBindSession={bindCurrentSession} onUnbindSession={unbindSession} />
+      <Sidebar
+        episode={episode}
+        recents={recents}
+        onOpenProject={openProject}
+        onOpenWizard={() => setWizardOpen(true)}
+        onBindSession={bindCurrentSession}
+        onUnbindSession={unbindSession}
+      />
       <main className="studio-main">
         {canvasDoc === null
           ? <div className="studio-empty"><p className="empty-title">{canvasError ?? '画布加载中…'}</p></div>
-          : <CanvasStage episode={episode} canvasDoc={canvasDoc} draggingRef={draggingRef} ctx={ctx} cwd={projectCwd} onEpisodeSync={setEpisode} />}
+          : (
+            <CanvasStage
+              episode={episode}
+              canvasDoc={canvasDoc}
+              draggingRef={draggingRef}
+              ctx={ctx}
+              cwd={projectCwd}
+              onEpisodeSync={setEpisode}
+              onImported={syncRecentTitle}
+            />
+          )}
       </main>
     </div>
   )
