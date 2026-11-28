@@ -240,8 +240,8 @@ def compile_handoff(project_root, md_path, dry_run=False, out=sys.stdout):
     root = Path(project_root)
     sidecar = Path(str(md_path) + ".shoot.json")
     state = json.loads(sidecar.read_text(encoding="utf-8"))
-    if not isinstance(state, dict) or state.get("version") != 1:
-        raise ValueError(f"旁车不是 version 1 schema: {sidecar}")
+    if not isinstance(state, dict) or state.get("version") not in (1, 2, 3):
+        raise ValueError(f"旁车不是 version 1/2/3 schema: {sidecar}")
 
     src_sha = str(state.get("source_sha256", ""))
     if src_sha and not dry_run:

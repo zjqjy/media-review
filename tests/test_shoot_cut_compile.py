@@ -381,7 +381,7 @@ class TestCompileHandoff(unittest.TestCase):
     def test_旁车version错拒编译(self):
         root = make_project(self._tmp.name)
         state = read_state(root)
-        state["version"] = 2
+        state["version"] = 4  # v3 起合法值 = 1/2/3（工作台 2.0），4 才拒
         write_state(root, state)
         with self.assertRaises(ValueError):
             handoff.compile_handoff(root, root / "定稿.md")

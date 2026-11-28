@@ -114,8 +114,8 @@ class TestValidateSchema(AgentTestBase):
     def test_合法数据零错误_含S2D备案note(self):
         self.assertEqual(shoot_validate.validate(self.data), [])
 
-    def test_version必填且恒为1(self):
-        for bad in ({**self.data, "version": 2}, {**self.data, "version": True}):
+    def test_version必填且在合法档位(self):
+        for bad in ({**self.data, "version": 5}, {**self.data, "version": True}):
             with self.subTest(bad=bad.get("version")):
                 errs = shoot_validate.validate({**bad, "version": bad["version"]})
                 self.assertTrue(any("version" in e for e in errs))

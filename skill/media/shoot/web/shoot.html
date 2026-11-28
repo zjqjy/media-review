@@ -27,12 +27,32 @@
       <span id="chkCnt" class="cnt"></span>
       <div id="footFilters" title="工作区素材池筛选：多对多——一条批注可挂任意素材，一段素材可挂多条批注"></div>
       <span class="spacer"></span>
+      <button id="btnRoughCmd" title="勾选原始素材后点这里，生成口播粗剪指令（cut 规程·转录剪切稿）粘进对话，AI 粗剪完把产物登记回面板（stage=粗剪）——口播出段第一步，不用跑终端记命令">🎥粗剪指令</button>
       <button id="btnAddFoot" title="手动添加素材：浏览项目里的文件直接登记进素材表（不必按命名约定、不必跑素材回收.py），可顺手挂批注">＋添加素材</button>
       <button id="btnConfirm" class="primary" title="把勾选素材全部置为「选用」——高置信（filename / ai≥0.75）已预勾选">确认全部勾选 → 选用</button>
       <button id="btnClearChk" title="清空勾选">清空勾选</button>
       <span id="footCnt" class="cnt"></span>
     </div>
+    <!-- S4 待剪栏：「✂️剪这个」排进 cutQueue → 复制指令粘进 zcode/codex 对话 → AI 渲小样自动挂回 -->
+    <div id="cutbar" hidden>
+      <span class="cutbar-t">⏳ 待剪</span>
+      <span id="cutQueueChips"></span>
+      <span class="spacer"></span>
+      <button id="btnCopyCut" class="primary" title="复制剪指令，粘进 zcode/codex 对话即可让 AI 逐个渲小样并挂回（跑 shoot/scripts/粗拼小样.py --queue）">📋复制剪指令</button>
+      <button id="btnCutClear" title="清空待剪队列">清空</button>
+    </div>
+    <div id="metaFilters" title="素材类型×阶段筛选（工作台 2.0 治乱）：徽标是自动猜的，点一下变成人工标注"></div>
     <div id="footGrid"><div class="empty-tip">打开项目后，这里显示素材卡：<br>文件名匹配的已挂为候选；「+关联」手工挂批注；勾选后一键确认选用。</div></div>
+    <!-- S5 成果区：只放认可的定稿段（暂存迭代在各批注的三区视图里验收）；
+         📖读回草稿 = 剪映删减结构按源路径拼回暂存区，闭环的回程轨 -->
+    <section id="delivzone" hidden>
+      <div id="delivhead"><strong>🎬 成果区</strong><span id="delivCnt" class="cnt"></span>
+        <span class="cnt">只进认可的定稿段——草稿按 R 序拼这些</span>
+        <span class="spacer"></span>
+        <button id="btnReadback" title="剪映里删完之后点这里：解析草稿删减结构，每条 R 幸存的段落拼回该 R 新版段（进暂存区继续加工）。识别只靠源文件路径，删段/删标签都断不了">📖读回草稿</button>
+      </div>
+      <div id="delivRow"></div>
+    </section>
     <!-- S2-D 任务区：补制任务 + 剪辑交接编译（cut 输入准备） -->
     <section id="taskzone">
       <div id="taskhead">
@@ -41,10 +61,11 @@
         <span class="spacer"></span>
         <button id="btnGenTasks" title="按呈现批注幂等生成补制任务：AI 批注→对应工具任务（card/motion/aigen，other→补拍并提示定工具）；没挂素材的人工批注→补拍任务">生成补制任务</button>
         <button id="btnCompile" class="primary" title="把选用素材复制到 05_剪辑交接/素材/ 并生成剪辑说明.md（cut 的输入，只做输入准备，剪辑本体归 cut）">编译剪辑交接</button>
-        <button id="btnJyDraft" class="primary" title="把选用素材按批注顺序拼成剪映草稿（粗拼：全段硬切+Rxx 导航标签），打开剪映直接精细剪辑；被改过的同名旧稿自动落 v2 绝不覆盖">🎬生成剪映草稿</button>
+        <button id="btnJyDraft" class="primary" title="把成果区认可的定稿段按 R 序拼成剪映草稿（纯成果区：没认可的 R 缺槽并列出）；每段开头 2 秒 Rxx 标签纯导航可删。剪映里删完回来点「📖读回草稿」拼回暂存继续加工；被改过的同名旧稿自动落 v2 绝不覆盖">🎬生成剪映草稿</button>
+        <span id="readyRate" class="cnt" title="认可率：成果区有定稿段的批注 / 总批注——生成剪映草稿的前置提示"></span>
       </div>
       <div id="taskList"><div class="ttip">先打开项目，再点「生成补制任务」</div></div>
-      <div class="ttip" id="toolmap">工具挂靠：🃏 card → cards 子技能（HTML 卡） ｜ ✨ motion → vibe-motion（Remotion 动效） ｜ 🖼 aigen → aigen 子技能（Seedream 生图） ｜ 🎥 reshoot → 人工补拍；「编译剪辑交接」产物 05_剪辑交接/ 由 cut 规程粗剪消费，成片后处理归 post</div>
+      <div class="ttip" id="toolmap">工具挂靠：🃏 card → cards 子技能（HTML 卡） ｜ ✨ motion → vibe-motion（Remotion 动效） ｜ 🖼 aigen → aigen 子技能（Seedream 生图） ｜ 🎥 reshoot → 人工补拍；<b>剪辑线</b>：口播粗剪 → cut（转录粗剪） ｜ 视觉强化/画面配口播 → 加工核（剪辑加工.py） ｜ 插卡标注/段标准件 → cards + 加工核；<b>三区流线</b>：素材区提要求 → AI 加工落暂存 → ✓认可进成果区 → 🎬草稿 → 剪映删减 📖读回拼回暂存；「编译剪辑交接」产物 05_剪辑交接/ 由 cut 规程粗剪消费，成片后处理归 post</div>
     </section>
   </section>
 </div>
@@ -60,9 +81,10 @@
   <div id="linkList"></div>
 </div>
 
-<!-- 手动添加素材弹层（P8）：浏览项目目录勾文件，登记进素材表并挂批注 -->
+<!-- 手动添加素材弹层（P8）：浏览项目目录勾文件，登记进素材表并挂批注；
+     S5-H 兼职「＋登记成果」模式（三区区头发起，勾文件直接登记成成果条目） -->
 <div id="addModal" class="modal">
-  <div class="mhead"><strong>添加素材</strong>
+  <div class="mhead"><strong id="addTitle">添加素材</strong>
     <span class="cnt">勾选项目里的素材文件，登记后即出现在右侧素材卡</span>
     <span class="spacer"></span>
     <button id="btnAddSave" class="primary">添加勾选文件</button>
@@ -74,7 +96,7 @@
     <button id="btnAddGo">刷新</button>
   </div>
   <div id="addList"><div class="btip">加载中…</div></div>
-  <div class="brow">
+  <div class="brow" id="addAnnsRow">
     <span class="alab">挂到批注：</span><span id="addAnns" class="chips"></span>
   </div>
 </div>
@@ -83,6 +105,7 @@
 <div id="previewModal" class="modal">
   <div class="mhead"><strong id="pvTitle">预览</strong>
     <span class="spacer"></span>
+    <button id="btnPvShot" title="把当前画面截成图，直接附为这条素材的批注附图（剪辑要求配图，AI 加工先看图）">📸截此帧</button>
     <button id="btnPvPrev" title="上一段（←）">← 上一段</button>
     <button id="btnPvNext" title="下一段（→）">下一段 →</button>
     <button id="btnPvClose">关闭</button>
@@ -102,6 +125,7 @@
 </div>
 
 <div id="toast"></div>
+<input type="file" id="noteImgFile" accept="image/*" multiple hidden>
 
 <script src="/app.js"></script>
 </body>

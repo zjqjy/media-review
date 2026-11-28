@@ -246,7 +246,132 @@ button:disabled { opacity: .45; cursor: default; }
 #pvBody { text-align: center; min-height: 60px; }
 #pvBody video, #pvBody img { max-width: 100%; max-height: 62vh;
   display: block; margin: 0 auto; background: #000; border-radius: 8px; }
+#pvBody audio { width: min(560px, 100%); display: block; margin: 14px auto; }  /* 口播音频预览 */
 .pv-cap { margin-top: 8px; font-size: 12px; color: var(--mute);
   word-break: break-all; }
 .fcard .fhead .fname { cursor: pointer; }
 .fcard .fhead .fname:hover { color: var(--accent); }
+
+/* —— S4 交付/回收闭环：待剪栏 + 批注级「✂️剪这个」 + 小样成果 + 任务分组 —— */
+#cutbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  margin-bottom: 12px; background: #fff9db; border: 1px solid #f08c00;
+  border-radius: 8px; font-size: 13px;
+}
+#cutbar[hidden] { display: none; }
+#cutbar .cutbar-t { font-weight: 700; white-space: nowrap; }
+#cutQueueChips { display: flex; gap: 5px; flex-wrap: wrap; }
+.arow .act-cut { font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  white-space: nowrap; flex: none; }
+.arow .act-cut.on { border-color: var(--ok); color: var(--ok);
+  background: var(--ok-soft); font-weight: 700; }
+.deliv {
+  display: block; margin-top: 5px; font-size: 12px; text-align: left;
+  width: 100%; border: 1px solid var(--ok); color: var(--ok);
+  background: var(--ok-soft); border-radius: 6px; padding: 3px 8px;
+  word-break: break-all;
+}
+.deliv:hover { opacity: .82; }
+.tgroup { font-size: 13px; margin: 10px 0 6px; }
+.tgroup .cnt { margin-left: 6px; }
+#readyRate { white-space: nowrap; }
+
+/* —— S4 返工 工作台 2.0：类型×阶段筛选 + 素材三维徽标 + 成果区 + 粗剪指令 —— */
+#metaFilters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  margin: -6px 0 12px; }
+#metaFilters .mfbtn { font-size: 12px; padding: 2px 10px; border-radius: 999px; }
+#metaFilters .mfbtn.on { border-color: var(--accent); color: var(--accent);
+  background: var(--accent-soft); font-weight: 700; }
+#metaFilters .mfsep { color: var(--line); margin: 0 4px; }
+.meta-badge { font-size: 11px; padding: 1px 7px; border-radius: 99px;
+  white-space: nowrap; cursor: pointer; }
+.meta-badge.guess { border-style: dashed; opacity: .72; background: transparent; }
+.meta-badge.on { background: var(--accent-soft); color: var(--accent);
+  border-color: var(--accent); font-weight: 700; }
+#delivzone { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; }
+#delivhead { display: flex; align-items: baseline; gap: 8px; }
+#delivhead strong { font-size: 14px; }
+#delivRow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dcard { display: flex; align-items: center; gap: 7px; padding: 7px 11px;
+  border: 1px solid var(--ok); background: #f4fff6; border-radius: 9px;
+  font-size: 13px; max-width: 100%; }
+.dcard .aid { font-weight: 700; }
+.dcard .dfile { color: #343a40; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 260px; }
+.dcard .act-dv { font-size: 12px; padding: 2px 9px; }
+
+/* —— S5-H 三区看板（选 R 后：素材区｜暂存区｜成果区 三竖列按流转方向摆） —— */
+/* .zcols 挂在 #footGrid（auto-fill 网格）里，必须横跨全部轨道，否则被当一张
+   网格卡片压进单条 250px 轨道，三列全挤成细条（真机首屏实锤） */
+#footGrid > .zcols { grid-column: 1 / -1; width: 100%; }
+.zcols { display: flex; gap: 12px; align-items: stretch; }
+.zcols .zsec { flex: 1; min-width: 0; margin-bottom: 0; display: flex;
+  flex-direction: column; max-height: 560px; }
+.zcols .z-mat { flex: 1.12; }
+.zcols .zbody { overflow: auto; min-height: 0; display: flex;
+  flex-direction: column; gap: 8px; }
+.zsec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  margin-bottom: 14px; background: #fff; }
+.zsec.z-staged { border-color: #f1d97a; background: #fffdf3; }
+.zsec.z-approved { border-color: var(--ok); background: #f4fff6; }
+.zhead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.zhead strong { font-size: 13px; white-space: nowrap; }
+.zhead .ztip { font-size: 11px; color: var(--mute); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.zempty { font-size: 12px; color: var(--mute); padding: 6px 2px; }
+.zsec .fcard { margin-bottom: 0; }
+.zcnt { font-size: 10px; padding: 1px 6px; border-radius: 99px;
+  border: 1px solid #e8c547; color: #9a7b00; background: #fff9db;
+  margin-left: 4px; white-space: nowrap; }
+.zcnt.ok { border-color: var(--ok); color: var(--ok); background: #f4fff6;
+  font-weight: 700; }
+.zadd { font-size: 12px; padding: 2px 10px; border-style: dashed;
+  color: var(--mute); white-space: nowrap; }
+.deliv.ok { border-color: var(--ok); background: #f4fff6; }
+/* 暂存/成果版本卡（看板内）：头部行 + 动作行 + 要求条/输入框 */
+.dcard3 { display: flex; flex-direction: column; gap: 5px; padding: 7px 11px;
+  border: 1px solid #f1d97a; background: #fffdf3; border-radius: 9px;
+  font-size: 13px; }
+.dcard3.ok { border-color: var(--ok); background: #f4fff6; }
+.dcard3.newest { border-color: #f08c00; box-shadow: 0 0 0 2px #fff4e6; }
+.dcard3 .vhead { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.dcard3 .aid { font-weight: 700; }
+.dcard3 .dfile { color: #343a40; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 230px; }
+.dcard3 .dnote { color: var(--mute); font-size: 11px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.vtag { font-size: 11px; font-weight: 700; color: #e8590c; background: #fff4e6;
+  border-radius: 99px; padding: 1px 8px; white-space: nowrap; }
+.dcard3 .act-dv { font-size: 12px; padding: 2px 9px; }
+.act-zone { font-size: 12px; padding: 2px 9px; color: var(--ok);
+  border-color: var(--ok); white-space: nowrap; }
+.act-zone.back { color: #9a7b00; border-color: #e8c547; }
+.act-adopt { font-size: 12px; padding: 2px 9px; color: var(--ok);
+  border-color: var(--ok); font-weight: 700; }
+.act-del { font-size: 12px; padding: 2px 9px; color: var(--warn);
+  border-color: #f1b5b5; white-space: nowrap; }
+.act-req { font-size: 12px; padding: 2px 9px; color: #e8590c;
+  border-color: #ffc078; white-space: nowrap; }
+.act-unlink { font-size: 12px; padding: 3px 9px; color: var(--warn);
+  border-color: #f1b5b5; }
+.req-in { display: flex; gap: 6px; }
+.req-in input { flex: 1; min-width: 0; font-size: 12px; padding: 4px 9px;
+  border: 1px solid #ffc078; border-radius: 6px; background: #fffdf5; }
+.req-in input:focus { outline: none; border-color: #e8590c; }
+.req-in button { font-size: 12px; white-space: nowrap; }
+.req-saved { font-size: 11px; color: #e8590c; background: #fff4e6;
+  border-left: 3px solid #ffc078; padding: 2px 8px; border-radius: 4px;
+  word-break: break-all; }
+#delivhead .act-zone, #delivRow .act-zone { font-size: 12px; padding: 2px 9px; }
+
+/* —— 工作台 2.0 批注附图（剪辑要求配截图，AI 加工先看图） —— */
+.enote-thumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  min-height: 0; }
+.nthumb { position: relative; display: inline-flex; }
+.nthumb img { width: 52px; height: 34px; object-fit: cover; border-radius: 5px;
+  border: 1px solid var(--line); cursor: zoom-in; background: #fff; display: block; }
+.nthumb .nx { position: absolute; top: -7px; right: -7px; width: 16px; height: 16px;
+  padding: 0; font-size: 10px; line-height: 15px; border-radius: 999px;
+  background: var(--warn); color: #fff; border: none; }
+.nattach { font-size: 11px; padding: 2px 9px; border-radius: 999px;
+  border-style: dashed; color: var(--mute); }
