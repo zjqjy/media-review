@@ -46,3 +46,25 @@ test('buildAiNodePrompt：素材清单与尾部项目目录行', () => {
   assert.ok(text.includes('（未知节点已略过）'))
   assert.ok(text.endsWith('\n项目目录：F:\\emedai'))
 })
+
+test('buildAiNodePrompt：技能行注入素材清单之前', () => {
+  const text = buildAiNodePrompt({
+    instruction: '做三画幅封面',
+    materials: ['[R01] 成品段'],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    skill: { id: 'media:cover', hint: '成片三画幅封面直出（B站/竖屏/横屏）' },
+  })
+  const skillIndex = text.indexOf('【技能指令】处理本任务时使用技能 media:cover：成片三画幅封面直出（B站/竖屏/横屏）')
+  const materialIndex = text.indexOf('引用素材（按连线顺序）')
+  assert.ok(skillIndex > 0, '技能行应存在')
+  assert.ok(skillIndex < materialIndex, '技能行应在素材清单之前')
+})
+
+test('buildAiNodePrompt：无 hint 只写 id；无 skill 不注入', () => {
+  const withId = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, skill: { id: 'media:cut' } })
+  assert.ok(withId.includes('【技能指令】处理本任务时使用技能 media:cut'))
+  assert.ok(!withId.includes('media:cut：'))
+  const without = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
+  assert.ok(!without.includes('【技能指令】'))
+})

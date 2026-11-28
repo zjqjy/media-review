@@ -98,6 +98,7 @@ export function validateEpisode(value) {
         if (typeof item.sessionId !== 'string' || item.sessionId.trim() === '') errors.push(`${at}.sessionId 不能为空`)
         if (typeof item.title !== 'string') errors.push(`${at}.title 必须是文本`)
         if (typeof item.role !== 'string') errors.push(`${at}.role 必须是文本`)
+        if (item.skill !== undefined && typeof item.skill !== 'string') errors.push(`${at}.skill 必须是文本`)
         if (typeof item.createdAt !== 'string') errors.push(`${at}.createdAt 必须是文本`)
         if (typeof item.lastActiveAt !== 'string') errors.push(`${at}.lastActiveAt 必须是文本`)
       })

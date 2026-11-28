@@ -8,7 +8,7 @@ import { deriveFlow, flowToCanvas, selectDeletable } from './graph.js'
 import { AiNode, AssetNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
-import { fetchEpisode, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchEpisode, fetchSkills, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
@@ -151,6 +151,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     toastTimer.current = setTimeout(() => setToast(null), 2000)
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
+
+  const [skills, setSkills] = useState([])
+  useEffect(() => {
+    fetchSkills().then(body => setSkills(Array.isArray(body.skills) ? body.skills : [])).catch(() => {})
+  }, [])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -168,7 +173,15 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       .filter(row => row !== undefined && row.blank !== true && !archived.has(row.id))
   }, [ctx])
 
-  const pickConversation = useCallback(async (mode, session) => {
+  const initialSkillOf = useCallback(nodeId => {
+    const node = nodesRef.current.find(item => item.id === nodeId)
+    const conv = typeof node?.data?.conversation === 'string'
+      ? (episode?.conversations ?? []).find(item => item.id === node.data.conversation)
+      : null
+    return typeof conv?.skill === 'string' ? conv.skill : ''
+  }, [episode])
+
+  const pickConversation = useCallback(async (mode, session, skill) => {
     const nodeId = bindingAiIdRef.current
     const node = nodesRef.current.find(item => item.id === nodeId)
     if (node === undefined) return { ok: false, error: 'AI 元素不存在' }
@@ -193,7 +206,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     try {
       const body = await postConversation({
         cwd: cwd ?? undefined,
-        conversation: { id: convId, sessionId, title, role: '画面设计' },
+        conversation: {
+          id: convId,
+          sessionId,
+          title,
+          role: '画面设计',
+          skill: typeof skill === 'string' ? skill : '',
+        },
       })
       if (episode !== null) {
         onEpisodeSync({ ...episode, conversations: body.conversations ?? [], rev: body.episodeRev })
@@ -384,7 +403,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       ? (episode.conversations ?? []).find(item => item.id === node.data.conversation) ?? null
       : null
     const boundSessionId = conversation?.sessionId ?? episode?.session?.id
-    const promptText = buildAiNodePrompt({ instruction, materials, skipped, projectCwd: cwd })
+    const skillHint = conversation?.skill ? skills.find(item => item.id === conversation.skill)?.hint ?? '' : null
+    const promptText = buildAiNodePrompt({
+      instruction,
+      materials,
+      skipped,
+      projectCwd: cwd,
+      skill: conversation?.skill ? { id: conversation.skill, hint: skillHint } : null,
+    })
     return openPromptPreview({
       text: promptText,
       send: async finalText => {
@@ -392,7 +418,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
       },
     })
-  }, [cwd, episode, notify, openPromptPreview, sendViaBridge])
+  }, [cwd, episode, notify, openPromptPreview, sendViaBridge, skills])
 
   const aiInputs = useMemo(() => {
     const counts = {}
@@ -469,6 +495,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <ConversationBindPanel
           currentSessionInfo={currentSession(ctx)}
           sessions={listSessionsForPanel()}
+          skills={skills}
+          initialSkill={initialSkillOf(bindingAiId)}
           onPick={pickConversation}
           onClose={closeBindPanel}
         />

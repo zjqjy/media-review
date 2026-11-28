@@ -160,6 +160,14 @@ export function AiNode({ id, data }) {
       <div className="conv-row">
         <span className={`conv-dot conv-${statusInfo.cls}`} />
         <span className="conv-title" title={conversation?.title ?? ''}>{conversation?.title || '未绑定会话'}</span>
+        {conversation?.skill ? (
+          <button
+            type="button"
+            className="conv-skill nodrag"
+            title="点击更换技能"
+            onClick={() => canvas?.openBindPanel?.(id)}
+          >技能：{conversation.skill.split(':').pop()}</button>
+        ) : null}
         <span className="conv-status">{statusInfo.label}</span>
         {sessionId !== null ? (
           <button

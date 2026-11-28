@@ -1,4 +1,11 @@
 // cwd 约定：显式传入优先（打开的项目目录），缺省由 host 按会话工作区推断。
+export async function fetchSkills() {
+  const res = await fetch('/studio/api/skills')
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `技能清单读取失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function fetchEpisode(cwd) {
   const url = cwd ? `/studio/api/episode?cwd=${encodeURIComponent(cwd)}` : '/studio/api/episode'
   const res = await fetch(url)
