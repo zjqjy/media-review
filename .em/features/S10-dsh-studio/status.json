@@ -4,7 +4,7 @@
   "status": "in_progress",
   "branch": "feature/dsh-studio",
   "discussion": ".em/discussion/20261128-dsh-studio/",
-  "milestone": "M1",
-  "milestones": { "M1": "pending", "M2": "pending", "M3": "pending", "M4": "pending", "M5": "pending" },
+  "milestone": "M5",
+  "milestones": { "M1": "done", "M2": "done", "M3": "done", "M4": "done", "M5": "in_progress" },
   "updated": "2026-11-28"
 }
