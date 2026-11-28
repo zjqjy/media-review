@@ -1,6 +1,6 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
-import { bootstrapStudio, initStudio } from './lib/bootstrap.js'
+import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -126,9 +126,38 @@ export function apply(ctx) {
     if (typeof fromEnv === 'string' && fromEnv.trim() !== '') return fromEnv.trim()
     throw new UnavailableError('无法确定会话工作区 cwd：当前没有已选工作目录的会话（开发期可设环境变量 DSH_STUDIO_CWD 兜底）')
   }
+  // 显式 cwd（query/body）优先于会话推断。
+  const cwdFrom = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
+    ? assertProjectDir(explicit)
+    : resolveCwd())
 
   const infoHandler = (_req, res) => {
     sendJson(res, 200, PLUGIN_INFO)
+  }
+
+  // 原生目录对话框：Electron 宿主弹窗；非 Electron 或异常一律降级为手填提示，不抛异常。
+  let lastDirectoryPickAt = 0
+  const pickDirectory = async () => {
+    const now = Date.now()
+    if (now - lastDirectoryPickAt < 300) return { ok: false, canceled: true }
+    lastDirectoryPickAt = now
+    try {
+      const electronModule = await import('electron')
+      const electron = electronModule?.default ?? electronModule
+      const dialog = electron?.dialog
+      if (dialog === undefined) return { ok: false, error: '当前宿主不支持原生目录对话框，请手填路径' }
+      const options = { title: '选择项目目录', properties: ['openDirectory', 'createDirectory'] }
+      const focused = electron.BrowserWindow?.getFocusedWindow?.()
+      const picked = focused !== null && focused !== undefined
+        ? await dialog.showOpenDialog(focused, options)
+        : await dialog.showOpenDialog(options)
+      const chosen = typeof picked?.filePaths?.[0] === 'string' ? picked.filePaths[0] : ''
+      if (picked?.canceled === true || chosen === '') return { ok: false, canceled: true }
+      return { ok: true, path: chosen }
+    } catch (error) {
+      ctx.logger?.warn?.(error instanceof Error ? error : new Error(String(error)))
+      return { ok: false, error: '当前宿主不支持原生目录对话框，请手填路径' }
+    }
   }
 
   const api = async (req, res) => {
@@ -137,7 +166,7 @@ export function apply(ctx) {
       const path = url.pathname
       if (path === '/studio/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
       if (path === '/studio/api/episode' && req.method === 'GET') {
-        return sendJson(res, 200, await storeFor(resolveCwd()).read())
+        return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).read())
       }
       if (path === '/studio/api/bootstrap' && req.method === 'POST') {
         const body = await readJson(req)
@@ -148,19 +177,53 @@ export function apply(ctx) {
         const result = await bootstrapStudio(resolveCwd(), url.searchParams.get('md'))
         return sendJson(res, 200, { ok: true, episode: result.episode, canvas: result.canvas })
       }
+      if (path === '/studio/api/import-script' && req.method === 'POST') {
+        const body = await readJson(req)
+        const script = await resolveScriptFile({ cwd: body?.cwd, mdPath: body?.mdPath })
+        const store = storeFor(script.dir)
+        const current = await store.read()
+        const episode = await store.write(current.rev, ep => {
+          if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），换稿前请先回退脚本卡阶段')
+          ep.script = { mdPath: script.mdPathRecorded, sha256: script.sha256, rows: script.rows }
+          ep.stages.script = 'done'
+          ep.stages.cards = 'active'
+          if (typeof body?.title === 'string' && body.title.trim() !== '') ep.title = body.title.trim()
+        })
+        return sendJson(res, 200, { ok: true, episode })
+      }
+      if (path === '/studio/api/session' && req.method === 'POST') {
+        const body = await readJson(req)
+        const store = storeFor(await cwdFrom(body?.cwd))
+        const current = await store.read()
+        const raw = body?.session
+        if (raw === undefined) throw new InputError('缺少 session 参数（null 表示解绑）')
+        const session = raw === null
+          ? null
+          : { id: typeof raw.id === 'string' ? raw.id.trim() : '', title: typeof raw.title === 'string' ? raw.title : '' }
+        if (session !== null && session.id === '') throw new InputError('session.id 不能为空')
+        if (session !== null && JSON.stringify(current.session ?? null) === JSON.stringify(session)) {
+          return sendJson(res, 200, { ok: true, unchanged: true, episode: current })
+        }
+        const episode = await store.write(current.rev, ep => { ep.session = session })
+        return sendJson(res, 200, { ok: true, episode })
+      }
       if (path === '/studio/api/annotations' && req.method === 'PUT') {
         const body = await readJson(req)
-        const episode = await storeFor(resolveCwd()).write(body?.rev, ep => {
+        const episode = await storeFor(await cwdFrom(body?.cwd)).write(body?.rev, ep => {
           ep.annotations = body?.annotations
         })
         return sendJson(res, 200, episode)
       }
       if (path === '/studio/api/canvas' && req.method === 'GET') {
-        return sendJson(res, 200, await storeFor(resolveCwd()).readCanvas())
+        return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).readCanvas())
       }
       if (path === '/studio/api/canvas' && req.method === 'PUT') {
-        await storeFor(resolveCwd()).saveCanvas(await readJson(req))
+        const body = await readJson(req)
+        await storeFor(await cwdFrom(body?.cwd)).saveCanvas(body)
         return sendJson(res, 200, { ok: true })
+      }
+      if (path === '/studio/api/pick-directory' && req.method === 'POST') {
+        return sendJson(res, 200, await pickDirectory())
       }
       return sendJson(res, 404, { error: '接口不存在' })
     } catch (error) {

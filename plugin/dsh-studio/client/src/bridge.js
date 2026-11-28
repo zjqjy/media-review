@@ -11,10 +11,23 @@ export function currentSession(ctx) {
   return session === undefined ? null : { id: session.id, title: session.displayTitle, cwd: session.cwd ?? null }
 }
 
-export async function sendPrompt(ctx, text) {
+// 发送目标：绑定的会话仍在 → 用绑定；绑定失效 → 回退当前会话；两者皆无 → null。
+export function sessionTarget(ctx, boundSessionId) {
+  const snapshot = ctx?.sessions?.list?.getSnapshot?.()
+  const bound = typeof boundSessionId === 'string' && boundSessionId !== '' ? boundSessionId : null
+  if (bound !== null && snapshot?.byId?.[bound] !== undefined) return { id: bound, fallback: false }
+  const current = currentSession(ctx)
+  if (current !== null) return { id: current.id, fallback: bound !== null }
+  return null
+}
+
+export async function sendPrompt(ctx, text, { boundSessionId, onFallback } = {}) {
+  const target = sessionTarget(ctx, boundSessionId)
+  if (target === null) throw new Error(NO_SESSION)
+  if (target.fallback && typeof onFallback === 'function') onFallback()
   let reference
   try {
-    reference = ctx.sessions.retain(currentSession(ctx)?.id, { source: SESSION_SOURCE })
+    reference = ctx.sessions.retain(target.id, { source: SESSION_SOURCE })
     await reference.ready
   } catch {
     reference?.release()

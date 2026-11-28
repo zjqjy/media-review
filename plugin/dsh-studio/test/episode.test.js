@@ -33,7 +33,7 @@ test('validateEpisode：非对象与缺字段/类型错给出中文错误清单'
   const errors = validateEpisode({
     version: 2,
     title: '',
-    script: { mdPath: '', sha256: 3, rows: 'x' },
+    script: { mdPath: 3, sha256: 3, rows: 'x' },
     cards: [],
     annotations: [{ id: 'a1', kind: 'maybe' }],
     stages: { script: 'open' },
