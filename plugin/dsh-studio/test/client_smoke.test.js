@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const distFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'client.js')
+const bundle = readFileSync(distFile, 'utf8')
+
+test('client 产物存在、非空且体量达 React+React Flow 打包规模', () => {
+  assert.ok(bundle.length > 50 * 1024, `dist/client.js 应大于 50KB，实际 ${bundle.length} 字节`)
+})
+
+test('client 产物是 dsh-studio 的 ModuleLoader 入口', () => {
+  assert.ok(bundle.includes('__ModuleLoader__.load'), '应包含 __ModuleLoader__.load 入口调用')
+  assert.ok(bundle.includes('dsh-studio'), '应包含插件 id dsh-studio')
+  assert.ok(bundle.includes('studio: client overlay'), '应包含卸载清理 effect 标记')
+})
+
+test('client 产物包含 React 与 React Flow 产物特征', () => {
+  assert.ok(bundle.includes('react-dom'), '应包含 react-dom 产物特征')
+  assert.ok(bundle.includes('react-flow__'), '应包含 React Flow 类名产物特征')
+  assert.ok(bundle.includes('@layer xyflow'), '应包含内联的 xyflow 样式')
+  assert.ok(bundle.includes('studio-switch'), '应包含顶部切换 pill 样式/结构')
+})
+
+test('client 产物携带中文 UI 文案与 API 路径', () => {
+  for (const text of ['工作台', '对话', 'AI 处理器', 'studio/api/canvas']) {
+    assert.ok(bundle.includes(text), `应包含文案/路径：${text}`)
+  }
+})
+
+test('client 产物是可解析的 IIFE 脚本（node --check）', () => {
+  execFileSync(process.execPath, ['--check', distFile])
+})
