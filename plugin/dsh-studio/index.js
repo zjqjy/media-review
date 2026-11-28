@@ -1,6 +1,6 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
-import { bootstrapStudio } from './lib/bootstrap.js'
+import { bootstrapStudio, initStudio } from './lib/bootstrap.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -139,6 +139,11 @@ export function apply(ctx) {
       if (path === '/studio/api/episode' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(resolveCwd()).read())
       }
+      if (path === '/studio/api/bootstrap' && req.method === 'POST') {
+        const body = await readJson(req)
+        const result = await initStudio({ cwd: body?.cwd, mdPath: body?.mdPath, title: body?.title })
+        return sendJson(res, 200, { ok: true, episode: result.episode, canvas: result.canvas })
+      }
       if (path === '/studio/api/bootstrap' && req.method === 'GET') {
         const result = await bootstrapStudio(resolveCwd(), url.searchParams.get('md'))
         return sendJson(res, 200, { ok: true, episode: result.episode, canvas: result.canvas })
@@ -160,7 +165,10 @@ export function apply(ctx) {
       return sendJson(res, 404, { error: '接口不存在' })
     } catch (error) {
       if (error instanceof NotFoundError && error.missingEpisode === true) {
-        return sendJson(res, 404, { error: error.message, usage: 'GET /studio/api/bootstrap?md=<逐字稿相对路径>（相对会话工作区 cwd）' })
+        return sendJson(res, 404, {
+          error: error.message,
+          usage: '工作台未初始化：在画布向导里填「项目目录 + 逐字稿 md 路径」即可；agent 兼容：GET /studio/api/bootstrap?md=<逐字稿相对路径>',
+        })
       }
       if (error instanceof InputError) return sendJson(res, 400, { error: error.message })
       if (error instanceof ConflictError) return sendJson(res, 409, { error: error.message })

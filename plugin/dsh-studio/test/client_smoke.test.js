@@ -40,3 +40,9 @@ test('client 产物携带发 AI 桥、prompt 模板与工具回写特征（M4）
     assert.ok(bundle.includes(text), `应包含 M4 桥/模板特征：${text}`)
   }
 })
+
+test('client 产物携带画布内初始化向导特征', () => {
+  for (const text of ['项目目录', '逐字稿 md 路径', '初始化', 'studio/api/bootstrap']) {
+    assert.ok(bundle.includes(text), `应包含初始化向导特征：${text}`)
+  }
+})

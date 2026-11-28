@@ -12,6 +12,17 @@ export async function fetchCanvas() {
   return body
 }
 
+export async function postBootstrap({ cwd, mdPath, title }) {
+  const res = await fetch('/studio/api/bootstrap', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(title ? { cwd, mdPath, title } : { cwd, mdPath }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `初始化失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function putCanvas(doc) {
   const res = await fetch('/studio/api/canvas', {
     method: 'PUT',
