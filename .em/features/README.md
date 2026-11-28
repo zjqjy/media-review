@@ -12,4 +12,6 @@
 | S8 | video-shotcraft 实测（AI画面/动效调研：demo冒烟+真素材技能化→集成建议） | ✅ 已验收收录（shotcraft 纯动画方向；S10 motion 落地）· 已归档 `../history/S8-video-shotcraft-test/` | `../history/S8-video-shotcraft-test/` |
 | S9 | video-talkcraft 实测（口播正解候选：预剪→字级时间戳→渲染） | ✅ 已交付待验收（真素材 73s 录音全链通+字级同步实锤 49.8s 成片+5 新 Win 坑解法；许可商用拍板挂用户） | `S9-talkcraft-test/` |
 
+| S10 | dsh-studio DSH 原生画布工作台插件（全屏接管/点评闭环/多会话/技能选择器；M6 回写 v2 施工中） | 🔄 M1~M5 交付（真流线首环贯通，102 测试绿）；M6 进行中 | `S10-dsh-studio/` |
+
 <!-- 完成的步骤整目录由 /em result 提示 mv 到 history/（LIFECYCLE #8） -->
