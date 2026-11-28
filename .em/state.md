@@ -3,23 +3,22 @@
 > ⚡ ≤50 行单一恢复源；详细历史按需查 features/、decisions.md、problem-log.md
 
 ## Meta
-- **项目**: media-review（自媒体 skill /media 门面：cut/post/review/benchmark/cards/aigen/workbench/draft/shoot）
+- **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: S8-shotcraft ✅**已验收收录**（2026-11-23 终裁落档：shotcraft 纯动画方向收录，S10 motion 子技能为落地载体；已归档 history/）∥ S9-talkcraft ✅（不收录，随报告留档）∥ S7-blog-gzh 🔄（E 终审待用户）∥ S6-publish 🔄（E 真发待用户在场）∥ S5 ✅交付待验收 ∥ S1~S4 ✅
-- **更新时间**: 2026-11-23
-- **会话**: sess-20261105-001
+- **当前步骤**: **S10-dsh-studio 🔄 进行中**（M1~M5 交付+真流线首环贯通；M6 回写 v2 施工中）∥ S8-shotcraft ✅验收收录（motion 落地改由 dsh-studio 画布承载）∥ S9 ✅不收录留档 ∥ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **更新时间**: 2026-11-28
+- **会话**: sess-20261128-dsh-studio
 
 ## 下一步动作
-1. S7 收尾（用户）：草稿箱打开 `blog-gzh-231904`（正文全带 ⟦图N⟧ 标记）→ 按 `gzh_pack/images.json` 清单逐个删标记传 5 图 → 存草稿；批删校准期 7+ 个测试草稿；三处终审（①选帧预览 `blog_preview/esp32-lcd-ai-driver.html` ②文章 preview ③公众号草稿）→ /em verify s7
-2. S6-E 首次真实发布（用户在场）：给一期成片+cover 三画幅 → 确认单（声明默认 AI 生成）→ 你说「发」→ 三平台真发 → 发布记录落 `<成片>.publish.json` → /em verify s6
-3. S5 验收（真实流线）：批注三区视图（点 R01）→ 素材区提要求 ✂️剪这个 → 暂存区验收 ✓认可 → 口播段素材卡「✓进成果区」→ 九条齐 🎬生成剪映草稿 → 剪映删掉不好的 → 📖读回草稿拼回暂存 → 再加工再认可
-4. **S10 立项 motion 子技能**（S8 收录的落地载体）：shotcraft 抽卡模式为内核（单镜头/动效卡→纯动画素材挂 shoot 暂存区），复用 S8/S9 全套坑解法（place_headless/junction/av shim/剪映导出）；ego 期 R02/R06 motion 任务是首个用户
-5. 旧数据迁移：现有项目 deliverables（4 条小样/成品段）缺 zone=暂存——面板批注里逐条认可即可，无需脚本
-6. S3 验收：E2E 封面 `%TEMP%\cover_e2e`；P1a 阈值标定（R02 跑 `--weld-gap 2.0` vs 0 对比）
-7. 功能候选：读回报告面板化（外来素材逐条点名）/ 加工单模板库 / AI 直改接缝
-8. S9 归档（talkcraft 不收录，报告留档）；S6-E 真发、S7 终审（均待用户）
+1. **M6 回写 v2**（施工中）：studio_write_artifact typed 产物 + 目录树脚手架 + 媒体静态服务 + 容器——合同 `.em/features/S10-dsh-studio/plan-v2.md`；交付后主审 CDP 实测产物落位/连线/预览
+2. M6 完成后：用户真流线重验（容器打包→AI 带技能处理→产物落画布）→ hvr 证据入档 → /em verify s10
+3. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
+4. S7 收尾（用户）：公众号草稿 5 图 + 三处终审 → /em verify s7
+5. S6-E 首次真实发布（用户在场）→ /em verify s6
 
 ## 最近 3 条关键决策
+- [2026-11-28] **S10-dsh-studio 立项与形态定稿**：DSH 原生插件（非外挂网页），全屏接管+常驻画布+层架构；四项拍板（目录树 00~05/落位下游自动连线/落盘 02_AI产出/<轮次>/（幂等后置））；调研三仓源码互证（NINKCH 权限切分+落位引擎/ComfyUI typed slot/dsh-artifact 版本化）；AI 禁改坐标、媒体永不进画布 JSON
+- [2026-11-28] **S10 首环贯通**：便签→AI 拆稿（studio_import_script）→R01 生成→studio_write_card 回写——MVP 主链实通；11 轮验收热修（崩溃三连 TDZ/未定义引用、把手范式、openSession 切视图、工具 cwd 参数化等）
 - [2026-11-23] **S8 验收收录定音**（/goal 收入S8）：shotcraft 纯动画方向正式收录，HVR 落档+归档 history/；收录形态=「只抽资产不改内核」（motion 子技能抽卡内核+坑解法三件套 place_headless/win_smoke/代理配方打包），落地载体 S10
 - [2026-11-08] S7-D 驱动器实锤：①ego 窗口标题=空间名→win_window.ps1 v2 按标题作用域（WM_CLOSE 温和关残留），杀进程移出流程（并行会话保护）②CDP setWinBounds 还原/最小化己窗；强杀留崩溃弹窗③mp 编辑器=顶层 ProseMirror：正文注入必须 keyboard.paste({text,html}) 原生粘贴（合成事件只进 8 字=palceholder widget 字数，真 body 按 contenteditable!=false 过滤）④登录判据=URL token+「新的创作」（首页含「扫码登录」字样=文本判据假阴性）⑤插图 setInputFiles 落图+CDN 自动上传但撕占位符+每图双份→人工兜底（SKIP_IMAGES=true 出占位符草稿）
 - [2026-11-08] S9 实测定音+**用户裁定**：talkcraft 真素材全链通+八步管线完整走通（预剪 −23.5s/whisper 字级/3 卡/preflight+card_lint 3/3+beat_lint 6/6 全绿）；但看片后用户裁定 **talkcraft 不收录**（观感不合意），**集成方向改 shotcraft 纯动画**——S10=motion 子技能基于 shotcraft 抽卡模式挂 shoot 暂存区；9 条 Win 坑解法全可继承；许可红线随不收录消解
