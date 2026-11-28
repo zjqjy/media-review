@@ -4,7 +4,7 @@ import {
   addEdge, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
-import { deriveFlow, flowToCanvas } from './graph.js'
+import { deriveFlow, flowToCanvas, selectDeletable } from './graph.js'
 import { AiNode, AssetNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
@@ -70,9 +70,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyEdges, persist])
 
-  // 便利贴/文本/素材可删，镜头组/AI/成品段挡回防误删。
+  // 便利贴/文本/素材/AI 可删（AI 删除不动 conversations，会话可能被共享），镜头组/成品段挡回。
   const onBeforeDelete = useCallback(async ({ nodes, edges }) => ({
-    nodes: nodes.filter(node => node.type === 'sticky' || node.type === 'text' || node.type === 'asset'),
+    nodes: selectDeletable(nodes),
     edges,
   }), [])
   const onEdgesDelete = useCallback(() => { setTimeout(persist, 0) }, [persist])
