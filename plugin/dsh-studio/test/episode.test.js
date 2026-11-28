@@ -26,6 +26,9 @@ const ANNOTATION = { id: 'a1', rxx: 'R01', kind: 'comment', quote: '', text: '�
 
 test('validateEpisode：合法样例零错误', () => {
   assert.deepEqual(validateEpisode(validEpisode()), [])
+  const skipped = validEpisode({ stages: { script: 'skipped', voiceover: 'skipped', cards: 'active' } })
+  assert.deepEqual(validateEpisode(skipped), [], 'skipped 应为合法阶段态')
+  assert.ok(validateEpisode(validEpisode({ stages: { script: 'off' } })).join('\n').includes('locked/active/done/skipped'))
 })
 
 test('validateEpisode：非对象与缺字段/类型错给出中文错误清单', () => {

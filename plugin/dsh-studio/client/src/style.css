@@ -918,3 +918,7 @@
   font-weight: 600;
   letter-spacing: .5px;
 }
+
+.stage-skipped .stage-name { text-decoration: line-through; color: #6f747d; }
+.stage-skipped .stage-current { border-color: #3d3f45; color: #6f747d; }
+.stage-mark { line-height: 1; }

@@ -99,6 +99,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
               onEpisodeSync={setEpisode}
               onImported={syncRecentTitle}
               switchToDialog={switchToDialog}
+              active={active}
             />
           )}
       </main>

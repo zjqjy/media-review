@@ -110,7 +110,7 @@ export function ShotNode({ data }) {
         disabled={sendState === 'sending'}
         onClick={() => runSend(() => canvas.sendCardToAi(data.rxx))}
       >
-        {sendState === 'sent' ? '已发送' : sendState === 'sending' ? '发送中…' : '发给 AI »'}
+        {sendState === 'sent' ? '已发送 ✓': sendState === 'sending' ? '发送中…' : '发给 AI »'}
       </button>
       <Ports />
       {composer !== null
@@ -197,7 +197,7 @@ export function AiNode({ id, data }) {
           title={runnable ? '素材发往该元素绑定的会话' : '写一句要求，并从上游连入至少一条素材'}
           onClick={() => runSend(() => canvas.processAiNode(id))}
         >
-          {sendState === 'sent' ? '已发送' : sendState === 'sending' ? '发送中…' : '» 处理'}
+          {sendState === 'sent' ? '已发送 ✓': sendState === 'sending' ? '发送中…' : '» 处理'}
         </button>
       </div>
       <Ports />
