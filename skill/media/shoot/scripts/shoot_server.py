@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -35,29 +36,48 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from 素材回收 import (  # noqa: E402 —— 复用同目录的旁车定位/匹配内核/时长探测
-    find_sidecar, probe_duration, FOOTAGE_EXTS, VIDEO_EXTS)
+    find_sidecar, probe_duration, has_audio, FOOTAGE_EXTS, VIDEO_EXTS)
+from shoot_validate import (  # noqa: E402 —— 工作台 2.0 素材三维枚举单一源
+    MATERIAL_TYPES, MATERIAL_STAGES, MATERIAL_ROLES)
 import 剪辑交接  # noqa: E402 —— S2-D：补制任务生成 + cut 输入编译（05_剪辑交接）
 import 剪映草稿  # noqa: E402 —— 选用素材粗拼直出剪映草稿（jy_draft 家底懒加载）
+import 读回草稿  # noqa: E402 —— S5：剪映删减结构按源路径拼回暂存区
+from 粗拼小样 import next_deliverable_id  # noqa: E402 —— d 编号顺延复用
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+NOTE_IMG_DIR = "07_批注图"  # 批注附图落盘目录（相对项目根，工作台 2.0）
 
 # API 版本：前端用它识别「页面新、服务进程旧」——静态文件每请求现读盘（刷新即新），
 # Python 路由却在进程启动时冻结；旧进程吃新页面就是 P8 时的 unknown endpoint。
 # 加新路由/改响应结构时必须 +1，前端 MIN_API_VERSION 同步抬。
-API_VERSION = 4
+API_VERSION = 9
 # 前端依赖的最低版本：<2 没有手动添加素材（/api/footage/add、/api/browse）；
-# <3 没有素材预览（/media）——点了会得到人话提示，不至于裸 404。
-MIN_API_VERSION = 2
+# <3 没有素材预览（/media）——点了会得到人话提示，不至于裸 404；
+# <5 没有待剪队列（/api/cut_queue，「✂️剪这个」交付闭环 S4）；
+# <6 没有素材类型/阶段徽标与成果区（probe 不带 guessed 字段，S4 返工工作台 2.0）；
+# <7 没有批注附图（/api/note_img，剪辑批注可贴截图指问题）；
+# <8 没有三区（/api/deliv_zone、/api/deliv_from_footage、/api/draft_readback，
+#    S5 暂存/成果+读回；旧页面点「生成剪映草稿」还是选用素材口径，结果不对）；
+# <9 没有暂存卡提要求/移除/登记成果（/api/deliv_req、/api/deliv_remove、
+#    /api/deliv_register，S5-H 看板版三区增删）。
+MIN_API_VERSION = 9
 
 _MEDIA_CT = {".mp4": "video/mp4", ".mov": "video/quicktime",
              ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
              ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-             ".png": "image/png", ".webp": "image/webp"}
+             ".png": "image/png", ".webp": "image/webp",
+             # 纯音频口播（精剪出的 Rxx_口播.mp3 等）：面板「＋添加素材」可登记，
+             # 预览走 <audio>；缺这些 MIME 时 /media 回 400「不支持的预览类型」
+             ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+             ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg"}
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 
 VALID_FOOTAGE_STATE = ("candidate", "selected")
 
 # 服务端唯一内存态：当前项目（LOCK 保护所有旁车读改写）
-CTX = {"project_root": None, "md_path": None, "sidecar_path": None}
+CTX = {"project_root": None, "md_path": None, "sidecar_path": None,
+       "last_draft": None}  # S5 读回缺省稿：/api/jy_draft 成功时记下草稿目录
 LOCK = threading.Lock()
 _DUR_CACHE = {}  # (abs_path, mtime_ns, size) -> 秒 | None，进程内复用
 
@@ -67,6 +87,7 @@ def reset_ctx():
     CTX["project_root"] = None
     CTX["md_path"] = None
     CTX["sidecar_path"] = None
+    CTX["last_draft"] = None
 
 
 # ---------------------------------------------------------------- 工具
@@ -142,8 +163,8 @@ def set_project(root=None, md=None):
         raise ValueError(f"项目根不存在: {root}")
     md_path, sidecar_path = find_sidecar(root, md or "")
     state = json.loads(_read_bytes(sidecar_path).decode("utf-8"))
-    if not isinstance(state, dict) or state.get("version") != 1:
-        raise ValueError(f"旁车不是 version 1 schema: {sidecar_path}")
+    if not isinstance(state, dict) or state.get("version") not in (1, 2, 3, 4):
+        raise ValueError(f"旁车不是 version 1/2/3/4 schema: {sidecar_path}")
     if not isinstance(state.get("annotations"), list):
         raise ValueError(f"旁车缺 annotations 数组: {sidecar_path}")
     CTX["project_root"] = str(root.resolve())
@@ -199,23 +220,37 @@ def apply_updates(state, updates):
                 raise ValueError("match 只允许设 manual（filename/ai:* 由匹配器写入）")
             f["match"] = u["match"]
             touched = True
+        for key, allowed in (("mtype", MATERIAL_TYPES), ("stage", MATERIAL_STAGES),
+                             ("role", MATERIAL_ROLES)):
+            # 工作台 2.0 素材三维：面板人工改标（自动猜只在前端展示层，落盘全走人手）
+            if key in u:
+                if u[key] not in allowed:
+                    raise ValueError(f"非法 {key}: {u[key]!r}"
+                                     f"（只允许 {'/'.join(allowed)}）")
+                f[key] = u[key]
+                touched = True
         if not touched:
-            raise ValueError(f"update 缺少可写字段（state/note/ann_ids/match）: {fid}")
+            raise ValueError(f"update 缺少可写字段（state/note/ann_ids/match/"
+                             f"mtype/stage/role）: {fid}")
         n += 1
     return n
 
 
-def upsert_editnote(state, footage_id, note):
+def upsert_editnote(state, footage_id, note, imgs=None):
     """剪辑批注 upsert（纯函数，就地改 state["editNotes"]，测试直接调）。
 
     语义：同 footage_id 覆盖（一条素材一条剪辑批注——截哪段/效果/接哪）；
     不存在则追加新条目（e 编号顺延）；历史上同 footage_id 的重复条目收敛为一条。
+    imgs（工作台 2.0 批注附图）：None=不动既有附图；数组=整体替换（空数组=清空）。
     校验失败抛 ValueError（消息可直接给前端）。
     """
     if not isinstance(footage_id, str) or not footage_id:
         raise ValueError("缺少 footage_id")
     if not isinstance(note, str):
         raise ValueError("note 必须是字符串")
+    if imgs is not None and (not isinstance(imgs, list)
+                             or any(not isinstance(x, str) or not x for x in imgs)):
+        raise ValueError("imgs 必须是非空字符串数组（批注附图相对路径）")
     if not any(str(f.get("id")) == footage_id
                for f in state.get("footage", [])):
         raise ValueError(f"footage 条目不存在: {footage_id}")
@@ -233,6 +268,8 @@ def upsert_editnote(state, footage_id, note):
                  "footage_id": footage_id, "note": ""}
         kept.append(entry)
     entry["note"] = note
+    if imgs is not None:
+        entry["imgs"] = imgs
     state["editNotes"] = kept
     return entry
 
@@ -309,6 +346,179 @@ def add_footage(state, files, ann_ids):
     return added, skipped
 
 
+def update_cut_queue(state, action, ann_id=None):
+    """待剪队列增删清（S4 交付/回收闭环，纯函数，就地改 state["cutQueue"]）。
+
+    队列归主控面板所有（agent 只读）；add/remove 需 ann_id 且必须是旁车已有
+    批注 id（annotation id 定稿后永不变，不许发明）；幂等——重复 add 不重复排，
+    remove 不存在的不报错。返回操作后的队列（clear 返回 []）。
+    非法 action / 未知 ann_id 抛 ValueError（消息可直接给前端 400）。
+    """
+    anns = {str(a.get("id")) for a in state.get("annotations", []) if a.get("id")}
+    if action == "clear":
+        state["cutQueue"] = []
+        return []
+    if not isinstance(ann_id, str) or not ann_id:
+        raise ValueError("缺少 ann_id（要排队的呈现批注 id）")
+    if ann_id not in anns:
+        raise ValueError(f"未知批注 id: {ann_id}（annotation id 定稿后永不变，"
+                         f"不许发明新 id）")
+    q = [x for x in state.get("cutQueue", []) if isinstance(x, str)]
+    if action == "add":
+        if ann_id not in q:
+            q.append(ann_id)
+    elif action == "remove":
+        q = [x for x in q if x != ann_id]
+    else:
+        raise ValueError(f"非法 action: {action!r}（只允许 add/remove/clear）")
+    state["cutQueue"] = q
+    return list(q)
+
+
+DELIV_ZONES = ("staged", "approved")  # S5 三区：暂存区/成果区（缺省=staged）
+
+
+def _approved_of(state, ann_id, exclude_id=None):
+    """该 ann 当前 approved 的成果条目（单槽位，正常至多一条；取数组序最新）。"""
+    found = [d for d in state.get("deliverables", [])
+             if isinstance(d, dict) and d.get("zone") == "approved"
+             and str(d.get("ann_id", "")) == str(ann_id)
+             and d.get("id") != exclude_id]
+    return found[-1] if found else None
+
+
+def set_deliv_zone(state, deliv_id, zone):
+    """成果区认可/退回（S5，纯函数，就地改）。
+
+    zone="approved"：同 ann 旧 approved 自动退回 staged（槽位语义：一 R 一成果，
+    旧成果不丢，回暂存区可再改再认可）。zone="staged"：直接退回。
+    返回 (entry, revoked_ids)。找不到条目/非法 zone 抛 ValueError。
+    """
+    if zone not in DELIV_ZONES:
+        raise ValueError(f"非法 zone: {zone!r}（只允许 {'/'.join(DELIV_ZONES)}）")
+    entry = next((d for d in state.get("deliverables", [])
+                  if isinstance(d, dict) and str(d.get("id")) == str(deliv_id)),
+                 None)
+    if entry is None:
+        raise ValueError(f"成果条目不存在: {deliv_id}")
+    revoked = []
+    if zone == "approved":
+        old = _approved_of(state, entry.get("ann_id"), exclude_id=entry.get("id"))
+        if old is not None:
+            old["zone"] = "staged"
+            revoked.append(str(old.get("id")))
+    entry["zone"] = zone
+    return entry, revoked
+
+
+def approve_footage(state, footage_id):
+    """素材卡「✓进成果区」（S5，纯函数，就地改）——口播段/精简成片段直接认可。
+
+    按素材挂接的批注各生成一条 approved deliverable（kind=final，同 file 跨 R
+    草稿只落首条）；同 R 的旧 approved 自动退回（同 set_deliv_zone 槽位语义）；
+    同 file 已 approved 过同一 R 的跳过（幂等，重复点不堆条目）。
+    stage 软校验：raw 原始料不给进（提示先粗剪/精简）。
+    返回 (added_entries, revoked_ids)。素材不存在/没挂批注抛 ValueError。
+    """
+    f = next((x for x in state.get("footage", [])
+              if isinstance(x, dict) and str(x.get("id")) == str(footage_id)),
+             None)
+    if f is None:
+        raise ValueError(f"素材条目不存在: {footage_id}")
+    anns = [str(a) for a in (f.get("ann_ids") or [])]
+    if not anns:
+        raise ValueError("这段素材还没挂批注——先 +关联 挂到 R 上再进成果区")
+    if f.get("stage") == "raw":
+        raise ValueError("原始料不能直接进成果区——先粗剪/精简出段再认可")
+    rel = str(f.get("file", ""))
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    added, revoked = [], []
+    for aid in anns:
+        dup = next((d for d in state.get("deliverables", [])
+                    if isinstance(d, dict) and d.get("zone") == "approved"
+                    and str(d.get("ann_id")) == aid
+                    and str(d.get("file")) == rel), None)
+        if dup is not None:
+            continue  # 幂等：同 file 同 R 已认可过
+        old = _approved_of(state, aid)
+        if old is not None:
+            old["zone"] = "staged"
+            revoked.append(str(old.get("id")))
+        entry = {"id": next_deliverable_id(state), "ann_id": aid,
+                 "file": rel, "kind": "final", "zone": "approved",
+                 "created": now,
+                 "note": f"素材「{Path(rel).name}」认可进成果区"}
+        state.setdefault("deliverables", []).append(entry)
+        added.append(entry)
+    return added, revoked
+
+
+def set_deliv_req(state, deliv_id, req):
+    """暂存卡「✂️提要求」（S5-H，纯函数，就地改）——用户对这一版写追加指令，
+    存到该条成果的 req 字段（面板专属写）；非空时顺手把该批注排进 cutQueue
+    （AI 剪这条时按「此版 + req」出下一版）。清空 req 只删字段不动队列。
+    返回 entry。条目不存在/req 非字符串抛 ValueError。"""
+    if not isinstance(req, str):
+        raise ValueError("req 必须是字符串（对下一版的追加要求，空串=清除）")
+    entry = next((d for d in state.get("deliverables", [])
+                  if isinstance(d, dict) and str(d.get("id")) == str(deliv_id)),
+                 None)
+    if entry is None:
+        raise ValueError(f"成果条目不存在: {deliv_id}")
+    if req:
+        entry["req"] = req
+        update_cut_queue(state, "add", str(entry.get("ann_id", "")))
+    else:
+        entry.pop("req", None)
+    return entry
+
+
+def remove_deliverable(state, deliv_id):
+    """暂存/成果卡「✕移除」（S5-H，纯函数，就地改）——删登记条目，盘上文件不动。
+    d 编号永不复用是针对 agent 追加的纪律；面板删掉的条目无任何交叉引用
+    （footage/tasks 都不引 deliverable id），复用编号无害，next_deliverable_id
+    按 max+1 自然顺延。返回被删条目。不存在抛 ValueError。"""
+    dels = state.get("deliverables", [])
+    idx = next((i for i, d in enumerate(dels)
+                if isinstance(d, dict) and str(d.get("id")) == str(deliv_id)), None)
+    if idx is None:
+        raise ValueError(f"成果条目不存在: {deliv_id}")
+    return dels.pop(idx)
+
+
+def register_deliverable(state, ann_id, file, zone="staged"):
+    """区头「＋登记成果」（S5-H，纯函数，就地改）——把盘上已有文件登记成该
+    批注的成果条目（kind=asset；zone 给 approved 直接进成果区并走单槽位退旧）。
+    返回 (entry, revoked)。批注不存在/文件缺失/根外路径/非法 zone 抛 ValueError。"""
+    if zone not in DELIV_ZONES:
+        raise ValueError(f"非法 zone: {zone!r}（只允许 {'/'.join(DELIV_ZONES)}）")
+    anns = {str(a.get("id")) for a in state.get("annotations", []) if a.get("id")}
+    if not isinstance(file, str) or not file:
+        raise ValueError("缺少 file（相对项目根的成果文件路径）")
+    root = Path(CTX["project_root"] or ".")
+    abs_p = Path(file) if Path(file).is_absolute() else root / file
+    abs_p = Path(os.path.normpath(str(abs_p)))
+    try:
+        abs_p.relative_to(root)
+    except ValueError:
+        raise ValueError("成果文件必须在项目根内")
+    if not abs_p.is_file():
+        raise ValueError(f"成果文件不存在: {file}")
+    if str(ann_id) not in anns:
+        raise ValueError(f"未知批注 id: {ann_id}")
+    old = _approved_of(state, ann_id) if zone == "approved" else None
+    revoked = []
+    if old is not None:
+        old["zone"] = "staged"
+        revoked.append(str(old.get("id")))
+    entry = {"id": next_deliverable_id(state), "ann_id": str(ann_id),
+             "file": Path(file).as_posix(), "kind": "asset", "zone": zone,
+             "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+             "note": "面板手工登记"}
+    state.setdefault("deliverables", []).append(entry)
+    return entry, revoked
+
+
 def browse_dir(d=None):
     """GET /api/browse 的内核：列目录下的子目录与素材文件（不递归）。
     dir 缺省用当前项目根。返回 {cur, parent, dirs, files}，文件带 size/mtime。"""
@@ -336,6 +546,32 @@ def browse_dir(d=None):
             "dirs": dirs, "files": files}
 
 
+def guess_material_meta(rel, is_video, audio):
+    """自动猜素材三维（纯函数，工作台 2.0）：目录名定阶段、音视频流定类型、类型定角色。
+
+    全是启发式，只活在前端展示层（/api/probe 的 guessed 字段）——**人工改标才落盘**
+    （apply_updates 的 mtype/stage/role）。猜错不算错，改一下就好。
+    """
+    low = rel.lower()
+    if "成片" in rel or "final" in low:
+        stage = "final"
+    elif "粗剪" in rel or "剪辑交接" in rel or "rough" in low:
+        stage = "rough"
+    elif "精简" in rel or "fine" in low:
+        stage = "fine"
+    else:
+        stage = "raw"
+    if low.endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
+        return {"mtype": "silent", "stage": stage, "role": "visual"}  # 图片=无声画面配套
+    if not is_video:                      # 纯音频（wav/mp3/m4a…）= 口播声音
+        mtype, role = "voiceover", "spine"
+    elif audio:                           # 视频+音轨 = 录屏含口播，自含口播自成段
+        mtype, role = "screen", "spine"
+    else:                                 # 无声视频 = 无声画面，配套
+        mtype, role = "silent", "visual"
+    return {"mtype": mtype, "stage": stage, "role": role}
+
+
 def missing_anns(state):
     """缺拍清单：没有任何 footage 关联的**人工拍摄**批注（拍摄口径）。
 
@@ -361,8 +597,15 @@ def missing_anns(state):
     return out
 
 
+_AUD_CACHE = {}  # (abs_path, mtime_ns, size) -> bool（有无音轨），进程内复用
+
+
 def probe_items():
-    """素材文件在盘状态 + 视频时长（内存缓存，键 = 路径+mtime+大小）。"""
+    """素材文件在盘状态 + 时长 + 自动猜三维（工作台 2.0）。
+
+    guessed 是纯展示层启发式（guess_material_meta），人工改标才落盘——
+    音轨探测是 ffprobe 元数据查询不解码，3G 大文件也是秒回。
+    """
     root = CTX["project_root"]
     state = load_state()
     items = []
@@ -370,8 +613,9 @@ def probe_items():
         rel = str(f.get("file", ""))
         abs_p = os.path.join(root, rel.replace("/", os.sep))
         exists = os.path.isfile(abs_p)
-        dur = None
-        if exists and Path(abs_p).suffix.lower() in VIDEO_EXTS:
+        is_video = Path(abs_p).suffix.lower() in VIDEO_EXTS
+        dur, audio = None, None
+        if exists and is_video:
             try:
                 st = os.stat(abs_p)
                 key = (abs_p, st.st_mtime_ns, st.st_size)
@@ -382,7 +626,16 @@ def probe_items():
             else:
                 dur = probe_duration(abs_p)  # 外部二进制只经 subprocess
                 _DUR_CACHE[key] = dur
-        items.append({"file": rel, "exists": exists, "duration": dur})
+            if key in _AUD_CACHE:
+                audio = _AUD_CACHE[key]
+            else:
+                audio = has_audio(abs_p)
+                _AUD_CACHE[key] = audio
+        elif exists:
+            audio = True  # 非视频扩展（wav/mp3/m4a…）= 纯音频口播
+        guessed = guess_material_meta(rel, is_video, bool(audio)) if exists else None
+        items.append({"file": rel, "exists": exists, "duration": dur,
+                      "guessed": guessed})
     return items
 
 
@@ -413,8 +666,11 @@ class ShootHandler(BaseHTTPRequestHandler):
         pass
 
     # —— 静态文件 ——
+    # 静态别名含 /shoot.html（直拼文件名也能开，不再 unknown endpoint）；
+    # 纯静态别名非 API 路由，不参与前端能力握手，API_VERSION 不动
     _STATIC = {"/": ("shoot.html", "text/html; charset=utf-8"),
                "/index.html": ("shoot.html", "text/html; charset=utf-8"),
+               "/shoot.html": ("shoot.html", "text/html; charset=utf-8"),
                "/app.js": ("app.js", "application/javascript; charset=utf-8"),
                "/style.css": ("style.css", "text/css; charset=utf-8")}
 
@@ -500,12 +756,28 @@ class ShootHandler(BaseHTTPRequestHandler):
                 return self._api_footage(data)
             if u.path == "/api/footage/add":
                 return self._api_footage_add(data)
+            if u.path == "/api/cut_queue":
+                return self._api_cut_queue(data)
+            if u.path == "/api/note_img":
+                return self._api_note_img(data)
             if u.path == "/api/editnote":
                 return self._api_editnote(data)
             if u.path == "/api/tasks/generate":
                 return self._api_tasks_generate(data)
             if u.path == "/api/jy_draft":
                 return self._api_jy_draft(data)
+            if u.path == "/api/deliv_zone":
+                return self._api_deliv_zone(data)
+            if u.path == "/api/deliv_from_footage":
+                return self._api_deliv_from_footage(data)
+            if u.path == "/api/deliv_req":
+                return self._api_deliv_req(data)
+            if u.path == "/api/deliv_remove":
+                return self._api_deliv_remove(data)
+            if u.path == "/api/deliv_register":
+                return self._api_deliv_register(data)
+            if u.path == "/api/draft_readback":
+                return self._api_draft_readback(data)
             if u.path == "/api/handoff/compile":
                 return self._api_handoff_compile()
             return self._json({"error": "unknown endpoint"}, 404)
@@ -619,6 +891,26 @@ class ShootHandler(BaseHTTPRequestHandler):
             return self._json({"added": added, "skipped": skipped,
                                "state": state})
 
+    def _api_cut_queue(self, data):
+        """待剪队列（S4 闭环）：「✂️剪这个」把批注排进 cutQueue（面板专属写）；
+        AI 读队列执行（粗拼小样.py --queue），渲完自动挂回 deliverables 并消化。
+        body: {action: add|remove|clear, ann_id?}。sha 拦截照走；返回最新队列。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                q = update_cut_queue(state, str(data.get("action") or ""),
+                                     data.get("ann_id"))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            _write_text_atomic(CTX["sidecar_path"],
+                               json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"cutQueue": q, "state": state})
+
     def _sha_guard(self, state):
         """新路由共用的定稿指纹拦截：md 被外部改动 → 409 拒写（语义同
         _api_footage）。返回 None = 放行；否则已发出 409 响应。"""
@@ -634,8 +926,9 @@ class ShootHandler(BaseHTTPRequestHandler):
         return None
 
     def _api_editnote(self, data):
-        """剪辑批注 upsert。body: {footage_id, note}——同 footage_id 覆盖，
-        截哪段/什么效果/接在哪。sha 拦截照走，原子写旁车。"""
+        """剪辑批注 upsert。body: {footage_id, note, imgs?}——同 footage_id 覆盖，
+        截哪段/什么效果/接在哪，可带批注附图（imgs 相对路径数组，工作台 2.0）。
+        sha 拦截照走，原子写旁车。"""
         with LOCK:
             if not CTX["project_root"]:
                 return self._json({"error": "未设置项目"}, 400)
@@ -645,12 +938,39 @@ class ShootHandler(BaseHTTPRequestHandler):
                 return blocked
             try:
                 entry = upsert_editnote(state, data.get("footage_id"),
-                                        data.get("note"))
+                                        data.get("note"), data.get("imgs"))
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             _write_text_atomic(CTX["sidecar_path"],
                                json.dumps(state, ensure_ascii=False, indent=2))
             return self._json({"editnote": entry, "state": state})
+
+    def _api_note_img(self, data):
+        """批注附图上传（工作台 2.0）：面板截图 Ctrl+V → base64 上传 →
+        存 <项目根>/07_批注图/ → 相对路径给前端挂进 editNotes.imgs。
+        只存文件不动旁车（挂接在 /api/editnote 落盘）；png/jpg/webp ≤10MB。"""
+        import base64 as _b64
+        if not CTX["project_root"]:
+            return self._json({"error": "未设置项目"}, 400)
+        ext = str(data.get("ext") or "png").lower().strip(".")
+        if ext not in ("png", "jpg", "jpeg", "webp"):
+            return self._json({"error": "只支持 png/jpg/jpeg/webp"}, 400)
+        raw_b64 = str(data.get("data_b64") or "")
+        if not raw_b64:
+            return self._json({"error": "缺 data_b64（图片 base64）"}, 400)
+        try:
+            raw = _b64.b64decode(raw_b64, validate=True)
+        except Exception:  # noqa: BLE001
+            return self._json({"error": "data_b64 不是合法 base64"}, 400)
+        if len(raw) > 10 * 1024 * 1024:
+            return self._json({"error": "图片超过 10MB 上限"}, 400)
+        if len(raw) < 8:
+            return self._json({"error": "图片内容为空"}, 400)
+        d = Path(CTX["project_root"]) / NOTE_IMG_DIR
+        d.mkdir(parents=True, exist_ok=True)
+        name = f"note_{int(time.time())}_{os.urandom(3).hex()}.{ext}"
+        (d / name).write_bytes(raw)
+        return self._json({"rel": f"{NOTE_IMG_DIR}/{name}"})
 
     def _api_tasks_generate(self, data):
         """按呈现批注幂等生成补制任务并落盘（AI 批注→对应工具任务；
@@ -671,9 +991,10 @@ class ShootHandler(BaseHTTPRequestHandler):
                                "tasks": tasks, "state": state})
 
     def _api_jy_draft(self, data):
-        """选用素材粗拼直出剪映草稿。body 可空（{name?, dry_run?} 可选）。
-        编排来自 shoot.json 的选用素材（指纹不对不生成，409 拦下）；
-        友好失败（缺依赖/草稿根不存在/没有选用素材）→ RuntimeError → 400。"""
+        """成果区按 R 序直出剪映草稿（S5：纯成果区，选用素材口径已退役）。
+        body 可空（{name?, dry_run?} 可选）。编排来自 deliverables zone=approved
+        （指纹不对不生成，409 拦下）；成功记下草稿目录供读回缺省定位。
+        友好失败（缺依赖/草稿根不存在/成果区没人）→ RuntimeError → 400。"""
         with LOCK:
             if not CTX["project_root"]:
                 return self._json({"error": "未设置项目"}, 400)
@@ -688,7 +1009,134 @@ class ShootHandler(BaseHTTPRequestHandler):
                     dry_run=bool(data.get("dry_run")))
             except RuntimeError as e:
                 return self._json({"error": str(e)}, 400)
+            if r.get("draft_path"):
+                CTX["last_draft"] = r["draft_path"]
             return self._json(r)
+
+    # —— 以下 S5 新增路由（三区暂存/成果 + 草稿读回）——
+
+    def _api_deliv_zone(self, data):
+        """成果区认可/退回（S5）。body: {deliv_id, zone: staged|approved}。
+        认可时同 R 旧成果自动退回暂存（槽位语义）；sha 拦截照走。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                entry, revoked = set_deliv_zone(state, data.get("deliv_id"),
+                                                data.get("zone"))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            _write_text_atomic(CTX["sidecar_path"],
+                               json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"entry": entry, "revoked": revoked,
+                               "state": state})
+
+    def _api_deliv_from_footage(self, data):
+        """素材卡「✓进成果区」（S5）：口播段/精简成片段按挂接批注各生成
+        approved deliverable（kind=final）；同 R 旧成果自动退回；幂等。
+        body: {footage_id}。sha 拦截照走。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                added, revoked = approve_footage(state, data.get("footage_id"))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            if added:
+                _write_text_atomic(CTX["sidecar_path"],
+                                   json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"added": added, "revoked": revoked,
+                               "state": state})
+
+    def _api_deliv_req(self, data):
+        """暂存卡「✂️提要求」（S5-H）：req 存到该条成果（面板专属写），非空顺手
+        排进 cutQueue。body: {deliv_id, req}（空串=清除要求）。sha 拦截照走。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                entry = set_deliv_req(state, data.get("deliv_id"),
+                                      data.get("req"))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            _write_text_atomic(CTX["sidecar_path"],
+                               json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"entry": entry,
+                               "cutQueue": state.get("cutQueue", []),
+                               "state": state})
+
+    def _api_deliv_remove(self, data):
+        """暂存/成果卡「✕移除」（S5-H）：删登记条目，盘上文件不动。
+        body: {deliv_id}。sha 拦截照走。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                removed = remove_deliverable(state, data.get("deliv_id"))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            _write_text_atomic(CTX["sidecar_path"],
+                               json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"removed": removed, "state": state})
+
+    def _api_deliv_register(self, data):
+        """区头「＋登记成果」（S5-H）：盘上已有文件登记成该批注成果条目
+        （kind=asset；zone=approved 直接进成果区走单槽位退旧）。
+        body: {ann_id, file, zone?}（缺省 staged）。sha 拦截照走。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                entry, revoked = register_deliverable(
+                    state, data.get("ann_id"), data.get("file"),
+                    data.get("zone") or "staged")
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            _write_text_atomic(CTX["sidecar_path"],
+                               json.dumps(state, ensure_ascii=False, indent=2))
+            return self._json({"added": entry, "revoked": revoked,
+                               "state": state})
+
+    def _api_draft_readback(self, data):
+        """📖读回草稿（S5）：解析剪映删减结构，按源路径拼回各 R 新版段进暂存区。
+        body: {draft_path?}（缺省用上次生成的草稿，再缺省自动扫描草稿根）；
+        {dry_run?: true} 只出报告不渲染不写盘。渲渲染染持 LOCK 跑完（同
+        handoff/compile 口径）。友好失败 → RuntimeError → 400。"""
+        with LOCK:
+            if not CTX["project_root"]:
+                return self._json({"error": "未设置项目"}, 400)
+            state = load_state()
+            blocked = self._sha_guard(state)
+            if blocked:
+                return blocked
+            try:
+                r = 读回草稿.readback(
+                    CTX["project_root"], state=state,
+                    draft_path=data.get("draft_path") or CTX["last_draft"],
+                    dry_run=bool(data.get("dry_run")))
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, 400)
+            return self._json({**r, "state": load_state()})
 
     def _api_handoff_compile(self):
         """cut 输入编译（实跑）：写 <项目根>/05_剪辑交接/（素材复制副本 +

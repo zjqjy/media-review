@@ -1,8 +1,9 @@
-"""剪映草稿（shoot 粗拼直出）单测。
+"""剪映草稿（shoot 成果区直出）单测。
 
-覆盖：build_plan 编排纯函数（批注数值排序/选用过滤/跨批注共用只落首条/
-orphans 追加尾部/缺盘文件跳过告警）、dry-run 零写盘、错误路径（无选用素材/
-草稿根不存在）、真 mp4 全链路（imageio_ffmpeg 造 1s 彩条 → 生成到临时草稿根 →
+S5 三区语义：build_plan 只吃 deliverables zone=approved（纯成果区），按 R 序
+逐槽拼装——同 file 跨 R 只落首条、同 ann 多条取最新、缺盘跳过告警、没认可的
+R 警告列缺槽。覆盖：编排纯函数、dry-run 零写盘、错误路径（成果区没人/草稿根
+不存在）、真 mp4 全链路（imageio_ffmpeg 造 1s 彩条 → 生成到临时草稿根 →
 draft_content/盖戳/root_meta 登记断言；依赖缺失时 skip）。
 
 真链路造素材用 imageio_ffmpeg 自带二进制（install.ps1 固定依赖），不碰用户素材。
@@ -50,68 +51,77 @@ def _mk_ann(aid):
             "status": "open", "created": "2026-11-06T00:00:00"}
 
 
-def _mk_foot(fid, rel, state="selected", ann_ids=None):
-    return {"id": fid, "file": rel, "ann_ids": ann_ids or [], "state": state,
-            "match": "manual", "note": ""}
+def _mk_deliv(did, rel, ann_id, zone="approved", kind="segment"):
+    return {"id": did, "ann_id": ann_id, "file": rel, "kind": kind,
+            "zone": zone, "created": "2026-11-07T00:00:00", "note": ""}
 
 
-def _make_state(anns, footage):
-    return {"version": 1, "source_sha256": "x" * 64, "locked": True,
-            "annotations": anns, "plan": {}, "footage": footage,
-            "editNotes": [], "tasks": []}
+def _make_state(anns, delivs):
+    return {"version": 4, "source_sha256": "x" * 64, "locked": True,
+            "annotations": anns, "plan": {}, "footage": [],
+            "editNotes": [], "tasks": [], "deliverables": delivs}
 
 
 class TestBuildPlan(unittest.TestCase):
-    """编排纯函数：顺序/过滤/去重/孤儿/缺盘。build_plan 查文件在盘，夹具落空文件。"""
+    """编排纯函数（S5 纯成果区）：R 序/认可过滤/同file跨R落首条/取最新/缺盘。"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
-        for name in ("a.mp4", "b.mp4", "shared.mp4", "loose.mp4"):
+        for name in ("a.mp4", "b.mp4", "shared.mp4"):
             (self.root / name).write_bytes(b"")
-        self.state_files = {"a": self.root / "a.mp4",
-                            "b": self.root / "b.mp4",
-                            "shared": self.root / "shared.mp4",
-                            "loose": self.root / "loose.mp4"}
 
-    def _rel(self, key):
-        return self.state_files[key].name
-
-    def test_批注数值排序与选用过滤(self):
+    def test_批注数值排序与认可过滤(self):
         state = _make_state(
             [_mk_ann("R10"), _mk_ann("R02")],
-            [_mk_foot("f01", self._rel("a"), ann_ids=["R02"]),
-             _mk_foot("f02", self._rel("b"), state="candidate", ann_ids=["R02"])])
-        clips, orphans, warnings = jys.build_plan(state, self.root)
-        # R10 没挂素材所以不出 clip；候选不进时间轴
+            [_mk_deliv("d01", "a.mp4", "R02"),
+             _mk_deliv("d02", "b.mp4", "R02", zone="staged")])
+        clips, warnings = jys.build_plan(state, self.root)
+        # R02 只吃 approved（staged 不进）；R10 没有认可成果 → 缺槽警告
         self.assertEqual([c["ann_id"] for c in clips], ["R02"])
-        self.assertEqual([c["footage_id"] for c in clips], ["f01"])
-        self.assertEqual(orphans, [])
-        self.assertEqual(warnings, [])
+        self.assertEqual([c["footage_id"] for c in clips], ["d01"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("R10", warnings[0])
+        self.assertIn("认可", warnings[0])
 
-    def test_跨批注共用只落首条(self):
+    def test_没认可的R列缺槽(self):
+        state = _make_state([_mk_ann("R01"), _mk_ann("R02")],
+                            [_mk_deliv("d01", "a.mp4", "R01")])
+        _, warnings = jys.build_plan(state, self.root)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("R02", warnings[0])
+
+    def test_only点名范围外不警告(self):
+        state = _make_state([_mk_ann("R01"), _mk_ann("R09")],
+                            [_mk_deliv("d01", "a.mp4", "R01")])
+        clips, warnings = jys.build_plan(state, self.root, only_anns=["R01"])
+        self.assertEqual([c["ann_id"] for c in clips], ["R01"])
+        self.assertEqual(warnings, [])   # R09 缺席是点名的，不是缺槽
+
+    def test_同file跨R只落首条(self):
+        # 口播段认可：同 file 挂 R01/R08 各一条 approved → 只在 R01 落一次
         state = _make_state(
             [_mk_ann("R01"), _mk_ann("R08")],
-            [_mk_foot("f08", self._rel("shared"), ann_ids=["R01", "R08"])])
-        clips, _, _ = jys.build_plan(state, self.root)
+            [_mk_deliv("d01", "shared.mp4", "R01", kind="final"),
+             _mk_deliv("d02", "shared.mp4", "R08", kind="final")])
+        clips, _ = jys.build_plan(state, self.root)
         self.assertEqual(len(clips), 1)
-        self.assertEqual(clips[0]["ann_id"], "R01")   # 首条批注处落一次
+        self.assertEqual(clips[0]["ann_id"], "R01")
 
-    def test_孤儿追加尾部(self):
+    def test_同ann多条approved取最新(self):
+        # 服务端保证单槽位；纯函数兜底防脏数据：数组序后者胜
         state = _make_state(
             [_mk_ann("R01")],
-            [_mk_foot("f01", self._rel("a"), ann_ids=["R01"]),
-             _mk_foot("f09", self._rel("loose"), ann_ids=[])])
-        clips, orphans, _ = jys.build_plan(state, self.root)
-        self.assertEqual([c["ann_id"] for c in clips], ["R01"])
-        self.assertEqual([o["footage_id"] for o in orphans], ["f09"])
+            [_mk_deliv("d01", "a.mp4", "R01"),
+             _mk_deliv("d02", "b.mp4", "R01")])
+        clips, _ = jys.build_plan(state, self.root)
+        self.assertEqual([c["footage_id"] for c in clips], ["d02"])
 
     def test_缺盘文件跳过并告警(self):
-        state = _make_state(
-            [_mk_ann("R01")],
-            [_mk_foot("f01", "没有这文件.mp4", ann_ids=["R01"])])
-        clips, orphans, warnings = jys.build_plan(state, self.root)
+        state = _make_state([_mk_ann("R01")],
+                            [_mk_deliv("d01", "没有这文件.mp4", "R01")])
+        clips, warnings = jys.build_plan(state, self.root)
         self.assertEqual(clips, [])
         self.assertEqual(len(warnings), 1)
         self.assertIn("缺失", warnings[0])
@@ -119,9 +129,9 @@ class TestBuildPlan(unittest.TestCase):
     def test_非标准id排尾部(self):
         state = _make_state(
             [_mk_ann("RZZ"), _mk_ann("R01")],
-            [_mk_foot("f01", self._rel("a"), ann_ids=["R01"]),
-             _mk_foot("f02", self._rel("b"), ann_ids=["RZZ"])])
-        clips, _, _ = jys.build_plan(state, self.root)
+            [_mk_deliv("d01", "a.mp4", "R01"),
+             _mk_deliv("d02", "b.mp4", "RZZ")])
+        clips, _ = jys.build_plan(state, self.root)
         self.assertEqual([c["ann_id"] for c in clips], ["R01", "RZZ"])
 
 
@@ -133,18 +143,18 @@ class TestGenerate(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.draft_root = Path(self._tmp.name) / "drafts"
 
-    def test_无选用素材_友好报错(self):
+    def test_成果区没人_友好报错(self):
         (self.root / "定稿.md").write_bytes(b"x")
         state = _make_state([_mk_ann("R01")], [])
         with self.assertRaises(RuntimeError) as cm:
             jys.generate(self.root, state=state, draft_folder=self.draft_root)
-        self.assertIn("选用素材", str(cm.exception))
+        self.assertIn("成果区", str(cm.exception))
 
     def test_草稿根不存在_友好报错(self):
         (self.root / "定稿.md").write_bytes(b"x")
-        state = _make_state([_mk_ann("R01")],
-                            [_mk_foot("f01", "a.mp4", ann_ids=["R01"])])
         (self.root / "a.mp4").write_bytes(b"x")
+        state = _make_state([_mk_ann("R01")],
+                            [_mk_deliv("d01", "a.mp4", "R01")])
         with self.assertRaises(RuntimeError) as cm:
             jys.generate(self.root, state=state, draft_folder=self.draft_root)
         self.assertIn("草稿目录不存在", str(cm.exception))
@@ -153,7 +163,7 @@ class TestGenerate(unittest.TestCase):
         (self.root / "定稿.md").write_bytes(b"x")
         (self.root / "a.mp4").write_bytes(b"x")
         state = _make_state([_mk_ann("R01")],
-                            [_mk_foot("f01", "a.mp4", ann_ids=["R01"])])
+                            [_mk_deliv("d01", "a.mp4", "R01")])
         self.draft_root.mkdir(parents=True)
         r = jys.generate(self.root, state=state, draft_folder=self.draft_root,
                          dry_run=True)
@@ -184,15 +194,14 @@ class TestGenerateReal(unittest.TestCase):
     def test_真链路_草稿与登记落盘(self):
         state = _make_state(
             [_mk_ann("R02"), _mk_ann("R01")],
-            [_mk_foot("f01", "a.mp4", ann_ids=["R01"]),
-             _mk_foot("f02", "b.mp4", ann_ids=["R02"]),
-             _mk_foot("f09", "a.mp4", ann_ids=[])])  # 孤儿（复用 a.mp4 字节）
+            [_mk_deliv("d01", "a.mp4", "R01"),
+             _mk_deliv("d02", "b.mp4", "R02"),
+             _mk_deliv("d09", "a.mp4", "R01", zone="staged")])  # 暂存不进
         r = jys.generate(self.root, state=state, name="测试粗拼",
                          draft_folder=self.draft_root)
         self.assertTrue(r["ok"])
-        # 编排：数值序 R01→R02，孤儿 f09 追加尾部
+        # 编排：数值序 R01→R02；staged 的 d09 不出现
         self.assertEqual([c["ann_id"] for c in r["clips"]], ["R01", "R02"])
-        self.assertEqual(r["orphans_count"], 1)
         self.assertGreater(r["duration_s"], 0)
         ddir = self.draft_root / "测试粗拼"
         self.assertTrue((ddir / "draft_content.json").is_file())
@@ -214,7 +223,7 @@ class TestGenerateReal(unittest.TestCase):
 
     def test_防覆盖_被改过的同名稿落v2(self):
         state = _make_state([_mk_ann("R01")],
-                            [_mk_foot("f01", "a.mp4", ann_ids=["R01"])])
+                            [_mk_deliv("d01", "a.mp4", "R01")])
         jys.generate(self.root, state=state, name="粗拼X",
                      draft_folder=self.draft_root)
         # 模拟剪映/人工改动：draft_content 被覆写（戳哈希不符）

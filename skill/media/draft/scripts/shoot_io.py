@@ -4,7 +4,8 @@
 职责：呈现批注/拍摄计划/素材表/剪辑批注/补制任务 五节数据的加载、schema 校验、
 原子落盘，以及跨 agent 回写白名单检查（S2-E 跨 agent 协议的校验地基在这里做对）。
 
-数据契约（冻结 schema v1，三路并行开发的共同约定，本模块无权改动）：
+数据契约（v2 增量 cutQueue/deliverables 两节——S4 交付/回收闭环；v1 五节字段名
+仍冻结，三路并行开发的共同约定，本模块无权改动字段名）：
   - 旁车文件：<定稿md同名>.shoot.json，与 md 同目录（大纲_v3.md → 大纲_v3.md.shoot.json）
   - source_sha256 = 定稿 md 的 sha256——与当前 md 实际指纹不符即拒收
     （外部改动拦截，语义同 draft_server /api/save 的 409）
@@ -13,6 +14,8 @@
   - annotations[].id 从 R01 起两位顺序编号，定稿后永不变（也是建议文件名主干）
   - agent 回写白名单（唯一可改字段）：tasks[].state、tasks[].output、
     footage[].state、footage[].note——其余任何增删改都非法（check_agent_writeback 拒收）
+  - S4 v2：deliverables（成果登记）agent 只许「追加」新条目，既有条目一字不许动；
+    cutQueue（待剪队列）归主控面板专属写——agent 只读，且不参与回写 diff
 
 铁律：纯标准库；md 本体永远只读不写（只碰旁车）；错误信息一律人类可读中文。
 """
@@ -21,21 +24,35 @@ import json
 import os
 import re
 
-VERSION = 1
+VERSION = 4        # 新建旁车落 version 4（S5：deliverables[].zone 暂存/成果两区）
+VERSIONS = (1, 2, 3, 4)  # 读端兼容：v1/v2/v3 老旁车照常读写（纯增量，字段名仍冻结）
 
-# 枚举（冻结 schema v1）
+# 枚举（v1 五节冻结不动）
 KINDS = ("manual", "ai")
 AI_TYPES = ("card", "motion", "aigen", "other")
 FOOTAGE_STATES = ("candidate", "selected")
 TASK_TYPES = ("reshoot", "card", "motion", "aigen")
 TASK_STATES = ("open", "doing", "done")
+DELIVERABLE_KINDS = ("rough_preview", "rough_cut", "final", "asset",
+                     "segment")  # segment=S4 返工：AI 加工成品段
+DELIV_ZONES = ("staged", "approved")  # S5 v4：暂存区/成果区（缺省=staged；
+# agent 追加不许带此字段，认可/退回是面板专属写——同 ann 同时最多一条 approved）
+# 工作台 2.0 素材三维（v3，条目级可选字段——缺省=未标，面板自动猜+人工改）：
+MATERIAL_TYPES = ("voiceover", "silent", "screen")   # 口播声音/无声画面/录屏含口播
+MATERIAL_STAGES = ("raw", "rough", "fine", "final")  # 原始/粗剪/精简/成片
+MATERIAL_ROLES = ("spine", "visual")                 # 主轴料/配套料
 
 # agent 回写白名单：节名 -> 允许改的字段（其余任何字段变化都算越权）
 AGENT_WHITELIST = {"tasks": {"state", "output"}, "footage": {"state", "note"}}
+# S4 v2 两条例外（语义对齐 shoot_validate.check_writeback）：
+#   - deliverables 允许「追加」新条目（既有条目仍一字不许动，删/改都拒收）；
+#   - cutQueue 归主控（面板）所有——agent 只读，且不参与回写 diff：面板可能在
+#     作业期间合法排队，把它算进 diff 只会误伤 agent（agent 也不许写它）。
 
-# 顶层字段全集（未知顶层字段按拼写错误拒收；冻结 v1 就这 8 个）
+# 顶层字段全集（未知顶层字段按拼写错误拒收；v1 八个 + S4 增量两个）
 _TOP_KEYS = {"version", "source_sha256", "locked",
-             "annotations", "plan", "footage", "editNotes", "tasks"}
+             "annotations", "plan", "footage", "editNotes", "tasks",
+             "cutQueue", "deliverables"}
 
 _ANN_ID_RE = re.compile(r"^R\d{2,}$")   # 呈现批注 id：R + 两位起数字（R01、R99、R100…）
 
@@ -72,6 +89,8 @@ def default_shoot(md_path):
         "footage": [],
         "editNotes": [],
         "tasks": [],
+        "cutQueue": [],       # S4 v2：待剪队列（面板专属写）
+        "deliverables": [],   # S4 v2：成果登记（agent 只许追加）
     }
 
 
@@ -85,6 +104,8 @@ def _fill_defaults(data):
     data.setdefault("footage", [])
     data.setdefault("editNotes", [])
     data.setdefault("tasks", [])
+    data.setdefault("cutQueue", [])       # S4 v2：待剪队列（面板专属写）
+    data.setdefault("deliverables", [])   # S4 v2：成果登记（agent 只许追加）
     return data
 
 
@@ -141,8 +162,10 @@ def validate_shoot(data):
 
     if "version" not in data:
         errs.append("缺少 version")
-    elif not _is_int(data["version"]) or data["version"] != VERSION:
-        errs.append(f"version 必须是 {VERSION}（冻结 schema v1），得到 {data['version']!r}")
+    elif not _is_int(data["version"]) or data["version"] not in VERSIONS:
+        errs.append(f"version 必须是 {'/'.join(map(str, VERSIONS))}"
+                    f"（v3=工作台 2.0，v4=三区暂存/成果，读端兼容 1/2/3），"
+                    f"得到 {data['version']!r}")
 
     if "source_sha256" not in data:
         errs.append("缺少 source_sha256")
@@ -226,9 +249,19 @@ def validate_shoot(data):
         if st not in FOOTAGE_STATES:
             errs.append(f"{where}.state 应是 {'/'.join(FOOTAGE_STATES)}，得到 {st!r}")
         if "match" in ft and not _is_str(ft["match"]):
-            errs.append(f"{where}.match 应是字符串（如 filename / ai:0.87 / manual）")
+            errs.append(f"{where}.match 应是字符串（如 filename / manual）")
         if "note" in ft and not _is_str(ft["note"]):
             errs.append(f"{where}.note 应是字符串")
+        # 工作台 2.0 素材三维（v3 可选字段，写了就查枚举——缺省走面板自动猜）
+        if "mtype" in ft and ft["mtype"] not in MATERIAL_TYPES:
+            errs.append(f"{where}.mtype 应是 {'/'.join(MATERIAL_TYPES)}，"
+                        f"得到 {ft['mtype']!r}")
+        if "stage" in ft and ft["stage"] not in MATERIAL_STAGES:
+            errs.append(f"{where}.stage 应是 {'/'.join(MATERIAL_STAGES)}，"
+                        f"得到 {ft['stage']!r}")
+        if "role" in ft and ft["role"] not in MATERIAL_ROLES:
+            errs.append(f"{where}.role 应是 {'/'.join(MATERIAL_ROLES)}，"
+                        f"得到 {ft['role']!r}")
         ids = ft.get("ann_ids", [])
         if not isinstance(ids, list) or any(not _is_str(x) for x in ids):
             errs.append(f"{where}.ann_ids 应是字符串数组")
@@ -263,6 +296,12 @@ def validate_shoot(data):
             errs.append(f"{where}.footage_id 引用不存在的素材: {fid!r}")
         if not _is_str(en.get("note", "")):
             errs.append(f"{where}.note 应是字符串（截哪段/效果/接哪）")
+        # 工作台 2.0：批注附图（可选，用户截图指问题——AI 加工前先看图）
+        if "imgs" in en:
+            v = en["imgs"]
+            if not isinstance(v, list) or any(
+                    not _is_str(x) or not x for x in v):
+                errs.append(f"{where}.imgs 应是非空字符串数组（批注附图相对路径）")
 
     # ---- tasks：补制任务（ref 必须指向真实存在的呈现批注）----
     tasks = data.get("tasks", [])
@@ -295,6 +334,55 @@ def validate_shoot(data):
         if not _is_str(t.get("output", "")):
             errs.append(f"{where}.output 应是字符串（产物相对路径）")
 
+    # ---- cutQueue：待剪队列（S4 v2，主控面板专属写；id 必须指向真实批注）----
+    queue = data.get("cutQueue", [])
+    if not isinstance(queue, list) or any(not _is_str(x) for x in queue):
+        errs.append("cutQueue 应是字符串数组（呈现批注 id，如 R03）")
+    else:
+        seen_q = set()
+        for x in queue:
+            if x in seen_q:
+                errs.append(f"cutQueue 重复排队: {x}")
+            seen_q.add(x)
+            if x not in ann_ids:
+                errs.append(f"cutQueue 引用不存在的批注: {x}")
+
+    # ---- deliverables：成果登记（S4 v2，agent 只许追加；file 相对项目根）----
+    dels = data.get("deliverables", [])
+    if not isinstance(dels, list):
+        errs.append("deliverables 应是数组")
+        dels = []
+    dids = set()
+    for i, d in enumerate(dels):
+        where = f"deliverables[{i}]"
+        if not isinstance(d, dict):
+            errs.append(f"{where} 应是对象")
+            continue
+        did = d.get("id")
+        if not _is_str(did) or not did:
+            errs.append(f"{where}.id 缺失或非字符串（d01 起顺延）")
+        elif did in dids:
+            errs.append(f"{where}.id 重复: {did}")
+        else:
+            dids.add(did)
+        aref = d.get("ann_id")
+        if not _is_str(aref) or aref not in ann_ids:
+            errs.append(f"{where}.ann_id 引用不存在的批注: {aref!r}")
+        if d.get("kind") not in DELIVERABLE_KINDS:
+            errs.append(f"{where}.kind 应是 {'/'.join(DELIVERABLE_KINDS)}，"
+                        f"得到 {d.get('kind')!r}")
+        if "zone" in d and d.get("zone") not in DELIV_ZONES:
+            errs.append(f"{where}.zone 应是 {'/'.join(DELIV_ZONES)}"
+                        f"（缺省=staged），得到 {d.get('zone')!r}")
+        if "req" in d and not _is_str(d["req"]):
+            errs.append(f"{where}.req 应是字符串（用户对下一版的追加要求）")
+        if not _is_str(d.get("file", "")) or not d.get("file"):
+            errs.append(f"{where}.file 缺失（相对项目根的产物路径）")
+        if "created" in d and not _is_str(d["created"]):
+            errs.append(f"{where}.created 应是 ISO 时间字符串")
+        if "note" in d and not _is_str(d["note"]):
+            errs.append(f"{where}.note 应是字符串")
+
     # ---- plan：清单宿主 ----
     plan = data.get("plan", {})
     if not isinstance(plan, dict):
@@ -318,6 +406,20 @@ def next_ann_id(data):
         if m:
             mx = max(mx, int(m.group(1)))
     return f"R{mx + 1:02d}"
+
+
+def next_deliverable_id(data):
+    """下一个成果 id：已有最大 d 编号 +1，两位起（d01…d09→d10）——S4 v2。
+
+    deliverables 只增不改不删（agent 追加/主控管理），id 只进不退。
+    """
+    mx = 0
+    dels = data.get("deliverables", []) if isinstance(data, dict) else []
+    for d in dels:
+        m = re.match(r"^d(\d+)$", str(d.get("id", ""))) if isinstance(d, dict) else None
+        if m:
+            mx = max(mx, int(m.group(1)))
+    return f"d{mx + 1:02d}"
 
 
 # ---------------------------------------------------------------- 落盘
@@ -365,7 +467,11 @@ def check_agent_writeback(old, new):
     白名单（唯一可改）：tasks[].state、tasks[].output、footage[].state、
     footage[].note——只许改「既有条目」的白名单字段，条目不可增删；
     其余任何字段（annotations/version/source_sha256/locked/plan/editNotes…）
-    变化都算越权。new 整体还须过 schema 校验（把白名单字段写成非法枚举同样拒收）。
+    变化都算越权。S4 v2 两条例外：
+      - deliverables 只许「追加」新条目（既有条目一字不许动，删/改都拒收）；
+      - cutQueue 不参与 diff——队列归主控（面板）所有，agent 只读；面板可能在
+        作业期间合法排队，把它算进 diff 只会误伤 agent（agent 也不许写它）。
+    new 整体还须过 schema 校验（把白名单字段写成非法枚举同样拒收）。
     """
     errors = []
     if not isinstance(old, dict) or not isinstance(new, dict):
@@ -398,6 +504,31 @@ def check_agent_writeback(old, new):
             for f in sorted(set(om[k]) | set(nm[k])):
                 if om[k].get(f) != nm[k].get(f) and f not in wl:
                     errors.append(f"{sec}[{k}].{f} 被越权改动（白名单外字段）")
+
+    # deliverables：只许追加（S4 v2）——既有条目删/改都拒收，新增放行（schema 全量兜底）
+    od = old.get("deliverables") if isinstance(old.get("deliverables"), list) else []
+    nd = new.get("deliverables") if isinstance(new.get("deliverables"), list) else []
+    odm, ndm = {}, {}
+    for x in od:
+        if isinstance(x, dict) and x.get("id") is not None:
+            odm[x["id"]] = x
+    for x in nd:
+        if isinstance(x, dict) and x.get("id") is not None:
+            ndm[x["id"]] = x
+    if len(odm) != len(od) or len(ndm) != len(nd):
+        errors.append("deliverables 存在缺 id 或重复 id 的条目，拒收")
+    else:
+        for k in sorted(odm.keys() - ndm.keys()):
+            errors.append(f"删除了 deliverables 条目 {k}——agent 只许追加，不许删")
+        for k in sorted(odm.keys() & ndm.keys()):
+            if odm[k] != ndm[k]:
+                errors.append(f"deliverables 条目 {k} 被改动——agent 只许追加，"
+                              f"既有成果一字不许动")
+        for k in sorted(ndm.keys() - odm.keys()):
+            for banned in ("zone", "req"):
+                if banned in ndm[k]:
+                    errors.append(f"新追加的 deliverables 条目 {k} 带了 {banned} 字段——"
+                                  f"这是面板专属写（用户验收/用户提要求），agent 不许碰")
 
     verrs = validate_shoot(new)
     if verrs:

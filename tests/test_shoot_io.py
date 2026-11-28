@@ -38,9 +38,10 @@ def _ann(aid="R01", kind="manual", quote="", **kw):
 
 
 def _full_shoot(sha):
-    """一套交叉引用齐全的合法数据：2 批注 + 1 素材 + 1 剪辑批注 + 1 任务"""
+    """一套交叉引用齐全的合法数据：2 批注 + 1 素材 + 1 剪辑批注 + 1 任务
+    + S4 v2 的待剪队列与成果登记"""
     return {
-        "version": 1, "source_sha256": sha, "locked": False,
+        "version": 2, "source_sha256": sha, "locked": False,
         "annotations": [_ann("R01"), _ann("R02", kind="ai", quote="先抛问题",
                                           occurrence=1)],
         "plan": {"checklist_md": "", "ai_tasks_md": ""},
@@ -51,6 +52,10 @@ def _full_shoot(sha):
                        "note": "截 0:03-0:07，接 R02 卡片后"}],
         "tasks": [{"id": "t01", "type": "card", "ref": "R02",
                    "state": "open", "output": ""}],
+        "cutQueue": ["R01"],
+        "deliverables": [{"id": "d01", "ann_id": "R01",
+                          "file": "06_小样/R01_小样.mp4", "kind": "rough_preview",
+                          "created": "2026-11-05T10:00:00", "note": ""}],
     }
 
 
@@ -81,13 +86,15 @@ class TestDefaultSkeleton(ShootTestBase):
 
     def test_skeleton_fields(self):
         d = load_shoot(self.md)
-        self.assertEqual(d["version"], 1)
+        self.assertEqual(d["version"], 4)
         self.assertFalse(d["locked"])
         self.assertEqual(d["annotations"], [])
         self.assertEqual(d["plan"], {"checklist_md": "", "ai_tasks_md": ""})
         self.assertEqual(d["footage"], [])
         self.assertEqual(d["editNotes"], [])
         self.assertEqual(d["tasks"], [])
+        self.assertEqual(d["cutQueue"], [])        # S4 v2
+        self.assertEqual(d["deliverables"], [])    # S4 v2
         self.assertEqual(validate_shoot(d), [])
 
     def test_skeleton_sha_is_current_md(self):
@@ -148,7 +155,7 @@ class TestValidate(ShootTestBase):
 
     def test_bad_version_value(self):
         d = _full_shoot(self.md_sha())
-        d["version"] = 2
+        d["version"] = 5  # v4 起合法值 = 1/2/3/4（S5 三区），5 才是坏值
         self.assertTrue(any("version" in e for e in validate_shoot(d)))
 
     def test_bad_sha_format(self):
@@ -408,7 +415,7 @@ class TestAgentWriteback(ShootTestBase):
     def test_reject_locked_and_sha_and_version(self):
         for mut in (lambda d: d.update(locked=True),
                     lambda d: d.update(source_sha256="0" * 64),
-                    lambda d: d.update(version=2)):
+                    lambda d: d.update(version=4)):  # self.data 已是 v2，改 2/3 不构成差异
             ok, errs = self._check(self._mutate(mut))
             self.assertFalse(ok, mut)
 

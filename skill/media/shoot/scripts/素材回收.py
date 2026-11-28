@@ -232,6 +232,10 @@ def parse_ffmpeg_duration(stderr_text):
 
 _PROBE_BIN = None  # (ffprobe路径 或 None, ffmpeg路径 或 None)，进程内只发现一次
 
+# 无窗口父进程（pythonw 常驻服务）派生控制台子程序（ffmpeg/ffprobe）时，Windows 会
+# 给每次调用发一个新控制台窗口——面板一刷新就闪一排黑框。CREATE_NO_WINDOW 压掉。
+_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
 
 def _discover_probe_bins():
     global _PROBE_BIN
@@ -265,7 +269,8 @@ def probe_duration(path):
                 [ffprobe, "-v", "error", "-show_entries", "format=duration",
                  "-of", "default=nw=1:nk=1", str(path)],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=15)
+                errors="replace", timeout=15,
+                creationflags=_CREATE_NO_WINDOW)
             if p.returncode == 0:
                 try:
                     return float(p.stdout.strip())
@@ -274,10 +279,34 @@ def probe_duration(path):
             return None
         p = subprocess.run([ffmpeg, "-i", str(path)], capture_output=True,
                            text=True, encoding="utf-8", errors="replace",
-                           timeout=15)
+                           timeout=15, creationflags=_CREATE_NO_WINDOW)
         return parse_ffmpeg_duration(p.stderr)
     except Exception:  # noqa: BLE001 —— 时长是锦上添花，任何失败都静默降级
         return None
+
+
+def has_audio(path):
+    """素材有没有音轨（ffprobe 优先，退回解析 `ffmpeg -i` stderr 的 Audio: 行）。
+    二进制都探测不到 → False（按无声处理——调用方据此保输出流结构一致）。"""
+    ffprobe, ffmpeg = _discover_probe_bins()
+    try:
+        if ffprobe:
+            p = subprocess.run(
+                [ffprobe, "-v", "error", "-select_streams", "a",
+                 "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=30,
+                creationflags=_CREATE_NO_WINDOW)
+            return bool(p.stdout.strip())
+        if ffmpeg:
+            p = subprocess.run([ffmpeg, "-hide_banner", "-i", str(path)],
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=30,
+                               creationflags=_CREATE_NO_WINDOW)
+            return "Audio:" in p.stderr
+    except Exception:  # noqa: BLE001 —— 探测失败按无声，调用方不该因此崩
+        pass
+    return False
 
 
 # ---------------------------------------------------------------- 报告
@@ -357,8 +386,8 @@ def run(root, footage_dir="", dry_run=False, md_hint="", out=sys.stdout):
         return 1
 
     state = json.loads(Path(sidecar_path).read_text(encoding="utf-8"))
-    if not isinstance(state, dict) or state.get("version") != 1:
-        print(f"[素材回收] 旁车不是 version 1 schema，拒收: {sidecar_path}",
+    if not isinstance(state, dict) or state.get("version") not in (1, 2, 3):
+        print(f"[素材回收] 旁车不是 version 1/2/3 schema，拒收: {sidecar_path}",
               file=sys.stderr)
         return 1
 

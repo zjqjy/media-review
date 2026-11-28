@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
-"""剪映草稿.py — 选用素材粗拼直出剪映草稿（shoot 链路终点，S2-D 延伸）
+"""剪映草稿.py — 成果区定稿段按 R 序直出剪映草稿（shoot 链路终点，S5 三区语义）
 
 与 cut 的 jy_draft.py 分工（两条管线，别混）：
   - cut/jy_draft：吃**转录剪切稿**——词级挖洞 + 静音细剪 + 字幕轨（AI 粗剪）
-  - shoot/本模块：吃 **shoot.json 的选用素材表**——按呈现批注顺序全段硬拼 + Rxx 标签
-    （人挑完料的粗拼；精细剪辑在剪映里做。剪辑批注 editNotes 是给人看的参考，
-    不自动截段——自由文本里的时间范围解析不可靠，宁整段勿错切）
+  - shoot/本模块：吃 **shoot.json 成果区（deliverables zone=approved）**——按呈现
+    批注 R 序逐槽拼装（S5 三区：素材区→暂存区→✓认可→成果区；没认可的 R 缺着
+    就缺着，警告列出。S2「选用素材粗拼」语义退役——粗活三区流线里已经干完）
 
 时间轴规则：
-  - 批注按 R01..R09 数值顺序；同批注多段选用素材按 footage 顺序接排（硬切）
-  - 一段素材挂多条批注 → 只在**第一条**引用它的批注处落一次（与剪辑交接 compile 同语义）
-  - 选用但没挂任何批注的素材（orphans）追加到时间轴末尾，报告里提醒回面板挂接
-  - 文件在盘缺失 → 跳过 + 警告（不炸整条时间轴）
-  - 每段开头打 2 秒 Rxx 小字标签（导航用，精剪时随手删）
+  - 批注按 R01..R09 数值顺序，每槽 = 该 R 唯一认可的成果段（单槽位，服务端保证）
+  - 口播认可产生的同 file 跨 R 条目 → 只在第一条批注处落一次（防重复）
+  - 成果文件在盘缺失 → 跳过 + 警告（不炸整条时间轴）
+  - 每段开头打 2 秒 Rxx 小字标签（纯导航；S5 读回识别靠**源文件路径**，删标签不疼）
 
 复用 cut 家底（懒加载 + select 地雷防护，见 _import_jy_helpers）：
 resolve_draft_root / draft_touched_by_user / register_in_root_meta / normalize_fps。
 防覆盖政策同 jy_draft：同名草稿被剪映/人工改过 → 自动落 v2/v3，绝不覆盖用户成果；
 没动过的管线产物可原地刷新。依赖：pip install pyJianYingDraft（懒加载，缺了给人话）。
+剪映里改完要回工作台继续加工 → 跑 读回草稿.py（删减结构按源路径拼回暂存区）。
 
 用法：
     python 剪映草稿.py <项目根> [--md 定稿md] [--name 草稿名]
-                       [--draft-folder 剪映草稿目录] [--dry-run]
+                       [--draft-folder 剪映草稿目录] [--only R03 R05] [--dry-run]
+    --only 给了就只编排这些批注（选择性交付，点名范围外的缺席不警告）。
 """
 import json
 import os
@@ -44,54 +45,50 @@ def _ann_sort_key(a):
     return (int(m.group(1)) if m else 10 ** 9, str(a.get("id", "")))
 
 
-def build_plan(state, project_root):
-    """选用素材 → 时间轴编排（纯函数，测试直接调）。
+def build_plan(state, project_root, only_anns=None):
+    """成果区（approved deliverables）→ 时间轴编排（纯函数，测试直接调）。
 
-    返回 (clips, orphans, warnings)：
-      clips   = [{ann_id, footage_id, rel, abs}]——已按批注顺序+footage 顺序排好，
-                跨批注重复引用的素材只在首条批注处落一次
-      orphans = [{footage_id, rel, abs}]——选用但没挂批注的（追加时间轴尾部用）
-      warnings= [人话]——文件缺失等（缺失素材跳过不出 clip）
+    S5 三区语义：草稿只吃**用户认可的成果段**（zone=approved），选用素材表不再进
+    草稿（S2 粗拼语义退役）。同 ann 多条 approved 取数组序最后一条（服务端已保证
+    单槽位，这里兜底防脏数据）；口播认可产生的同 file 跨 R 条目只落首条批注。
+    only_anns 给了就只编排这些批注（点名范围，其余 R 的缺席不进警告）。
+    返回 (clips, warnings)：
+      clips   = [{ann_id, footage_id(=deliverable id), rel, abs}]——已按 R 序排好
+      warnings= [人话]——缺认可成果的 R / 成果文件缺失（跳过不出 clip）
     """
     root = Path(project_root)
-    footage = [f for f in state.get("footage", []) if isinstance(f, dict)]
     warnings = []
     anns = sorted((a for a in state.get("annotations", [])
                    if isinstance(a, dict) and a.get("id")), key=_ann_sort_key)
-    by_ann = {}  # ann_id -> [footage 按数组顺序]
-    for f in footage:
-        if f.get("state") != "selected":
+    if only_anns:
+        want = {str(x) for x in only_anns}
+        anns = [a for a in anns if str(a["id"]) in want]
+    by_ann = {}  # ann_id -> [approved deliverable 按数组序]
+    for d in state.get("deliverables", []):
+        if not isinstance(d, dict) or d.get("zone") != "approved":
             continue
-        abs_p = root / str(f.get("file", ""))
-        if not abs_p.is_file():
-            warnings.append(f"素材在盘缺失，跳过：{f.get('file')}"
-                            f"（{f.get('id')}）——回面板核对或重挂")
-            continue
-        for aid in f.get("ann_ids") or []:
-            by_ann.setdefault(str(aid), []).append(f)
-    clips, used = [], set()
+        by_ann.setdefault(str(d.get("ann_id", "")), []).append(d)
+    clips, used_files = [], set()
     for a in anns:
         aid = str(a["id"])
-        for f in by_ann.get(aid, []):
-            if f["id"] in used:      # 跨批注共用：只在首条批注处落一次
-                continue
-            used.add(f["id"])
-            clips.append({"ann_id": aid, "footage_id": str(f["id"]),
-                          "rel": str(f.get("file", "")),
-                          "abs": str(root / str(f.get("file", "")))})
-    orphans = []
-    for f in footage:
-        if f.get("state") != "selected" or (f.get("ann_ids") or []):
+        ds = by_ann.get(aid) or []
+        if not ds:
+            warnings.append(f"{aid} 还没有认可的成果——草稿缺这个槽位"
+                            f"（去面板暂存区挑满意的 ✓认可）")
             continue
-        abs_p = root / str(f.get("file", ""))
+        d = ds[-1]                    # 单槽位兜底：同 ann 多条取最新
+        rel = str(d.get("file", ""))
+        abs_p = root / rel
         if not abs_p.is_file():
-            warnings.append(f"未挂素材在盘缺失，跳过：{f.get('file')}"
-                            f"（{f.get('id')}）")
+            warnings.append(f"{aid} 认可的成果在盘缺失，跳过：{rel}"
+                            f"（{d.get('id')}）——回面板核对或重新加工")
             continue
-        orphans.append({"footage_id": str(f["id"]),
-                        "rel": str(f.get("file", "")),
-                        "abs": str(abs_p)})
-    return clips, orphans, warnings
+        if rel in used_files:         # 口播认可：同 file 挂多条批注只落首条
+            continue
+        used_files.add(rel)
+        clips.append({"ann_id": aid, "footage_id": str(d.get("id", "")),
+                      "rel": rel, "abs": str(abs_p)})
+    return clips, warnings
 
 
 # ---------------------------------------------------------------- 生成
@@ -119,23 +116,23 @@ def _import_jy_helpers():
 
 
 def generate(project_root, state=None, md_path=None, name=None,
-             draft_folder=None, dry_run=False):
+             draft_folder=None, dry_run=False, only_anns=None):
     """选用素材 → 剪映草稿。返回结果 dict（dry_run 只返回编排不写盘）。
 
     友好失败抛 RuntimeError（缺依赖/草稿根不存在/没有选用素材），消息直接给前端。
     """
     root = Path(project_root).resolve()
     if state is None:
-        side = find_sidecar(str(root), md_path or "")
-        state = json.loads(Path(side).read_text(encoding="utf-8"))
-    clips, orphans, warnings = build_plan(state, root)
-    if not clips and not orphans:
-        raise RuntimeError("没有选用素材——先在面板勾选确认（候选 → 选用）再生成")
+        _md, side = find_sidecar(str(root), md_path or "")   # 元组解包（此前
+        state = json.loads(Path(side).read_text(encoding="utf-8"))  # 直塞 Path 炸）
+    clips, warnings = build_plan(state, root, only_anns=only_anns)
+    if not clips:
+        raise RuntimeError("成果区还没有可编排的成果段——先在面板暂存区挑满意的"
+                           "✓认可（或素材卡「✓进成果区」收口播段），再生成")
 
     if dry_run:
         return {"ok": True, "dry_run": True, "clips": clips,
-                "orphans": orphans, "warnings": warnings,
-                "clips_count": len(clips), "orphans_count": len(orphans)}
+                "warnings": warnings, "clips_count": len(clips)}
 
     # —— 依赖与家底（都在确定要真写盘之后才 import）——
     try:
@@ -181,18 +178,15 @@ def generate(project_root, state=None, md_path=None, name=None,
     script.append_track(TrackSpec(TrackType.text, name="标注"))
 
     t_us = 0
-    items = [{"ann_id": c["ann_id"], **c} for c in clips]
-    items += [{"ann_id": "", "footage_id": o["footage_id"],
-               "rel": o["rel"], "abs": o["abs"]} for o in orphans]
-    for it in items:
+    for it in clips:
         material = VideoMaterial(it["abs"])
         dur = int(material.duration)  # μs
         seg = VideoSegment(material,
                            target_timerange=Timerange(t_us, dur),
                            source_timerange=Timerange(0, dur))
         script.add_segment(seg, track="主轨")
-        # Rxx 导航标签：2 秒小字挂在段首（左上角，精剪时随手删）
-        label = it["ann_id"] or f"尾·未挂（{it['footage_id']}）"
+        # Rxx 导航标签：2 秒小字挂在段首（纯导航；读回识别靠源路径，删标签不疼）
+        label = it["ann_id"]
         script.add_segment(
             TextSegment(label, Timerange(t_us, min(2_000_000, dur)),
                         style=TextStyle(size=5, color=(1.0, 1.0, 1.0),
@@ -222,7 +216,7 @@ def generate(project_root, state=None, md_path=None, name=None,
 
     return {"ok": True, "name": name, "draft_path": str(folder / name),
             "clips": clips, "clips_count": len(clips),
-            "orphans_count": len(orphans), "duration_s": round(t_us / 1e6, 1),
+            "duration_s": round(t_us / 1e6, 1),
             "warnings": warnings}
 
 
@@ -234,21 +228,22 @@ def main(argv):
     ap.add_argument("--name", default="", help="草稿名（缺省 <项目根名>_粗拼）")
     ap.add_argument("--draft-folder", default=None,
                     help="剪映草稿目录（缺省：上次位置或剪映默认）")
+    ap.add_argument("--only", nargs="*", default=[],
+                    help="只编排这些批注（S4 选择性交付；缺省全量）")
     ap.add_argument("--dry-run", action="store_true", help="只打印编排不写盘")
     args = ap.parse_args(argv)
     r = generate(args.project_root, md_path=args.md, name=args.name or None,
-                 draft_folder=args.draft_folder, dry_run=args.dry_run)
+                 draft_folder=args.draft_folder, dry_run=args.dry_run,
+                 only_anns=args.only or None)
     if r.get("dry_run"):
-        print(f"[剪映草稿] 编排预览：{r['clips_count']} 段选用 + "
-              f"{r['orphans_count']} 段未挂（将追加尾部）")
+        scope = f"（范围：{' '.join(args.only)}）" if args.only else ""
+        print(f"[剪映草稿] 编排预览{scope}：成果区 {r['clips_count']} 段按 R 序拼装")
         for c in r["clips"]:
             print(f"  {c['ann_id']:>4}  {c['footage_id']}  {c['rel']}")
-        for o in r["orphans"]:
-            print(f"  尾部  {o['footage_id']}  {o['rel']}（未挂批注）")
     else:
-        print(f"[剪映草稿] 已生成「{r['name']}」：{r['clips_count']} 段，"
+        print(f"[剪映草稿] 已生成「{r['name']}」：成果区 {r['clips_count']} 段，"
               f"约 {r['duration_s']}s → {r['draft_path']}")
-        print("[剪映草稿] 打开剪映即可精剪；若剪映已开着，重启/刷新草稿列表可见")
+        print("[剪映草稿] 打开剪映精剪；改完要回工作台继续加工 → 跑 读回草稿.py")
     for w in r["warnings"]:
         print(f"[剪映草稿] ⚠ {w}")
     return 0
