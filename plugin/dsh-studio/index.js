@@ -12,6 +12,18 @@ export const inject = ['webServer', 'sessions']
 const PLUGIN_INFO = Object.freeze({ name: packageMetadata.name, version: packageMetadata.version, ok: true })
 const MAX_BODY_BYTES = 256 * 1024
 
+// 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
+const BUILTIN_SKILLS = Object.freeze([
+  { id: 'media:aigen', label: 'AI 生图（aigen）', hint: '火山 Seedream 生成插画/贴纸/封面配图，先单张验画风再批量' },
+  { id: 'media:cards', label: '录屏卡（cards）', hint: 'HTML 插播信息卡/分步卡，oil-cover 视觉体系' },
+  { id: 'media:motion', label: '纯动画（motion）', hint: 'Remotion 纯动画素材直出（shotcraft 卡库）' },
+  { id: 'media:cut', label: '剪辑粗剪（cut）', hint: '三层漏斗粗剪：静音压缩→转录初选→剪映草稿' },
+  { id: 'media:cover', label: '封面（cover）', hint: '成片三画幅封面直出（B站/竖屏/横屏）' },
+  { id: 'media:publish', label: '发布（publish）', hint: '小红书/B站/抖音三平台自动发布' },
+  { id: 'media:blog', label: '图文分发（blog）', hint: '博客图文教程 + 公众号草稿' },
+  { id: 'media:review', label: '复盘（review）', hint: '三平台合参归因 + 改进实验写回' },
+])
+
 const plainObject = (properties, required) => ({
   type: 'object',
   properties,
@@ -189,6 +201,7 @@ export function apply(ctx) {
       const url = new URL(req.url ?? '/', 'http://dsh.local')
       const path = url.pathname
       if (path === '/studio/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
+      if (path === '/studio/api/skills' && req.method === 'GET') return sendJson(res, 200, { ok: true, skills: BUILTIN_SKILLS })
       if (path === '/studio/api/episode' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).read())
       }
@@ -240,15 +253,17 @@ export function apply(ctx) {
           if (sessionId === '') throw new InputError('conversation 缺少 sessionId')
           const role = typeof conv?.role === 'string' ? conv.role : '其他'
           const title = typeof conv?.title === 'string' ? conv.title : ''
+          const skill = typeof conv?.skill === 'string' ? conv.skill : ''
           episode = await store.write(current.rev, ep => {
             if (!Array.isArray(ep.conversations)) ep.conversations = []
             const found = ep.conversations.find(item => item.id === id)
             if (found === undefined) {
-              ep.conversations.push({ id, sessionId, title, role, createdAt: now, lastActiveAt: now })
+              ep.conversations.push({ id, sessionId, title, role, skill, createdAt: now, lastActiveAt: now })
             } else {
               found.sessionId = sessionId
               found.title = title
               found.role = role
+              if (typeof conv?.skill === 'string') found.skill = conv.skill
               found.lastActiveAt = now
             }
           })

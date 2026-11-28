@@ -105,9 +105,15 @@ export function collectAiMaterials({ id, nodes, edges, episode }) {
   return { materials, skipped }
 }
 
-export function buildAiNodePrompt({ instruction, materials, skipped, projectCwd }) {
+export function buildAiNodePrompt({ instruction, materials, skipped, projectCwd, skill }) {
   const list = materials.map((item, index) => `${index + 1}. ${item}`)
-  let text = `${instruction}\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
+  let text = instruction
+  if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
+    text += typeof skill.hint === 'string' && skill.hint !== ''
+      ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
+      : `\n【技能指令】处理本任务时使用技能 ${skill.id}`
+  }
+  text += `\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
   if (skipped > 0) text += '\n（未知节点已略过）'
   text += '\n\n请基于以上素材处理，结果用 studio_write_card 回写对应镜头（多镜头时多次调用）'
   return withProjectCwd(text, projectCwd)

@@ -71,6 +71,14 @@ test('validateEpisode：conversations 可选与条目中文校验', () => {
   assert.ok(bad.includes('conversations[0].lastActiveAt'), bad)
   assert.ok(bad.includes('conversations[1]'), bad)
   assert.ok(validateEpisode({ ...base, conversations: 'x' }).join('\n').includes('conversations 必须是数组'))
+  assert.deepEqual(validateEpisode({
+    ...base,
+    conversations: [{ id: 'c1', sessionId: 's1', title: 't', role: 'r', skill: 'media:cover', createdAt: 'a', lastActiveAt: 'b' }],
+  }), [])
+  assert.ok(validateEpisode({
+    ...base,
+    conversations: [{ id: 'c1', sessionId: 's1', title: 't', role: 'r', skill: 3, createdAt: 'a', lastActiveAt: 'b' }],
+  }).join('\n').includes('conversations[0].skill'))
 })
 
 test('POST conversations：新增条目 rev+1 且 GET episode 带出', async t => {
@@ -129,6 +137,43 @@ test('POST conversations：touch 只刷 lastActiveAt；未知 id 中文报错', 
   const unknown = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: { id: 'conv-x' } })
   assert.equal(unknown.status, 400)
   assert.match(unknown.body.error, /touch 的会话不存在/)
+})
+
+test('POST conversations：skill 随 upsert 往返', async t => {
+  const { dir, api } = await setup(t)
+  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  const bind = await call(api, 'POST', '/studio/api/conversations', {
+    cwd: dir,
+    conversation: { id: 'conv1', sessionId: 'sess-1', title: 't', role: '画面设计', skill: 'media:cover' },
+  })
+  assert.equal(bind.status, 200)
+  assert.equal(bind.body.conversations[0].skill, 'media:cover')
+  const retouched = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: { id: 'conv1' } })
+  assert.equal(retouched.body.conversations[0].skill, 'media:cover', 'touch 不清空 skill')
+  const changed = await call(api, 'POST', '/studio/api/conversations', {
+    cwd: dir,
+    conversation: { id: 'conv1', sessionId: 'sess-1', title: 't', role: '画面设计', skill: '' },
+  })
+  assert.equal(changed.status, 200)
+  assert.equal(changed.body.conversations[0].skill, '')
+  const got = await call(api, 'GET', `/studio/api/episode?cwd=${encodeURIComponent(dir)}`)
+  assert.equal(got.body.conversations[0].skill, '')
+})
+
+test('GET skills：内置技能注册表', async t => {
+  const { api } = await setup(t)
+  const { status, body } = await call(api, 'GET', '/studio/api/skills')
+  assert.equal(status, 200)
+  assert.equal(body.ok, true)
+  const ids = body.skills.map(item => item.id)
+  assert.deepEqual(ids, [
+    'media:aigen', 'media:cards', 'media:motion', 'media:cut',
+    'media:cover', 'media:publish', 'media:blog', 'media:review',
+  ])
+  for (const item of body.skills) {
+    assert.ok(item.label.length > 0)
+    assert.ok(item.hint.length > 0)
+  }
 })
 
 test('POST conversations：缺参中文报错', async t => {
