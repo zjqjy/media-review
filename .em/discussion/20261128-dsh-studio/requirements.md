@@ -15,9 +15,11 @@
 
 | # | 阶段 | 门（人按） | 产物 | MVP |
 |---|---|---|---|---|
-| 1 | 调研 | 勾定痛点+论据 | research.md | 锁 |
-| 2 | 大纲 | 🔒 | outline.md | 锁 |
+| 1 | 调研 | 勾定痛点+论据（MVP：画布自由区承载，结构化 UI 后置） | research.md | 锁 |
+| 2 | 大纲 | 🔒（同上） | outline.md | 锁 |
 | 3 | 逐字稿 | 🔒 → 冻结 Rxx（反复打磨多轮，满意才锁） | script.md（Rxx 行） | 锁 |
+
+**阶段起点语义（2026-11-28 用户修正）**：新建项目 → **调研 active**（一切从流程起点开始，画布自由区就是调研/大纲的工作面）；导入逐字稿 = 捷径——调研/大纲/逐字稿自动标 done（历史在画布可见），脚本 active + 冻结 Rxx。
 | 4 | 口播+粗剪 | 🔒音频+时间戳（录音→粗剪→听→改可循环几轮→转写回写逐字稿，定全期音频基础） | audio+srt+script_v2 | 锁 |
 | 5 | 脚本 | 🔒 | script_cards（episode.json） | **点亮** |
 | 6 | 分镜 | 🔒（三栏对照） | storyboard.json | 锁 |
@@ -43,6 +45,7 @@ episode 根目录 = DSH 会话工作区 cwd（视频项目根）。两个文件�
   "annotations": [ { "id": "a3", "rxx": "R01", "kind": "comment|replace|del|highlight",
       "quote": "锚定引文（可空）", "text": "批注内容", "resolved": false, "createdAt": "…" } ],
   "stages": { "script": "done", "cards": "active", "outline": "locked", "…" : "locked" },
+  "session": { "id": "session-…", "title": "第5期制作" },
   "promptTemplate": "给 R{no} 做画面设计…现有批注：{annotations}"
 }
 ```
@@ -104,3 +107,19 @@ episode 根目录 = DSH 会话工作区 cwd（视频项目根）。两个文件�
 ## 验收标准（MVP 出口）
 
 真实一期逐字稿（用户提供）在 DSH desktop 里跑通一条完整闭环：画布出 Rxx 卡 → 人点批注 → 「发 AI」→ AI 调 studio_write_card 回写 → 画布原地刷新 → 批注可 resolve。全程人不离开 DSH 窗口。
+
+## 补充设计（2026-11-28 用户验收反馈定稿）
+
+1. **打开/新建项目**：向导两动作——「打开项目」（加载已有 .studio）、「新建项目」（**逐字稿可选**；新建后从**调研阶段**开始；稿后经 `POST /studio/api/import-script` 随时补/换，补稿=调研/大纲/逐字稿标 done + 冻结 Rxx 进脚本阶段）。**最近项目列表**：侧栏「一期」下拉列最近打开的项目（localStorage 记目录/标题/时间），一键切换
+2. **AI 会话持久绑定**（v1 单绑定，被 3 泛化）：`episode.session {id,title}` 随项目持久化；发 AI 目标解析 = 绑定会话 → 当前会话（toast 建议绑定）→ 报错引导
+3. **会话层 conversations[]（多 AI 会话并行，2026-11-28 用户定稿）**：`episode.conversations[] = {id, sessionId, title, role:画面设计|分镜|素材|审阅, createdAt, lastActiveAt}`；canvas 的 AI 节点存 `conversation` 引用；行为五条——建绑三选（当前/新建/选已有）、按元素路由（多会话并行互不串）、历史本体归 DSH 不复制（绝不写会话事件）、元素显会话标题+实时 running 状态点+「在会话中打开」（openSession 跳回）、失效标灰一键重绑；并行回写由单写者+乐观 rev+工具重试兜底
+3. 逐字稿 md 允许 cwd 外绝对路径（知识库 vault 直填）；项目目录由向导显式指定，不再绑死会话 cwd
+
+## 补充设计 v2（2026-11-28 用户首环跑通后定稿方向）
+
+**首环实测记录**：便签 → AI 拆稿 → studio_import_script → R01 生成（阶段翻转 cards）→ studio_write_card 回写第 1 版——MVP 主链全通。
+
+1. **回写协议 v2（typed 产物清单）**：新工具 `studio_deliver_result`——outputs 数组多形态（text/image/video/audio/file/script），媒体约定落 `<项目>/AI产出/`（外部路径 host 复制归档）；产物节点自动落发起 AI 元素右侧下游 + 自动连线，image 缩略图/video+audio 播放控件/text 卡片；产物只许追加。会话文字汇报保留，画布同步出实体
+2. **画布 → AI 反向增强**：图片素材 prompt 注明「可用 Read 工具查看图片内容」（agent 多模态直读本地文件）
+3. **容器**：框选一批节点 →「打包为容器」（xyflow group/parentId 机制）→ 容器可命名 → 连线给 AI = 整批按序输入；collectAiMaterials 展开容器子节点
+4. **生态调研**（进行中）：NINKCH canvas_* 产物组织 / ComfyUI typed slots / dsh-artifact 产物协议 / Flora 媒体节点
