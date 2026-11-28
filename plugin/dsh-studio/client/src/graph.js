@@ -176,3 +176,25 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
   }
   return doc
 }
+
+// host/本地 canvas 合并：同 id 本地优先（用户正在看的态），host 新增并入（工具产物不丢），本地独有保留（未持久化拖拽不被抹），边集并集去重。
+export function mergeCanvas(local, remote) {
+  const fallbackCamera = { x: 0, y: 0, zoom: 1 }
+  const out = {
+    nodes: { ...(remote?.nodes ?? {}) },
+    edges: [],
+    positions: { ...(remote?.positions ?? {}) },
+    camera: local?.camera ?? remote?.camera ?? fallbackCamera,
+  }
+  for (const [id, node] of Object.entries(local?.nodes ?? {})) out.nodes[id] = node
+  const seen = new Set()
+  for (const edge of [...(local?.edges ?? []), ...(remote?.edges ?? [])]) {
+    const key = `${edge.from}->${edge.to}`
+    if (seen.has(key) || typeof key !== 'string') continue
+    seen.add(key)
+    out.edges.push(edge)
+  }
+  for (const [id, position] of Object.entries(local?.positions ?? {})) out.positions[id] = position
+  out.guideDismissed = local?.guideDismissed === true || remote?.guideDismissed === true
+  return out
+}

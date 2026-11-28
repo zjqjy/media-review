@@ -10,8 +10,8 @@ export const ARTIFACT_WIDTH = NODE_WIDTHS.artifact
 
 const widthOf = node => NODE_WIDTHS[node?.kind] ?? 320
 
-function overlaps(rect, x, y) {
-  return x < rect.x + rect.w && x + ARTIFACT_WIDTH > rect.x
+function overlaps(rect, x, y, w) {
+  return x < rect.x + rect.w && x + w > rect.x
     && y < rect.y + EST_HEIGHT && y + EST_HEIGHT > rect.y
 }
 
@@ -42,7 +42,7 @@ export function planArtifactNodes({ nodes = {}, count = 0, sourceNodeId = '' }) 
     const y = baseY + index * (EST_HEIGHT + ROW_GAP)
     let finalY = y
     let guard = 0
-    while (guard < 200 && rects.some(rect => overlaps(rect, baseX, finalY))) {
+    while (guard < 200 && rects.some(rect => overlaps(rect, baseX, finalY, ARTIFACT_WIDTH))) {
       finalY += COLLIDE_STEP
       guard += 1
     }
@@ -50,4 +50,38 @@ export function planArtifactNodes({ nodes = {}, count = 0, sourceNodeId = '' }) 
     slots.push({ x: baseX, y: finalY })
   }
   return { prefix, startSeq, slots }
+}
+
+// 镜头卡落位：有发起元素→右侧成列；无→最右新列横排 R 序；逐个占位防碰撞。返回 rowNo → {x,y}。
+export function planShotNodes({ nodes = {}, rowNos = [], sourceNodeId = '' }) {
+  const rects = Object.entries(nodes).map(([id, node]) => ({
+    id, x: Number(node?.x) || 0, y: Number(node?.y) || 0, w: widthOf(node),
+  }))
+  const shotWidth = NODE_WIDTHS.shot
+  const src = sourceNodeId !== '' ? nodes[sourceNodeId] : undefined
+  let baseX
+  let baseY
+  let horizontal
+  if (src !== undefined) {
+    baseX = (Number(src.x) || 0) + widthOf(src) + COLUMN_GAP
+    baseY = Number(src.y) || 0
+    horizontal = false
+  } else {
+    baseX = rects.length === 0 ? 0 : Math.max(...rects.map(rect => rect.x + rect.w)) + COLUMN_GAP
+    baseY = rects.length === 0 ? 0 : Math.min(...rects.map(rect => rect.y))
+    horizontal = true
+  }
+  const plan = {}
+  rowNos.forEach((no, index) => {
+    const x = horizontal ? baseX + index * (shotWidth + ROW_GAP) : baseX
+    let y = horizontal ? baseY : baseY + index * (EST_HEIGHT + ROW_GAP)
+    let guard = 0
+    while (guard < 200 && rects.some(rect => overlaps(rect, x, y, shotWidth))) {
+      y += COLLIDE_STEP
+      guard += 1
+    }
+    rects.push({ x, y, w: shotWidth })
+    plan[no] = { x, y }
+  })
+  return plan
 }

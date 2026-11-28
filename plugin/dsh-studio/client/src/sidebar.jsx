@@ -88,9 +88,10 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
           const state = episode?.stages?.[stage.key] ?? 'locked'
           return (
             <div key={stage.key} className={`stage stage-${state}`}>
-              <span className="stage-mark">{state === 'done' ? '✓' : state === 'active' ? '•' : ''}</span>
+              <span className="stage-mark">{state === 'done' ? '✓' : state === 'active' ? '•' : state === 'skipped' ? '∅' : ''}</span>
               <span className="stage-name">{stage.label}</span>
               {state === 'active' ? <span className="stage-current">当前</span> : null}
+              {state === 'skipped' ? <span className="stage-current stage-skipped">跳过</span> : null}
             </div>
           )
         })}

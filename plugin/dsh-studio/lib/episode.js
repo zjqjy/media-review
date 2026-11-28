@@ -8,7 +8,7 @@ export class UnavailableError extends Error {}
 
 export const ANNOTATION_KINDS = ['comment', 'replace', 'del', 'highlight']
 export const CARD_SOURCES = ['ai', 'human']
-export const STAGE_STATES = ['locked', 'active', 'done']
+export const STAGE_STATES = ['locked', 'active', 'done', 'skipped']
 
 export function episodeFileOf(cwd) {
   return join(cwd, '.studio', 'episode.json')
@@ -135,7 +135,7 @@ export function validateEpisode(value) {
     errors.push('stages 必须是对象')
   } else {
     for (const [key, state] of Object.entries(value.stages)) {
-      if (!STAGE_STATES.includes(state)) errors.push(`stages.${key} 必须是 locked/active/done 之一`)
+      if (!STAGE_STATES.includes(state)) errors.push(`stages.${key} 必须是 locked/active/done/skipped 之一`)
     }
   }
   if (typeof value.promptTemplate !== 'string' || value.promptTemplate.trim() === '') errors.push('promptTemplate 不能为空')

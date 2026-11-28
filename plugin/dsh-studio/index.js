@@ -5,7 +5,7 @@ import { copyFile, mkdir, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
-import { planArtifactNodes } from './lib/artifacts.js'
+import { planArtifactNodes, planShotNodes } from './lib/artifacts.js'
 import { parseScriptMd } from './lib/script_md.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
@@ -48,6 +48,28 @@ function currentStageOf(stages) {
   return (entries.find(([, state]) => state === 'active') ?? entries[0])?.[0] ?? 'cards'
 }
 
+// 画布缺镜头卡时补建（幂等：已有节点只纠正 kind/rxx，坐标不动）。
+async function ensureShotNodes(store, rowNos, sourceNodeId) {
+  const canvas = await store.readCanvas()
+  const missing = rowNos.filter(no => canvas.nodes[no] === undefined)
+  const nextNodes = { ...canvas.nodes }
+  for (const no of rowNos) {
+    const existing = nextNodes[no]
+    if (existing !== undefined) {
+      if (existing.kind !== 'script_card' || existing.rxx !== no) {
+        nextNodes[no] = { ...existing, kind: 'script_card', rxx: no }
+      }
+      continue
+    }
+    nextNodes[no] = { kind: 'script_card', rxx: no }
+  }
+  if (missing.length > 0) {
+    const plan = planShotNodes({ nodes: canvas.nodes, rowNos: missing, sourceNodeId })
+    for (const [no, position] of Object.entries(plan)) nextNodes[no] = { ...nextNodes[no], ...position }
+  }
+  await store.saveCanvas({ nodes: nextNodes })
+}
+
 function toolDefinitions({ resolveCwd, storeFor }) {
   // cwd 显式传入（prompt 尾部「项目目录：」行）优先；缺省回退会话工作区。
   const cwdFor = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
@@ -77,11 +99,12 @@ function toolDefinitions({ resolveCwd, storeFor }) {
     },
     {
       name: 'studio_write_card',
-      description: '把某一镜头（Rxx）的画面设计回写进工作台脚本卡。只允许写 cards，不改批注、不定稿、不推进阶段。写前先用 studio_get_episode 确认镜头编号。',
+      description: '把某一镜头（Rxx）的画面设计回写进工作台脚本卡。只允许写 cards，不改批注、不定稿、不推进阶段。画布缺该镜头卡时自动补建。写前先用 studio_get_episode 确认镜头编号。',
       parameters: plainObject({
         no: { type: 'string', description: '镜头编号，如 R01' },
         design: { type: 'string', description: '画面设计文本' },
         cwd: cwdSchema,
+        sourceNodeId: { type: 'string', description: '可选：发起元素 id，补建镜头卡时落其右侧；省略落画布最右新列' },
       }, ['no', 'design']),
       output: objectOutput((_args, value) => [{
         type: 'text',
@@ -110,6 +133,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
                 updatedAt: new Date().toISOString(),
               }
             })
+            await ensureShotNodes(store, [no], typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '')
             return { ok: true, no, cardRev: episode.cards[no].rev, episodeRev: episode.rev }
           } catch (error) {
             if (error instanceof ConflictError && attempt < 2) { conflict = error; continue }
@@ -126,6 +150,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
         cwd: cwdSchema,
         markdown: { type: 'string', description: '完整逐字稿文本（## 分节 + 时间轴/口播/画面表格行）' },
         title: { type: 'string', description: '可选：一期标题' },
+        sourceNodeId: { type: 'string', description: '可选：发起元素 id，镜头卡落其右侧成列；省略落画布最右新列横排 R 序' },
       }, ['cwd', 'markdown']),
       output: objectOutput((_args, value) => [{
         type: 'text',
@@ -147,9 +172,11 @@ function toolDefinitions({ resolveCwd, storeFor }) {
           ep.stages.research = 'done'
           ep.stages.outline = 'done'
           ep.stages.script = 'done'
+          ep.stages.voiceover = 'skipped'
           ep.stages.cards = 'active'
           if (title !== '') ep.title = title
         })
+        await ensureShotNodes(store, episode.script.rows.map(row => row.no), typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '')
         const nos = episode.script.rows.map(row => row.no)
         const range = nos.length === 0 ? '（空）' : nos.length === 1 ? nos[0] : `${nos[0]}…${nos[nos.length - 1]}`
         return { ok: true, count: nos.length, range, episodeRev: episode.rev }
@@ -384,6 +411,7 @@ export function apply(ctx) {
           ep.stages.research = 'done'
           ep.stages.outline = 'done'
           ep.stages.script = 'done'
+          ep.stages.voiceover = 'skipped'
           ep.stages.cards = 'active'
           if (typeof body?.title === 'string' && body.title.trim() !== '') ep.title = body.title.trim()
         })

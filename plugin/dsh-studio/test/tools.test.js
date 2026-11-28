@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply } from '../index.js'
-import { episodeFileOf } from '../lib/episode.js'
+import { episodeFileOf, canvasFileOf } from '../lib/episode.js'
 import { fakeCtx } from './helpers.js'
 
 async function setup(t) {
@@ -33,6 +33,10 @@ async function setup(t) {
   }
   await mkdir(dirname(episodeFileOf(dir)), { recursive: true })
   await writeFile(episodeFileOf(dir), JSON.stringify(episode, null, 2), 'utf8')
+  await writeFile(canvasFileOf(dir), JSON.stringify({
+    nodes: { ai1: { kind: 'ai', instruction: '', x: 100, y: 200 } },
+    edges: [], positions: {}, camera: { x: 0, y: 0, zoom: 1 },
+  }), 'utf8')
   const captured = {}
   const tools = { register: definition => { captured[definition.name] = definition } }
   const { ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
@@ -184,6 +188,7 @@ test('studio_import_script：全链路（解析→rows→stages 翻转→rev+1�
   assert.equal(onDisk.stages.research, 'done')
   assert.equal(onDisk.stages.outline, 'done')
   assert.equal(onDisk.stages.script, 'done')
+  assert.equal(onDisk.stages.voiceover, 'skipped', '直拆路径口播阶段应标跳过')
   assert.equal(onDisk.stages.cards, 'active')
   assert.equal(onDisk.title, 'AI 生成稿')
   const [block] = captured['studio_import_script'].output.render({}, value)
@@ -236,4 +241,61 @@ test('studio_import_script：缺 markdown / cards 已定稿 → 中文报错', a
     captured['studio_import_script'].execute({ cwd: dir, markdown: AI_MD }, { signal: signal() }),
     error => /已定稿/.test(error.message),
   )
+})
+
+test('studio_import_script：镜头卡节点落盘且幂等（换稿不重复/不动坐标）', async t => {
+  const { dir, captured } = await setup(t)
+  const md = [
+    '## 冷开场',
+    '',
+    '| 时间轴 | 口播 | 画面 |',
+    '| --- | --- | --- |',
+    '| 00:00-00:05 | 第一句 | 字幕卡 |',
+    '',
+    '## 论点一',
+    '',
+    '| 00:05-00:20 | 第二句 | 图表 |',
+  ].join('\n')
+  const value = await captured['studio_import_script'].execute(
+    { cwd: dir, markdown: md, sourceNodeId: 'ai1' },
+    { signal: signal() },
+  )
+  assert.equal(value.ok, true)
+  assert.equal(value.count, 2)
+  const canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.equal(canvas.nodes.R01.kind, 'script_card')
+  assert.equal(canvas.nodes.R02.kind, 'script_card')
+  assert.ok(canvas.nodes.R01.x > 100 + 360, '发起元素右侧成列')
+  assert.equal(canvas.nodes.R02.y - canvas.nodes.R01.y, 150)
+  const firstX = canvas.nodes.R01.x
+
+  const again = await captured['studio_import_script'].execute(
+    { cwd: dir, markdown: md },
+    { signal: signal() },
+  )
+  assert.equal(again.ok, true)
+  const canvas2 = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.equal(canvas2.nodes.R01.x, firstX, '已有节点坐标不动')
+  assert.equal(Object.keys(canvas2.nodes).filter(id => id.startsWith('R')).length, 2, '不重复建节点')
+})
+
+test('studio_write_card：画布缺镜头卡自动补建', async t => {
+  const { dir, captured } = await setup(t)
+  await captured['studio_import_script'].execute(
+    { cwd: dir, markdown: '## 冷开场\n\n| 时间轴 | 口播 | 画面 |\n| --- | --- | --- |\n| 00:00-00:05 | 你好 | 卡 |\n\n## 论点一\n\n| 时间轴 | 口播 | 画面 |\n| --- | --- | --- |\n| 00:05-00:20 | 第二句 | 图表 |' },
+    { signal: signal() },
+  )
+  const raw = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  delete raw.nodes.R01
+  await writeFile(canvasFileOf(dir), JSON.stringify(raw, null, 2), 'utf8')
+  const kept = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.ok(kept.nodes.R02, '前置：R02 节点在')
+  const keptX = kept.nodes.R02.x
+
+  await captured['studio_write_card'].execute({ cwd: dir, no: 'R01', design: '补卡设计' }, { signal: signal() })
+  const canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.equal(canvas.nodes.R01.kind, 'script_card')
+  assert.equal(canvas.nodes.R02.x, keptX, '已有节点不受扰动')
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDisk.cards.R01.design, '补卡设计')
 })

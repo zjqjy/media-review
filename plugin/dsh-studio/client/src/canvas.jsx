@@ -4,11 +4,11 @@ import {
   addEdge, getNodesBounds, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
-import { deriveFlow, flowToCanvas, selectDeletable } from './graph.js'
+import { deriveFlow, flowToCanvas, mergeCanvas, selectDeletable } from './graph.js'
 import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
-import { fetchEpisode, fetchSkills, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchCanvas, fetchEpisode, fetchSkills, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
@@ -26,7 +26,7 @@ function nextSimpleId(nodes, prefix) {
   return `${prefix}${max + 1}`
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -53,13 +53,43 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     setEdges(value)
   }, [])
 
-  const persist = useCallback(() => {
-    const doc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
-    if (guideDismissedRef.current === true) doc.guideDismissed = true
+  // persist 前先取 host 最新 canvas 合并（本地优先），杜绝工具写入被内存旧态覆盖。
+  const persist = useCallback(async () => {
+    const localDoc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
+    if (guideDismissedRef.current === true) localDoc.guideDismissed = true
+    let doc = localDoc
+    try {
+      const remote = await fetchCanvas(cwd ?? undefined)
+      doc = mergeCanvas(localDoc, remote)
+      if (guideDismissedRef.current === true) doc.guideDismissed = true
+    } catch { /* 取不到就按旧口径全量覆盖 */ }
     putCanvas(doc, cwd)
       .then(() => setSaveError(null))
       .catch(error => setSaveError(error instanceof Error ? error.message : String(error)))
   }, [cwd])
+
+  // 2s canvas 轮询：host 增量合并到屏（工具产物落屏）；拖拽/输入中跳过；选区保留。
+  useEffect(() => {
+    if (!active) return undefined
+    const timer = setInterval(async () => {
+      const element = document.activeElement
+      if (element instanceof HTMLElement && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA')) return
+      if (draggingRef.current) return
+      try {
+        const remote = await fetchCanvas(cwd ?? undefined)
+        const localDoc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
+        if (guideDismissedRef.current === true) localDoc.guideDismissed = true
+        const derived = deriveFlow(mergeCanvas(localDoc, remote))
+        const selectedIds = new Set(nodesRef.current.filter(node => node.selected === true).map(node => node.id))
+        applyNodes(derived.nodes.map(node => (selectedIds.has(node.id) ? { ...node, selected: true } : node)))
+        applyEdges(derived.edges)
+        rawNodesRef.current = derived.rawNodes
+        guideDismissedRef.current = derived.guideDismissed
+        setGuideDismissed(derived.guideDismissed)
+      } catch { /* 网络抖动忽略 */ }
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [active, applyEdges, applyNodes, cwd])
 
   // v13 回调传入 Changeset 批次，applyTo 返回下一帧数组。
   const onNodesChange = useCallback(changeset => applyNodes(changeset.applyTo(nodesRef.current)), [applyNodes])
