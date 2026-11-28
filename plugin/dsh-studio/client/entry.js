@@ -10,6 +10,7 @@ window.__ModuleLoader__.load({
 })
 
 function apply(ctx) {
+  window.__studioCtx = ctx // CDP 验收调试用
   for (const stale of document.querySelectorAll('.dsh-studio-host')) stale.remove()
   const style = document.createElement('style')
   style.textContent = `${xyflowCss}\n${appCss}`

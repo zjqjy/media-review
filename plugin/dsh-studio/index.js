@@ -1,6 +1,8 @@
 import packageMetadata from './package.json' with { type: 'json' }
+import { createHash } from 'node:crypto'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
+import { parseScriptMd } from './lib/script_md.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
 
@@ -34,7 +36,10 @@ function toolDefinitions({ resolveCwd, storeFor }) {
       name: 'studio_get_episode',
       description: '读取当前一期视频的工作台状态：标题、当前阶段、逐字稿镜头清单（no+section+口播摘要）、脚本卡全量、未决批注全量。做任何画面设计/改动前先调它感知现状。',
       parameters: plainObject({ cwd: cwdSchema }, []),
-      output: objectOutput((_args, value) => [{ type: 'text', text: JSON.stringify(value) }]),
+      output: objectOutput((_args, value) => [{
+        type: 'text',
+        text: `${JSON.stringify(value)}\n提示：项目当前无逐字稿时，可用 studio_import_script 工具写入生成的逐字稿`,
+      }]),
       execute: async (args, exec) => {
         exec?.signal?.throwIfAborted?.()
         const episode = await storeFor(await cwdFor(args?.cwd)).read()
@@ -89,6 +94,42 @@ function toolDefinitions({ resolveCwd, storeFor }) {
           }
         }
         throw conflict
+      },
+    },
+    {
+      name: 'studio_import_script',
+      description: '把完整逐字稿文本写入项目（无稿项目的开环入口）：解析镜头行、刷新脚本内容并推进阶段到脚本卡激活。markdown 为逐字稿全文（## 分节 + 时间轴/口播/画面表格行）。',
+      parameters: plainObject({
+        cwd: cwdSchema,
+        markdown: { type: 'string', description: '完整逐字稿文本（## 分节 + 时间轴/口播/画面表格行）' },
+        title: { type: 'string', description: '可选：一期标题' },
+      }, ['cwd', 'markdown']),
+      output: objectOutput((_args, value) => [{
+        type: 'text',
+        text: `已导入 ${value.count} 个镜头（${value.range}）`,
+      }]),
+      execute: async (args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const markdown = typeof args?.markdown === 'string' ? args.markdown : ''
+        if (markdown.trim() === '') throw new InputError('缺少参数 markdown：请传完整逐字稿文本')
+        const dir = await cwdFor(args?.cwd)
+        const store = storeFor(dir)
+        const { rows } = parseScriptMd(markdown)
+        const sha256 = createHash('sha256').update(markdown, 'utf8').digest('hex')
+        const title = typeof args?.title === 'string' && args.title.trim() !== '' ? args.title.trim() : ''
+        const snapshot = await store.read()
+        const episode = await store.write(snapshot.rev, ep => {
+          if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），导入逐字稿前请先回退脚本卡阶段')
+          ep.script = { mdPath: '', sha256, rows }
+          ep.stages.research = 'done'
+          ep.stages.outline = 'done'
+          ep.stages.script = 'done'
+          ep.stages.cards = 'active'
+          if (title !== '') ep.title = title
+        })
+        const nos = episode.script.rows.map(row => row.no)
+        const range = nos.length === 0 ? '（空）' : nos.length === 1 ? nos[0] : `${nos[0]}…${nos[nos.length - 1]}`
+        return { ok: true, count: nos.length, range, episodeRev: episode.rev }
       },
     },
   ]

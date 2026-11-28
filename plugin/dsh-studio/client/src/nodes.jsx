@@ -181,7 +181,7 @@ export function AiNode({ id, data }) {
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <div className="node-foot">
-        <span className="ai-model">glm-5.4</span>
+        <span className="ai-model">模型跟随会话</span>
         <button
           type="button"
           className="ai-run nodrag"

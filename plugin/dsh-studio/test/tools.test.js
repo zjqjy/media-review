@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -77,7 +78,9 @@ test('studio_get_episode：返回结构与渲染文本含关键字段', async t 
   assert.equal(block.type, 'text')
   assert.ok(block.text.includes('"title":"测试一期"'), '渲染文本应是含 title 的紧凑 JSON')
   assert.ok(block.text.includes('"pendingAnnotations"'), '渲染文本应含未决批注')
-  assert.ok(!block.text.includes('\n'), '渲染文本应为紧凑单行 JSON')
+  const [jsonLine, hintLine] = block.text.split('\n')
+  assert.match(jsonLine, /^\{.*\}$/, '首行应为紧凑单行 JSON')
+  assert.match(hintLine, /studio_import_script/, '末行应为无稿导入提示')
 })
 
 test('studio_write_card：已有卡回写 rev+1 且落盘 source=ai', async t => {
@@ -154,5 +157,83 @@ test('studio_*：cwd 显式指向另一项目，缺省仍走会话工作区', as
   await assert.rejects(
     captured['studio_get_episode'].execute({ cwd: join(dir, 'no-such-dir') }, { signal: signal() }),
     error => /项目目录不存在/.test(error.message),
+  )
+})
+
+const AI_MD = [
+  '## 冷开场',
+  '',
+  '| 时间轴 | 口播 | 画面 |',
+  '| --- | --- | --- |',
+  '| 00:00-00:05 | AI 生成的口播 | 字幕卡 |',
+].join('\n')
+
+test('studio_import_script：全链路（解析→rows→stages 翻转→rev+1→渲染）', async t => {
+  const { dir, captured } = await setup(t)
+  const value = await captured['studio_import_script'].execute(
+    { cwd: dir, markdown: AI_MD, title: 'AI 生成稿' },
+    { signal: signal() },
+  )
+  assert.equal(value.ok, true)
+  assert.equal(value.count, 1)
+  assert.equal(value.range, 'R01')
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDisk.script.mdPath, '')
+  assert.equal(onDisk.script.sha256, createHash('sha256').update(AI_MD, 'utf8').digest('hex'))
+  assert.deepEqual(onDisk.script.rows.map(row => row.no), ['R01'])
+  assert.equal(onDisk.stages.research, 'done')
+  assert.equal(onDisk.stages.outline, 'done')
+  assert.equal(onDisk.stages.script, 'done')
+  assert.equal(onDisk.stages.cards, 'active')
+  assert.equal(onDisk.title, 'AI 生成稿')
+  const [block] = captured['studio_import_script'].output.render({}, value)
+  assert.match(block.text, /已导入 1 个镜头（R01）/)
+})
+
+test('studio_import_script：无稿项目导入后 write_card 可写', async t => {
+  const { captured } = await setup(t)
+  const dirB = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-empty-'))
+  t.after(() => rm(dirB, { recursive: true, force: true }))
+  const empty = {
+    version: 1,
+    rev: 1,
+    title: '无稿项目',
+    script: { mdPath: '', sha256: '', rows: [] },
+    cards: {},
+    annotations: [],
+    conversations: [],
+    stages: { research: 'active', outline: 'locked', script: 'locked', cards: 'locked' },
+    promptTemplate: 't',
+  }
+  await mkdir(dirname(episodeFileOf(dirB)), { recursive: true })
+  await writeFile(episodeFileOf(dirB), JSON.stringify(empty, null, 2), 'utf8')
+
+  const imported = await captured['studio_import_script'].execute(
+    { cwd: dirB, markdown: `${AI_MD}\n\n## 论点一\n\n| 时间轴 | 口播 | 画面 |\n| --- | --- | --- |\n| 00:05-00:20 | 第二段 | 图表 |` },
+    { signal: signal() },
+  )
+  assert.equal(imported.ok, true)
+  assert.equal(imported.count, 2)
+  assert.equal(imported.range, 'R01…R02')
+
+  const written = await captured['studio_write_card'].execute(
+    { cwd: dirB, no: 'R02', design: '导入后即可写卡' },
+    { signal: signal() },
+  )
+  assert.deepEqual(written, { ok: true, no: 'R02', cardRev: 1, episodeRev: 3 })
+})
+
+test('studio_import_script：缺 markdown / cards 已定稿 → 中文报错', async t => {
+  const { dir, captured } = await setup(t)
+  await assert.rejects(
+    captured['studio_import_script'].execute({ cwd: dir }, { signal: signal() }),
+    error => /markdown/.test(error.message),
+  )
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  onDisk.stages.cards = 'done'
+  await writeFile(episodeFileOf(dir), JSON.stringify(onDisk, null, 2), 'utf8')
+  await assert.rejects(
+    captured['studio_import_script'].execute({ cwd: dir, markdown: AI_MD }, { signal: signal() }),
+    error => /已定稿/.test(error.message),
   )
 })

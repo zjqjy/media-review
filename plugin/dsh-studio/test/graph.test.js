@@ -1,8 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveFlow, flowToCanvas } from '../client/src/graph.js'
+import { deriveFlow, flowToCanvas, selectDeletable } from '../client/src/graph.js'
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
+
+test('selectDeletable：便签/文本/素材/AI 放行，镜头组与成品段保护', () => {
+  const nodes = [
+    { id: 'R01', type: 'shot', data: {} },
+    { id: 'd1', type: 'deliverable', data: {} },
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 's1', type: 'sticky', data: {} },
+    { id: 't1', type: 'text', data: {} },
+    { id: 'a1', type: 'asset', data: {} },
+  ]
+  assert.deepEqual(selectDeletable(nodes).map(node => node.id), ['ai1', 's1', 't1', 'a1'])
+  assert.deepEqual(selectDeletable(undefined), [])
+})
 
 test('graph：sticky/text 节点渲染为独立类型并透传 text', () => {
   const canvas = {

@@ -1,5 +1,11 @@
 // canvas.json ↔ React Flow 的双向映射：voice/script_card 按 rxx 合并渲染成组卡。
 const GROUP_KINDS = new Set(['voice', 'script_card'])
+// 可删除元素：随手记与 AI 处理器；镜头组/成品段保护。
+const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai'])
+
+export function selectDeletable(nodes) {
+  return (nodes ?? []).filter(node => DELETABLE_TYPES.has(node.type))
+}
 
 function positionOf(node, id, positions) {
   if (Number.isFinite(node?.x) && Number.isFinite(node?.y)) return { x: node.x, y: node.y }
