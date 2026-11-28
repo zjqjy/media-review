@@ -12,7 +12,7 @@ export function Sidebar({ episode }) {
       </div>
       <div className="side-section">
         <div className="side-label">一期</div>
-        <div className="episode-title">{episode?.title ?? '—'}</div>
+        <div className="episode-title">{episode?.title ?? '未初始化'}</div>
       </div>
       <div className="side-section side-stages">
         <div className="side-label">阶段</div>

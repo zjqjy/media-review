@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchCanvas, fetchEpisode } from './api.js'
 import { Sidebar } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
+import { InitWizard } from './init-wizard.jsx'
 
 export function Workbench({ active, ctx }) {
   const [episode, setEpisode] = useState(null)
@@ -10,16 +11,14 @@ export function Workbench({ active, ctx }) {
   const [canvasError, setCanvasError] = useState(null)
   const draggingRef = useRef(false)
 
-  useEffect(() => {
-    let disposed = false
-    fetchEpisode()
-      .then(data => { if (!disposed) setEpisode(data) })
-      .catch(error => { if (!disposed) setEpisodeError(error.message) })
-    fetchCanvas()
-      .then(data => { if (!disposed) setCanvasDoc(data) })
-      .catch(error => { if (!disposed) setCanvasError(error.message) })
-    return () => { disposed = true }
+  const reload = useCallback(() => {
+    setEpisodeError(null)
+    setCanvasError(null)
+    fetchEpisode().then(data => setEpisode(data)).catch(error => setEpisodeError(error.message))
+    fetchCanvas().then(data => setCanvasDoc(data)).catch(error => setCanvasError(error.message))
   }, [])
+
+  useEffect(() => { reload() }, [reload])
 
   // 2s 轮询；隐藏/正在输入/正在拖拽时跳过本轮，避免打断操作。
   useEffect(() => {
@@ -39,8 +38,7 @@ export function Workbench({ active, ctx }) {
         <Sidebar episode={null} />
         <main className="studio-main">
           <div className="studio-empty">
-            <p className="empty-title">工作台暂不可用</p>
-            <p className="empty-detail pre-line">{episodeError}</p>
+            <InitWizard onReady={reload} />
           </div>
         </main>
       </div>
