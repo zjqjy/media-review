@@ -41,7 +41,7 @@ export function runPowerShellDialog() {
   })
 }
 
-export function createPickDirectory({ electronPick = runElectronDialog, powershellPick = runPowerShellDialog, now = Date.now } = {}) {
+export function createPickDirectory({ electronPick = runElectronDialog, powershellPick = runPowerShellDialog, now = Date.now, degradeMessage = PICK_DEGRADE_MESSAGE } = {}) {
   let lastPickAt = 0
   return async function pickDirectory() {
     const stamp = now()
@@ -57,7 +57,7 @@ export function createPickDirectory({ electronPick = runElectronDialog, powershe
     try {
       return await powershellPick()
     } catch {
-      return { ok: false, error: PICK_DEGRADE_MESSAGE }
+      return { ok: false, error: degradeMessage }
     }
   }
 }

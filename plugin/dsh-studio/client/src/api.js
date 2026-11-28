@@ -77,3 +77,21 @@ export async function pickDirectory() {
   if (!res.ok) throw new Error(body.error ?? `无法打开目录对话框（HTTP ${res.status}）`)
   return body
 }
+
+export async function pickFile() {
+  const res = await fetch('/studio/api/pick-file', { method: 'POST' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `无法打开文件对话框（HTTP ${res.status}）`)
+  return body
+}
+
+export async function postImportScript({ cwd, mdPath, title }) {
+  const res = await fetch('/studio/api/import-script', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), mdPath, ...(title ? { title } : {}) }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `逐字稿导入失败（HTTP ${res.status}）`)
+  return body
+}

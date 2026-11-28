@@ -42,6 +42,8 @@ export function deriveFlow(canvas) {
       nodes.push({ id, type: 'ai', position, data: { instruction: typeof node.instruction === 'string' ? node.instruction : '' } })
     } else if (node.kind === 'deliverable') {
       nodes.push({ id, type: 'deliverable', position, data: { rxx: typeof node.rxx === 'string' ? node.rxx : '' } })
+    } else if (node.kind === 'sticky' || node.kind === 'text') {
+      nodes.push({ id, type: node.kind, position, data: { text: typeof node.text === 'string' ? node.text : '' } })
     } else {
       rawNodes[id] = node
       nodes.push({ id, type: 'unknown', position, data: { kind: node.kind, label: id } })
@@ -79,6 +81,8 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
       doc.nodes[node.id] = { kind: 'ai', instruction: node.data?.instruction ?? '', ...position }
     } else if (node.type === 'deliverable') {
       doc.nodes[node.id] = { kind: 'deliverable', rxx: node.data?.rxx ?? '', ...position }
+    } else if (node.type === 'sticky' || node.type === 'text') {
+      doc.nodes[node.id] = { kind: node.type, text: typeof node.data?.text === 'string' ? node.data.text : '', ...position }
     } else {
       doc.nodes[node.id] = { ...(rawNodes?.[node.id] ?? { kind: node.data?.kind ?? 'unknown' }), ...position }
     }
