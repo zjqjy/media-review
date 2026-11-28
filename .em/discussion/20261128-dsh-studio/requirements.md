@@ -123,3 +123,4 @@ episode 根目录 = DSH 会话工作区 cwd（视频项目根）。两个文件�
 2. **画布 → AI 反向增强**：图片素材 prompt 注明「可用 Read 工具查看图片内容」（agent 多模态直读本地文件）
 3. **容器**：框选一批节点 →「打包为容器」（xyflow group/parentId 机制）→ 容器可命名 → 连线给 AI = 整批按序输入；collectAiMaterials 展开容器子节点
 4. **生态调研**（进行中）：NINKCH canvas_* 产物组织 / ComfyUI typed slots / dsh-artifact 产物协议 / Flora 媒体节点
+4. **AI 元素技能选择器（2026-11-28 用户需求）**：内置技能注册表（默认=media 管线八件：aigen/cards/motion/cut/cover/publish/blog/review，各带 id/label/hint；后续支持宿主配置覆盖）；AI 元素（绑定面板 + 卡片）可选技能（默认不指定）；选中技能注入 prompt 首部「【技能指令】处理本任务时使用技能 <id>：<hint>」；conversations[].skill 字段持久化。模型标签纠偏同轮：会话模型由 DSH 侧决定
