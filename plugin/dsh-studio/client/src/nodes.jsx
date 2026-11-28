@@ -8,7 +8,7 @@ import { KIND_LABEL } from './bridge.js'
 function Ports() {
   return (
     <>
-      <Handle type="source" position={Position.Left} />
+      <Handle type="target" position={Position.Left} />
       <Handle type="source" position={Position.Right} />
     </>
   )
