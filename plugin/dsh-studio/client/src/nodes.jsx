@@ -1,6 +1,8 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
+import { AnnotationComposer, AnnotationListPanel } from './annotate.jsx'
+import { KIND_LABEL } from './bridge.js'
 
 // 不分端口类型：loose 模式下左右把手都能起连线。
 function Ports() {
@@ -12,51 +14,151 @@ function Ports() {
   )
 }
 
+const CHIP_ORDER = ['comment', 'replace', 'del', 'highlight']
+
+function useSendState() {
+  const [state, setState] = useState('idle')
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const run = action => {
+    if (state !== 'idle') return
+    setState('sending')
+    Promise.resolve().then(action)
+      .then(() => {
+        setState('sent')
+        timer.current = setTimeout(() => setState('idle'), 1500)
+      })
+      .catch(() => setState('idle'))
+  }
+  return [state, run]
+}
+
 export function ShotNode({ data }) {
   const canvas = useContext(CanvasContext)
   const row = canvas?.rowsByNo?.[data.rxx] ?? null
   const card = canvas?.cards?.[data.rxx] ?? null
+  const counts = canvas?.annoCounts?.[data.rxx] ?? {}
+  const annotations = (canvas?.annotations ?? []).filter(item => item.rxx === data.rxx)
+  const [composer, setComposer] = useState(null)
+  const [panel, setPanel] = useState(null)
+  const [sendState, runSend] = useSendState()
+
+  const onTextMouseUp = event => {
+    const selection = window.getSelection()
+    const quote = (selection?.toString() ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    if (quote === '' || range === null || !event.currentTarget.contains(range.commonAncestorContainer)) {
+      setComposer(null)
+      return
+    }
+    const rect = range.getBoundingClientRect()
+    setComposer({ x: rect.left, y: rect.bottom + 6, quote })
+  }
+
+  const submitComposer = ({ kind, text }) => {
+    const annotation = {
+      id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      rxx: data.rxx,
+      kind,
+      quote: composer?.quote ?? '',
+      text,
+      resolved: false,
+      createdAt: new Date().toISOString(),
+    }
+    setComposer(null)
+    window.getSelection()?.removeAllRanges()
+    canvas?.submitAnnotation?.(annotation)
+  }
+
+  const openPanel = event => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setPanel({ x: rect.left, y: rect.bottom + 6 })
+  }
+
   return (
     <div className="node-card shot-node">
       <div className="node-head">
         <span className={`status-dot ${card === null ? 'no-card' : 'has-card'}`} />
         <span className="shot-no">{row?.no ?? data.rxx}</span>
         <span className="shot-section">{row?.section || '镜头'}</span>
+        <span className="anno-chips">
+          {CHIP_ORDER.filter(kind => (counts[kind] ?? 0) > 0).map(kind => (
+            <button
+              key={kind}
+              type="button"
+              className={`anno-chip anno-${kind}`}
+              title="查看与解决该卡批注"
+              onClick={openPanel}
+            >{KIND_LABEL[kind]}·{counts[kind]}</button>
+          ))}
+        </span>
         <span className="head-meta">{card === null ? '未设计' : `v${card.rev}`}</span>
       </div>
-      <div className="voice-strip">
+      <div className="voice-strip" onMouseUp={onTextMouseUp}>
         <span className="layer-tag">口播</span>
-        <span className="voice-text">{row?.voice || '（无口播原文）'}</span>
+        <span className="voice-text nodrag">{row?.voice || '（无口播原文）'}</span>
       </div>
-      <div className="design-block">
+      <div className="design-block" onMouseUp={onTextMouseUp}>
         <span className="layer-tag">脚本卡</span>
         {card === null
           ? <div className="design-empty">未设计</div>
-          : <div className="design-text">{card.design}</div>}
+          : <div className="design-text nodrag">{card.design}</div>}
       </div>
+      <button
+        type="button"
+        className="send-ai nodrag"
+        disabled={sendState === 'sending'}
+        onClick={() => runSend(() => canvas.sendCardToAi(data.rxx))}
+      >
+        {sendState === 'sent' ? '已发送' : sendState === 'sending' ? '发送中…' : '发给 AI »'}
+      </button>
       <Ports />
+      {composer !== null
+        ? <AnnotationComposer anchor={composer} onClose={() => setComposer(null)} onSubmit={submitComposer} />
+        : null}
+      {panel !== null
+        ? (
+          <AnnotationListPanel
+            anchor={panel}
+            annotations={annotations}
+            onResolve={id => canvas?.resolveAnnotation?.(id)}
+            onClose={() => setPanel(null)}
+          />
+        )
+        : null}
     </div>
   )
 }
 
 export function AiNode({ id, data }) {
   const canvas = useContext(CanvasContext)
+  const inputs = canvas?.aiInputs?.[id] ?? 0
+  const runnable = (data.instruction ?? '').trim() !== '' && inputs > 0
+  const [sendState, runSend] = useSendState()
   return (
     <div className="node-card ai-node">
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
-        <span className="head-meta">输入按连线顺序</span>
+        <span className="head-meta">{inputs > 0 ? `${inputs} 路输入` : '输入按连线顺序'}</span>
       </div>
       <textarea
         className="ai-instruction nodrag nowheel"
         value={data.instruction ?? ''}
-        placeholder="写一句话要求，M4 起可一键处理"
+        placeholder="写一句话要求，连线后可一键处理"
         onChange={event => canvas?.onInstruction?.(id, event.target.value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <div className="node-foot">
         <span className="ai-model">glm-5.4</span>
-        <button type="button" className="ai-run" disabled title="M4 接入多输入处理">» 处理</button>
+        <button
+          type="button"
+          className="ai-run nodrag"
+          disabled={!runnable || sendState !== 'idle'}
+          title={runnable ? '按连线顺序组装上游素材，直通当前会话' : '写一句要求，并从上游连入至少一条素材'}
+          onClick={() => runSend(() => canvas.processAiNode(id))}
+        >
+          {sendState === 'sent' ? '已发送' : sendState === 'sending' ? '发送中…' : '» 处理'}
+        </button>
       </div>
       <Ports />
     </div>

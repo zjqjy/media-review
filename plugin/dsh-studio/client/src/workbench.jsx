@@ -3,7 +3,7 @@ import { fetchCanvas, fetchEpisode } from './api.js'
 import { Sidebar } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
 
-export function Workbench({ active }) {
+export function Workbench({ active, ctx }) {
   const [episode, setEpisode] = useState(null)
   const [episodeError, setEpisodeError] = useState(null)
   const [canvasDoc, setCanvasDoc] = useState(null)
@@ -53,7 +53,7 @@ export function Workbench({ active }) {
       <main className="studio-main">
         {canvasDoc === null
           ? <div className="studio-empty"><p className="empty-title">{canvasError ?? '画布加载中…'}</p></div>
-          : <CanvasStage episode={episode} canvasDoc={canvasDoc} draggingRef={draggingRef} />}
+          : <CanvasStage episode={episode} canvasDoc={canvasDoc} draggingRef={draggingRef} ctx={ctx} onEpisodeSync={setEpisode} />}
       </main>
     </div>
   )

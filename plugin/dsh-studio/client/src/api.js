@@ -22,3 +22,18 @@ export async function putCanvas(doc) {
   if (!res.ok) throw new Error(body.error ?? `canvas 保存失败（HTTP ${res.status}）`)
   return body
 }
+
+export async function putAnnotations(rev, annotations) {
+  const res = await fetch('/studio/api/annotations', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ rev, annotations }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `批注保存失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}

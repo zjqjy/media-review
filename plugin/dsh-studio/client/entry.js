@@ -6,7 +6,7 @@ import { StudioApp } from './src/app.jsx'
 
 window.__ModuleLoader__.load({
   id: 'dsh-studio',
-  factory: () => ({ inject: ['sessions', 'workspaces'], apply }),
+  factory: () => ({ inject: ['sessions', 'workspaces', 'uiConversation'], apply }),
 })
 
 function apply(ctx) {
@@ -18,7 +18,7 @@ function apply(ctx) {
   host.className = 'dsh-studio-host'
   document.body.append(host)
   const root = createRoot(host)
-  root.render(createElement(StudioApp))
+  root.render(createElement(StudioApp, { ctx }))
   ctx.effect(() => () => {
     root.unmount()
     host.remove()

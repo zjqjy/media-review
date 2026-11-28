@@ -34,3 +34,9 @@ test('client 产物携带中文 UI 文案与 API 路径', () => {
 test('client 产物是可解析的 IIFE 脚本（node --check）', () => {
   execFileSync(process.execPath, ['--check', distFile])
 })
+
+test('client 产物携带发 AI 桥、prompt 模板与工具回写特征（M4）', () => {
+  for (const text of ['studio_write_card', '发给 AI', 'prompt(', '没有正在打开的会话']) {
+    assert.ok(bundle.includes(text), `应包含 M4 桥/模板特征：${text}`)
+  }
+})
