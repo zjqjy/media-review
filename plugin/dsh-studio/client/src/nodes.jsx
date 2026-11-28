@@ -279,3 +279,48 @@ export function AssetNode({ data }) {
     </div>
   )
 }
+
+const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿' }
+
+// 产物节点四形态：image 直显；video 首帧做海报点击挂 controls；audio 条；file/transcript 图标卡。
+export function ArtifactNode({ data }) {
+  const canvas = useContext(CanvasContext)
+  const art = typeof data?.art === 'string' ? data.art : 'file'
+  const rel = typeof data?.rel === 'string' ? data.rel : ''
+  const title = typeof data?.title === 'string' && data.title !== '' ? data.title : '产物'
+  const [mounted, setMounted] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const src = rel !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
+    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
+    : ''
+  return (
+    <div className="node-card artifact-node">
+      <div className="node-head">
+        <span className="artifact-tag">{ART_LABEL[art] ?? '产物'}</span>
+        <span className="artifact-title">{title}</span>
+      </div>
+      {src === '' || failed ? (
+        <div className="artifact-skeleton">产物未就绪</div>
+      ) : art === 'image' ? (
+        <img className="artifact-media" src={src} alt={title} onError={() => setFailed(true)} />
+      ) : art === 'video' && mounted ? (
+        <video className="artifact-media" src={src} controls autoPlay />
+      ) : art === 'video' ? (
+        <div className="artifact-poster" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
+      ) : art === 'audio' ? (
+        <audio className="artifact-audio" controls src={src} />
+      ) : (
+        <div className="artifact-filecard" title={rel}>{ART_LABEL[art] ?? '产物'} · {rel}</div>
+      )}
+      <Ports />
+    </div>
+  )
+}
+
+export function GroupNode({ data }) {
+  return (
+    <div className="group-node">
+      <div className="group-node-title nodrag nowheel">{typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'}</div>
+    </div>
+  )
+}

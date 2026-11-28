@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
+import { mkdir, readFile, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   ConflictError, InputError, NotFoundError,
   canvasFileOf, defaultCanvas, episodeFileOf, saveJson, validateEpisode,
@@ -10,6 +10,19 @@ import { parseScriptMd } from './script_md.js'
 // promptTemplate 默认值与 requirements「数据契约」的示例一致。
 export const DEFAULT_PROMPT_TEMPLATE = '给 R{no} 做画面设计…现有批注：{annotations}'
 export const STAGE_KEYS = ['research', 'outline', 'script', 'voiceover', 'cards', 'storyboard', 'assets', 'compose', 'publish', 'review']
+
+// 项目目录树：新建项目自动脚手架；旧项目不迁移。AI 产物统一收口在 02_AI产出。
+export const ARTIFACTS_ROOT = '02_AI产出'
+export const PROJECT_TREE = [
+  '00_口播',
+  '01_素材/图片',
+  '01_素材/视频',
+  '01_素材/音频',
+  ARTIFACTS_ROOT,
+  '03_字幕卡',
+  '04_成片',
+  '05_发布',
+]
 
 export function defaultStages() {
   // 逐字稿来自定稿 md（done），MVP 的脚本是当前工作面（active）。
@@ -26,6 +39,7 @@ export function buildEpisode({ title, mdPath, sha256, rows }) {
     script: { mdPath, sha256, rows },
     cards: {},
     annotations: [],
+    artifacts: [],
     conversations: [],
     stages: defaultStages(),
     promptTemplate: DEFAULT_PROMPT_TEMPLATE,
@@ -56,6 +70,17 @@ export async function assertProjectDir(cwd) {
     throw new NotFoundError(`项目目录不存在：${dir}`)
   }
   return dir
+}
+
+/** 脚手架全树：已存在的目录/文件一律不覆盖。 */
+async function ensureProjectTree(dir) {
+  for (const rel of PROJECT_TREE) {
+    try {
+      await mkdir(join(dir, rel), { recursive: true })
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+    }
+  }
 }
 
 function recordedPathOf(dir, mdPath, requireInside) {
@@ -124,6 +149,7 @@ async function initStudioCore({ workdir, mdPath, title, requireInside, mdOptiona
   const errors = validateEpisode(episode)
   if (errors.length > 0) throw new InputError(errors.join('\n'))
   await saveJson(episodeFile, episode)
+  await ensureProjectTree(dir)
   const canvasFile = canvasFileOf(dir)
   let canvas = defaultCanvas()
   if (await fileExists(canvasFile)) {

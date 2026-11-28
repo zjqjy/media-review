@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  DEFAULT_PROMPT_TEMPLATE, STAGE_KEYS, bootstrapStudio, buildEpisode, defaultStages,
+  DEFAULT_PROMPT_TEMPLATE, PROJECT_TREE, STAGE_KEYS, bootstrapStudio, buildEpisode, defaultStages,
 } from '../lib/bootstrap.js'
 import { ConflictError, InputError, NotFoundError, canvasFileOf, episodeFileOf } from '../lib/episode.js'
 
@@ -89,4 +89,17 @@ test('bootstrap：md 缺失、越界与空参数', async t => {
   await assert.rejects(bootstrapStudio(dir, '../outside.md'), error => error instanceof InputError && /相对路径/.test(error.message))
   await assert.rejects(bootstrapStudio(dir, ''), error => error instanceof InputError && /缺少 md 参数/.test(error.message))
   await assert.rejects(bootstrapStudio(dir, null), InputError)
+})
+
+test('脚手架：新建项目建全树、已有不覆盖', async t => {
+  const dir = await tempWorkspace(t)
+  await mkdir(join(dir, '01_素材', '图片'), { recursive: true })
+  await writeFile(join(dir, '01_素材', '图片', 'keep.txt'), '人放的', 'utf8')
+  await writeFile(join(dir, '逐字稿.md'), MD, 'utf8')
+  await bootstrapStudio(dir, '逐字稿.md')
+  for (const rel of PROJECT_TREE) {
+    const info = await stat(join(dir, rel))
+    assert.ok(info.isDirectory(), `${rel} 应存在`)
+  }
+  assert.equal(await readFile(join(dir, '01_素材', '图片', 'keep.txt'), 'utf8'), '人放的')
 })

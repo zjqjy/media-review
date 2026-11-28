@@ -1,0 +1,195 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { apply } from '../index.js'
+import { canvasFileOf, episodeFileOf } from '../lib/episode.js'
+import { fakeCtx, fakeRes } from './helpers.js'
+
+const EPISODE = {
+  version: 1,
+  rev: 1,
+  title: '产物测试',
+  script: { mdPath: '', sha256: '', rows: [] },
+  cards: {},
+  annotations: [],
+  conversations: [],
+  stages: { cards: 'active' },
+  promptTemplate: 't',
+}
+
+function fakeReq(method, url, body) {
+  const req = { method, url }
+  if (body !== undefined) {
+    const chunks = [Buffer.from(JSON.stringify(body), 'utf8')]
+    req[Symbol.asyncIterator] = () => (async function* () {
+      for (const chunk of chunks) yield chunk
+    })()
+  }
+  return req
+}
+
+function fakeStreamRes() {
+  const res = { statusCode: 0, headers: null, chunks: [], ended: false }
+  res.writeHead = (status, headers) => { res.statusCode = status; res.headers = headers }
+  res.write = chunk => { res.chunks.push(Buffer.from(chunk)); return true }
+  res.end = chunk => { if (chunk !== undefined) res.chunks.push(Buffer.from(chunk)); res.ended = true }
+  res.on = () => {}
+  res.once = () => {}
+  res.emit = () => {}
+  return res
+}
+
+const waitStream = res => new Promise(resolve => {
+  const timer = setInterval(() => {
+    if (res.ended) { clearInterval(timer); resolve() }
+  }, 10)
+})
+
+async function setup(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-studio-art-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(dirname(episodeFileOf(dir)), { recursive: true })
+  await writeFile(episodeFileOf(dir), JSON.stringify(EPISODE, null, 2), 'utf8')
+  await writeFile(canvasFileOf(dir), JSON.stringify({
+    nodes: { ai1: { kind: 'ai', instruction: '', x: 100, y: 200 } },
+    edges: [], positions: {}, camera: { x: 0, y: 0, zoom: 1 },
+  }), 'utf8')
+  const captured = {}
+  const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
+  ctx.inject = (_deps, cb) => cb({ get: key => (key === 'tools' ? tools : undefined), effect: fn => fn() })
+  const tools = { register: definition => { captured[definition.name] = definition } }
+  apply(ctx)
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  return { dir, captured, api }
+}
+
+async function call(api, method, url, body) {
+  const res = fakeRes()
+  await api(fakeReq(method, url, body), res)
+  return { status: res.statusCode, body: res.body === '' ? null : JSON.parse(res.body) }
+}
+
+test('studio_write_artifact：媒体复制归档 + text 直写 + 登记只追加', async t => {
+  const { dir, captured } = await setup(t)
+  const srcPng = join(dir, '01_素材', '图片', 'src.png')
+  await mkdir(join(dir, '01_素材', '图片'), { recursive: true })
+  await writeFile(srcPng, Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'utf8')
+
+  const value = await captured['studio_write_artifact'].execute({
+    cwd: dir,
+    sourceNodeId: 'ai1',
+    artifacts: [
+      { kind: 'image', title: '封面配图', id: 'img1', path: srcPng, mime: 'image/png' },
+      { kind: 'text', title: '口播文案', id: 'copy1', text: '# 开场白' },
+    ],
+  }, { signal: new AbortController().signal })
+  assert.equal(value.ok, true)
+  assert.equal(value.count, 2)
+  assert.match(value.turn, /^t/)
+
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDisk.artifacts.length, 2)
+  assert.equal(onDisk.artifacts[0].rel, `02_AI产出/${value.turn}/img1.png`)
+  assert.equal(onDisk.artifacts[0].turn, value.turn)
+  assert.deepEqual(onDisk.artifacts[0].origin, { nodeId: 'ai1', session: '' })
+  const copied = await readFile(join(dir, '02_AI产出', value.turn, 'img1.png'))
+  assert.equal(copied.length, 4)
+  const textFile = await readFile(join(dir, '02_AI产出', value.turn, 'copy1.md'), 'utf8')
+  assert.equal(textFile, '# 开场白')
+
+  const canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  const nodeIds = ['ai1:ar:1', 'ai1:ar:2']
+  for (const nodeId of nodeIds) {
+    assert.ok(canvas.nodes[nodeId], `${nodeId} 应落盘`)
+    assert.equal(canvas.nodes[nodeId].kind, 'artifact')
+  }
+  assert.equal(canvas.nodes['ai1:ar:1'].x, 100 + 360 + 60)
+  assert.equal(canvas.nodes['ai1:ar:2'].y - canvas.nodes['ai1:ar:1'].y, 110 + 40)
+  const toArtifact = canvas.edges.filter(edge => edge.from === 'ai1' && nodeIds.includes(edge.to))
+  assert.equal(toArtifact.length, 2)
+
+  const second = await captured['studio_write_artifact'].execute({
+    cwd: dir,
+    artifacts: [{ kind: 'text', title: '补充', text: '补充内容' }],
+  }, { signal: new AbortController().signal })
+  const again = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(again.artifacts.length, 3)
+  assert.equal(again.artifacts[0].rel, `02_AI产出/${value.turn}/img1.png`)
+  assert.notEqual(second.turn, value.turn)
+})
+
+test('studio_write_artifact：非法 id 拒绝（穿越防护）/缺 path/源不存在', async t => {
+  const { dir, captured } = await setup(t)
+  await assert.rejects(
+    captured['studio_write_artifact'].execute({
+      cwd: dir,
+      artifacts: [{ kind: 'text', title: 'x', id: '../evil', text: 'y' }],
+    }, { signal: new AbortController().signal }),
+    error => /只允许字母数字/.test(error.message),
+  )
+  await assert.rejects(
+    captured['studio_write_artifact'].execute({
+      cwd: dir,
+      artifacts: [{ kind: 'image', title: 'x' }],
+    }, { signal: new AbortController().signal }),
+    error => /需要 path/.test(error.message),
+  )
+  await assert.rejects(
+    captured['studio_write_artifact'].execute({
+      cwd: dir,
+      artifacts: [{ kind: 'image', title: 'x', path: join(dir, 'no-such.png') }],
+    }, { signal: new AbortController().signal }),
+    error => /素材源文件不存在/.test(error.message),
+  )
+})
+
+test('studio_layout_node：摆位/固定标记/节点不存在', async t => {
+  const { dir, captured } = await setup(t)
+  const value = await captured['studio_layout_node'].execute(
+    { cwd: dir, nodeId: 'ai1', x: 300, y: 400, pinned: true },
+    { signal: new AbortController().signal },
+  )
+  assert.deepEqual(value, { ok: true, nodeId: 'ai1', x: 300, y: 400, pinned: true })
+  const canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.equal(canvas.nodes.ai1.x, 300)
+  assert.equal(canvas.nodes.ai1.pinned, true)
+  await assert.rejects(
+    captured['studio_layout_node'].execute({ cwd: dir, nodeId: 'ghost', x: 1, y: 2 }, { signal: new AbortController().signal }),
+    error => /画布节点不存在/.test(error.message),
+  )
+})
+
+test('GET /studio/api/file：md/png 服务、mime 白名单、穿越拒绝', async t => {
+  const { dir, api } = await setup(t)
+  const qs = `cwd=${encodeURIComponent(dir)}`
+  await writeFile(join(dir, '笔记.md'), '# 内容', 'utf8')
+  await writeFile(join(dir, '图.png'), Buffer.from([0x89, 0x50]), 'utf8')
+  await writeFile(join(dir, '坏.exe'), 'MZ', 'utf8')
+  await writeFile(join(dir, '..', '外面.md'), '外部', 'utf8')
+
+  const mdRes = fakeStreamRes()
+  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('笔记.md')}`), mdRes)
+  await waitStream(mdRes)
+  assert.equal(mdRes.statusCode, 200)
+  assert.equal(mdRes.headers['content-type'], 'text/markdown')
+  assert.equal(Buffer.concat(mdRes.chunks).toString('utf8'), '# 内容')
+
+  const streamRes = fakeStreamRes()
+  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('图.png')}`), streamRes)
+  await waitStream(streamRes)
+  assert.equal(streamRes.statusCode, 200)
+  assert.equal(streamRes.headers['content-type'], 'image/png')
+  assert.equal(Buffer.concat(streamRes.chunks).length, 2)
+
+  const missing = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('没有.md')}`)
+  assert.equal(missing.status, 404)
+  const outside = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('../外面.md')}`)
+  assert.equal(outside.status, 403)
+  assert.match(outside.body.error, /越出项目目录/)
+  const badExt = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('坏.exe')}`)
+  assert.equal(badExt.status, 400)
+  const noPath = await call(api, 'GET', `/studio/api/file?${qs}`)
+  assert.equal(noPath.status, 400)
+})

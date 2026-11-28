@@ -1,10 +1,15 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { copyFile, mkdir, realpath } from 'node:fs/promises'
+import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
-import { assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
+import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
+import { planArtifactNodes } from './lib/artifacts.js'
 import { parseScriptMd } from './lib/script_md.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
+import { writeFile } from 'node:fs/promises'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -23,6 +28,12 @@ const BUILTIN_SKILLS = Object.freeze([
   { id: 'media:blog', label: '图文分发（blog）', hint: '博客图文教程 + 公众号草稿' },
   { id: 'media:review', label: '复盘（review）', hint: '三平台合参归因 + 改进实验写回' },
 ])
+
+// 媒体静态服务白名单：扩展名 → mime，名单外一律拒绝。
+const MIME_BY_EXT = Object.freeze({
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.md': 'text/markdown',
+})
 
 const plainObject = (properties, required) => ({
   type: 'object',
@@ -142,6 +153,154 @@ function toolDefinitions({ resolveCwd, storeFor }) {
         const nos = episode.script.rows.map(row => row.no)
         const range = nos.length === 0 ? '（空）' : nos.length === 1 ? nos[0] : `${nos[0]}…${nos[nos.length - 1]}`
         return { ok: true, count: nos.length, range, episodeRev: episode.rev }
+      },
+    },
+    {
+      name: 'studio_write_artifact',
+      description: '把产物回写进工作台画布：text/transcript 直写 .md；image/video/audio/file 传本地源文件路径（外部路径可），host 复制归档进项目 02_AI产出/<轮次>/。登记只追加，画布自动生成产物节点并从发起元素连线；坐标由引擎计算，不要传坐标。',
+      parameters: plainObject({
+        cwd: cwdSchema,
+        artifacts: {
+          type: 'array',
+          description: '产物清单，至少一项',
+          items: plainObject({
+            kind: { type: 'string', enum: ['text', 'image', 'video', 'audio', 'file', 'transcript'], description: '产物类型' },
+            title: { type: 'string', description: '产物标题' },
+            id: { type: 'string', description: '可选：产物 id（字母数字下划线连字符）；缺省自动生成' },
+            text: { type: 'string', description: 'text/transcript：产物全文' },
+            path: { type: 'string', description: 'image/video/audio/file：本地源文件绝对路径' },
+            mime: { type: 'string', description: '可选：媒体 mime（辅助扩展名推断）' },
+          }, ['kind', 'title']),
+        },
+        sourceNodeId: { type: 'string', description: '可选：发起产物回写的画布元素 id（如 ai1），产物落其右侧并连线；省略则落画布最右新列' },
+        groupLabel: { type: 'string', description: '可选：本轮产物打包为容器的标题' },
+      }, ['cwd', 'artifacts']),
+      output: objectOutput((_args, value) => [{
+        type: 'text',
+        text: `已回写 ${value.count} 个产物到画布（轮次 ${value.turn}）`,
+      }]),
+      execute: async (args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const list = Array.isArray(args?.artifacts) ? args.artifacts : []
+        if (list.length === 0) throw new InputError('artifacts 不能为空：至少携带一个产物')
+        const dir = await cwdFor(args?.cwd)
+        const store = storeFor(dir)
+        const turn = `t${Date.now().toString(36)}`
+        const safeId = /^[A-Za-z0-9_-]{1,64}$/
+        const kindExts = { image: '.png', video: '.mp4', audio: '.wav', file: '.bin' }
+        const mimeExts = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'video/mp4': '.mp4', 'video/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/wav': '.wav' }
+        const prepared = []
+        for (const [index, item] of list.entries()) {
+          const kind = typeof item?.kind === 'string' ? item.kind : ''
+          if (!['text', 'image', 'video', 'audio', 'file', 'transcript'].includes(kind)) {
+            throw new InputError(`artifacts[${index}].kind 必须是 text/image/video/audio/file/transcript 之一`)
+          }
+          const title = typeof item?.title === 'string' && item.title.trim() !== '' ? item.title.trim() : `产物 ${index + 1}`
+          let id = typeof item?.id === 'string' && item.id.trim() !== '' ? item.id.trim() : `a${index + 1}`
+          if (!safeId.test(id)) throw new InputError(`artifacts[${index}].id 只允许字母数字下划线连字符（≤64 位）：${id}`)
+          const mime = typeof item?.mime === 'string' ? item.mime : ''
+          let rel = ''
+          if (kind === 'text' || kind === 'transcript') {
+            const text = typeof item?.text === 'string' ? item.text : ''
+            if (text.trim() === '') throw new InputError(`artifacts[${index}] ${kind} 类型需要 text 全文`)
+            rel = `${ARTIFACTS_ROOT}/${turn}/${id}.md`
+          } else {
+            const src = typeof item?.path === 'string' ? item.path.trim() : ''
+            if (src === '') throw new InputError(`artifacts[${index}] ${kind} 类型需要 path 源文件路径`)
+            const ext = (extname(src) !== '' ? extname(src) : mimeExts[mime] ?? kindExts[kind] ?? '.bin').toLowerCase()
+            rel = `${ARTIFACTS_ROOT}/${turn}/${id}${ext}`
+          }
+          prepared.push({ id, kind, title, rel, mime, text: typeof item?.text === 'string' ? item.text : '', src: typeof item?.path === 'string' ? item.path.trim() : '' })
+        }
+        await mkdir(join(dir, ARTIFACTS_ROOT, turn), { recursive: true })
+        for (const item of prepared) {
+          const target = join(dir, item.rel)
+          if (item.kind === 'text' || item.kind === 'transcript') {
+            await writeFile(target, item.text, 'utf8')
+          } else {
+            try {
+              await copyFile(item.src, target)
+            } catch (error) {
+              if (error?.code === 'ENOENT') throw new NotFoundError(`素材源文件不存在：${item.src}`)
+              throw error
+            }
+          }
+        }
+        const origin = { nodeId: typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '', session: '' }
+        const snapshot = await store.read()
+        const episode = await store.write(snapshot.rev, ep => {
+          if (!Array.isArray(ep.artifacts)) ep.artifacts = []
+          const createdAt = new Date().toISOString()
+          for (const item of prepared) {
+            ep.artifacts.push({ id: item.id, kind: item.kind, title: item.title, rel: item.rel, turn, origin, createdAt })
+          }
+        })
+        const canvas = await store.readCanvas()
+        const sourceNodeId = typeof args?.sourceNodeId === 'string' && args.sourceNodeId !== '' && canvas.nodes[args.sourceNodeId] !== undefined
+          ? args.sourceNodeId
+          : ''
+        const { prefix, startSeq, slots } = planArtifactNodes({ nodes: canvas.nodes, count: prepared.length, sourceNodeId })
+        const nextNodes = { ...canvas.nodes }
+        const nextEdges = [...canvas.edges]
+        const placed = prepared.map((item, index) => {
+          const nodeId = `${prefix}${startSeq + index}`
+          const node = { kind: 'artifact', art: item.kind, title: item.title, rel: item.rel, ...slots[index] }
+          if (item.mime !== '') node.mime = item.mime
+          nextNodes[nodeId] = node
+          if (sourceNodeId !== '') nextEdges.push({ from: sourceNodeId, to: nodeId, seq: nextEdges.length })
+          return { nodeId, ...slots[index] }
+        })
+        const groupLabel = typeof args?.groupLabel === 'string' ? args.groupLabel.trim() : ''
+        if (groupLabel !== '' && placed.length > 0) {
+          const pad = 28
+          const minX = Math.min(...placed.map(p => p.x)) - pad
+          const minY = Math.min(...placed.map(p => p.y)) - pad
+          const width = Math.max(...placed.map(p => p.x)) + 260 + pad - minX
+          const height = Math.max(...placed.map(p => p.y)) + 110 + pad - minY
+          const gid = `${prefix}grp${startSeq}`
+          nextNodes[gid] = { kind: 'group', title: groupLabel, members: placed.map(p => p.nodeId), width, height, x: minX, y: minY }
+          for (const p of placed) {
+            nextNodes[p.nodeId].x -= minX
+            nextNodes[p.nodeId].y -= minY
+            nextNodes[p.nodeId].parentId = gid
+          }
+        }
+        await store.saveCanvas({ nodes: nextNodes, edges: nextEdges })
+        return {
+          ok: true,
+          turn,
+          count: prepared.length,
+          artifacts: prepared.map(item => ({ id: item.id, kind: item.kind, title: item.title, rel: item.rel })),
+          nodes: placed,
+          episodeRev: episode.rev,
+        }
+      },
+    },
+    {
+      name: 'studio_layout_node',
+      description: '显式摆位唯一通道：设置画布节点坐标。日常布局由引擎负责，仅在用户明确要求移动某节点时使用。',
+      parameters: plainObject({
+        cwd: cwdSchema,
+        nodeId: { type: 'string', description: '画布节点 id' },
+        x: { type: 'number', description: '新 x 坐标' },
+        y: { type: 'number', description: '新 y 坐标' },
+        pinned: { type: 'boolean', description: '可选：标记为固定位置' },
+      }, ['cwd', 'nodeId', 'x', 'y']),
+      output: objectOutput((_args, value) => [{ type: 'text', text: `${value.nodeId} 已移至 (${value.x}, ${value.y})` }]),
+      execute: async (args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const nodeId = typeof args?.nodeId === 'string' ? args.nodeId.trim() : ''
+        const x = Number(args?.x)
+        const y = Number(args?.y)
+        if (nodeId === '') throw new InputError('缺少参数 nodeId：请传画布节点 id')
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new InputError('x/y 必须是数字')
+        const store = storeFor(await cwdFor(args?.cwd))
+        const canvas = await store.readCanvas()
+        if (canvas.nodes[nodeId] === undefined) throw new NotFoundError(`画布节点不存在：${nodeId}`)
+        const nextNodes = { ...canvas.nodes, [nodeId]: { ...canvas.nodes[nodeId], x, y } }
+        if (args?.pinned !== undefined) nextNodes[nodeId].pinned = args.pinned === true
+        await store.saveCanvas({ nodes: nextNodes })
+        return { ok: true, nodeId, x, y, pinned: nextNodes[nodeId].pinned === true }
       },
     },
   ]
@@ -310,8 +469,36 @@ export function apply(ctx) {
       if (path === '/studio/api/pick-asset' && req.method === 'POST') {
         return sendJson(res, 200, await pickAsset())
       }
+      if (path === '/studio/api/file' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const rel = url.searchParams.get('path') ?? ''
+        if (rel.trim() === '') throw new InputError('缺少 path 参数（项目内相对路径）')
+        if (isAbsolute(rel)) throw new InputError('path 必须是项目内相对路径')
+        const baseReal = await realpath(dir)
+        const targetReal = await realpath(join(dir, rel)).catch(error => {
+          if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${rel}`)
+          throw error
+        })
+        if (targetReal !== baseReal && !targetReal.startsWith(baseReal + sep)) {
+          const forbidden = new InputError('路径越出项目目录，已拒绝')
+          forbidden.status = 403
+          throw forbidden
+        }
+        const mime = MIME_BY_EXT[extname(targetReal).toLowerCase()]
+        if (mime === undefined) {
+          const bad = new InputError(`不支持的文件类型：${extname(targetReal) || '（无扩展名）'}`)
+          bad.status = 400
+          throw bad
+        }
+        res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store' })
+        const stream = createReadStream(targetReal)
+        stream.on('error', () => res.end())
+        stream.pipe(res)
+        return
+      }
       return sendJson(res, 404, { error: '接口不存在' })
     } catch (error) {
+      if (typeof error?.status === 'number') return sendJson(res, error.status, { error: error.message })
       if (error instanceof NotFoundError && error.missingEpisode === true) {
         return sendJson(res, 404, {
           error: error.message,

@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider,
-  addEdge, useReactFlow,
+  addEdge, getNodesBounds, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { deriveFlow, flowToCanvas, selectDeletable } from './graph.js'
-import { AiNode, AssetNode, DeliverableNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { fetchEpisode, fetchSkills, pickAsset, pickFile, postConversation, postImportScript, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt } from './bridge.js'
 
 const NODE_TYPES = {
-  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode, sticky: StickyNode, text: TextNode, asset: AssetNode,
+  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
+  sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
 }
 let edgeSeq = 0
 
@@ -252,6 +253,56 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     timers.set(id, setTimeout(() => { timers.delete(id); persist() }, 300))
   }, [applyNodes, persist])
 
+  // 打包为容器：选中 ≥1 节点建 group（pad 28），成员换算相对坐标挂 parentId。
+  const packContainer = useCallback(() => {
+    const selected = nodesRef.current.filter(node => node.selected === true)
+    if (selected.length === 0) return
+    const bounds = getNodesBounds(selected)
+    const pad = 28
+    const groupId = nextSimpleId(nodesRef.current, 'group')
+    const origin = { x: bounds.x - pad, y: bounds.y - pad }
+    const updates = new Map(selected.map(node => [node.id, {
+      ...node,
+      parentId: groupId,
+      extent: 'parent',
+      position: { x: node.position.x - origin.x, y: node.position.y - origin.y },
+      selected: false,
+    }]))
+    applyNodes([
+      ...nodesRef.current.map(node => updates.get(node.id) ?? { ...node, selected: false }),
+      {
+        id: groupId,
+        type: 'group',
+        position: origin,
+        data: { title: `容器 ${groupId.replace(/^group/, '')}`, members: selected.map(node => node.id) },
+        style: { width: bounds.width + pad * 2, height: bounds.height + pad * 2 },
+      },
+    ])
+    persist()
+  }, [applyNodes, persist])
+
+  // 解散容器：选中组展开，成员换算回绝对坐标。
+  const dissolveContainer = useCallback(() => {
+    const groups = nodesRef.current.filter(node => node.type === 'group' && node.selected === true)
+    if (groups.length === 0) return
+    const origins = new Map(groups.map(group => [group.id, group.position]))
+    const groupIds = new Set(groups.map(group => group.id))
+    applyNodes(current => current
+      .filter(node => !groupIds.has(node.id))
+      .map(node => {
+        const origin = origins.get(node.parentId)
+        if (origin === undefined) return node
+        return {
+          ...node,
+          parentId: undefined,
+          extent: undefined,
+          position: { x: node.position.x + origin.x, y: node.position.y + origin.y },
+          selected: false,
+        }
+      }))
+    persist()
+  }, [applyNodes, persist])
+
   const addAssetNode = useCallback(async () => {
     try {
       const picked = await pickAsset()
@@ -436,11 +487,15 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return counts
   }, [episode?.annotations])
 
+  const selectedCount = useMemo(() => nodes.reduce((sum, node) => sum + (node.selected === true ? 1 : 0), 0), [nodes])
+  const hasSelectedGroup = useMemo(() => nodes.some(node => node.selected === true && node.type === 'group'), [nodes])
+
   const contextValue = useMemo(() => ({
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
     cards: episode?.cards ?? {},
     annotations: episode?.annotations ?? [],
     conversations: episode?.conversations ?? [],
+    cwd,
     onInstruction,
     onInstructionFlush,
     onNodeText,
@@ -489,6 +544,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
         <button type="button" onClick={addAssetNode}>+ 素材</button>
         {episode?.stages?.script === 'active' ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
+        <button type="button" disabled={selectedCount === 0} onClick={packContainer}>打包为容器</button>
+        {hasSelectedGroup ? <button type="button" onClick={dissolveContainer}>解散容器</button> : null}
         <span className="canvas-hint">+ AI 处理器 / + 便利贴 / + 文本 · 双击空白加便利贴 · 拖端口连线 · 滚轮缩放 · Esc 返回对话</span>
       </div>
       {bindingAiId !== null ? (

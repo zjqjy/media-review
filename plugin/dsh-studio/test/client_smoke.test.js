@@ -64,3 +64,9 @@ test('client 产物无硬编码模型标签且带 CDP 调试钩子', () => {
   assert.ok(bundle.includes('__studioCtx'), '应包含 CDP 调试钩子')
   assert.ok(bundle.includes('模型跟随会话'), '应包含模型跟随会话灰字')
 })
+
+test('client 产物携带 M6 容器与产物渲染特征', () => {
+  for (const text of ['打包为容器', '解散容器', '产物未就绪', '/studio/api/file']) {
+    assert.ok(bundle.includes(text), `应包含 M6 特征：${text}`)
+  }
+})
