@@ -1,14 +1,32 @@
-export async function fetchEpisode() {
-  const res = await fetch('/studio/api/episode')
+// cwd 约定：显式传入优先（打开的项目目录），缺省由 host 按会话工作区推断。
+export async function fetchEpisode(cwd) {
+  const url = cwd ? `/studio/api/episode?cwd=${encodeURIComponent(cwd)}` : '/studio/api/episode'
+  const res = await fetch(url)
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.usage ? `${body.error}\n${body.usage}` : body.error ?? `episode 读取失败（HTTP ${res.status}）`)
+  if (!res.ok) {
+    const error = new Error(body.usage ? `${body.error}\n${body.usage}` : body.error ?? `episode 读取失败（HTTP ${res.status}）`)
+    error.notFound = res.status === 404
+    throw error
+  }
   return body
 }
 
-export async function fetchCanvas() {
-  const res = await fetch('/studio/api/canvas')
+export async function fetchCanvas(cwd) {
+  const url = cwd ? `/studio/api/canvas?cwd=${encodeURIComponent(cwd)}` : '/studio/api/canvas'
+  const res = await fetch(url)
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `canvas 读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function putCanvas(doc, cwd) {
+  const res = await fetch('/studio/api/canvas', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(cwd ? { ...doc, cwd } : doc),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `canvas 保存失败（HTTP ${res.status}）`)
   return body
 }
 
@@ -16,29 +34,22 @@ export async function postBootstrap({ cwd, mdPath, title }) {
   const res = await fetch('/studio/api/bootstrap', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(title ? { cwd, mdPath, title } : { cwd, mdPath }),
+    body: JSON.stringify({
+      cwd,
+      ...(mdPath ? { mdPath } : {}),
+      ...(title ? { title } : {}),
+    }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `初始化失败（HTTP ${res.status}）`)
   return body
 }
 
-export async function putCanvas(doc) {
-  const res = await fetch('/studio/api/canvas', {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `canvas 保存失败（HTTP ${res.status}）`)
-  return body
-}
-
-export async function putAnnotations(rev, annotations) {
+export async function putAnnotations(rev, annotations, cwd) {
   const res = await fetch('/studio/api/annotations', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ rev, annotations }),
+    body: JSON.stringify(cwd ? { rev, annotations, cwd } : { rev, annotations }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
@@ -46,5 +57,23 @@ export async function putAnnotations(rev, annotations) {
     error.conflict = res.status === 409
     throw error
   }
+  return body
+}
+
+export async function postSession({ cwd, session }) {
+  const res = await fetch('/studio/api/session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(cwd ? { cwd, session } : { session }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `会话绑定失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function pickDirectory() {
+  const res = await fetch('/studio/api/pick-directory', { method: 'POST' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `无法打开目录对话框（HTTP ${res.status}）`)
   return body
 }

@@ -42,6 +42,27 @@ async function call(api, method, url, body) {
   return { status: res.statusCode, body: res.body === '' ? null : JSON.parse(res.body) }
 }
 
+test('POST bootstrap：无 md 空稿分支（script 阶段 active）', async t => {
+  const { dir, api } = await setup(t)
+  const { status, body } = await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir })
+  assert.equal(status, 200)
+  assert.deepEqual(body.episode.script, { mdPath: '', sha256: '', rows: [] })
+  assert.ok(body.episode.title.length > 0, '无 md 时标题缺省取目录名')
+  assert.equal(body.episode.stages.script, 'active')
+  assert.equal(body.episode.stages.cards, 'locked')
+  const opened = await call(api, 'GET', `/studio/api/episode?cwd=${encodeURIComponent(dir)}`)
+  assert.equal(opened.status, 200)
+  assert.equal(opened.body.title, body.episode.title)
+})
+
+test('POST pick-directory：非 Electron 宿主降级为手填提示', async t => {
+  const { api } = await setup(t)
+  const { status, body } = await call(api, 'POST', '/studio/api/pick-directory')
+  assert.equal(status, 200)
+  assert.equal(body.ok, false)
+  assert.match(body.error, /不支持原生目录对话框/)
+})
+
 test('POST bootstrap：项目内相对路径 md 初始化成功', async t => {
   const { dir, api } = await setup(t)
   const { status, body } = await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
@@ -76,14 +97,14 @@ test('POST bootstrap：自定义标题生效', async t => {
   assert.equal(body.episode.title, '第五期 · 拆解')
 })
 
-test('POST bootstrap：缺参 → 400 中文', async t => {
+test('POST bootstrap：缺 cwd → 400 中文；md 缺省即空稿', async t => {
   const { dir, api } = await setup(t)
   const missingCwd = await call(api, 'POST', '/studio/api/bootstrap', {})
   assert.equal(missingCwd.status, 400)
   assert.match(missingCwd.body.error, /缺少项目目录/)
-  const missingMd = await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir })
-  assert.equal(missingMd.status, 400)
-  assert.match(missingMd.body.error, /缺少 md 参数/)
+  const noMd = await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir })
+  assert.equal(noMd.status, 200)
+  assert.deepEqual(noMd.body.episode.script, { mdPath: '', sha256: '', rows: [] })
 })
 
 test('POST bootstrap：目录不存在 → 404 中文', async t => {

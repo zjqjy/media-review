@@ -41,15 +41,12 @@ async function fileExists(file) {
   }
 }
 
-/** 初始化 .studio/：cwd 必须是已存在的目录；md 在 cwd 内记相对、cwd 外记绝对；title 缺省取 md 文件名。 */
-async function initStudioCore({ workdir, mdPath, title, requireInside }) {
-  if (typeof mdPath !== 'string' || mdPath.trim() === '') {
-    throw new InputError('缺少 md 参数：请传逐字稿 md 路径')
-  }
-  if (typeof workdir !== 'string' || workdir.trim() === '') {
+/** cwd 必须是已存在的目录。 */
+export async function assertProjectDir(cwd) {
+  if (typeof cwd !== 'string' || cwd.trim() === '') {
     throw new InputError('缺少项目目录 cwd')
   }
-  const dir = workdir.trim()
+  const dir = cwd.trim()
   const dirStat = await stat(dir).catch(error => {
     if (error?.code === 'ENOENT') return null
     throw error
@@ -57,34 +54,72 @@ async function initStudioCore({ workdir, mdPath, title, requireInside }) {
   if (dirStat === null || !dirStat.isDirectory()) {
     throw new NotFoundError(`项目目录不存在：${dir}`)
   }
+  return dir
+}
+
+function recordedPathOf(dir, mdPath, requireInside) {
   const mdAbsolute = resolve(dir, mdPath.trim())
   const mdRelative = relative(dir, mdAbsolute).split(sep).join('/')
   const inside = mdRelative !== '' && !mdRelative.startsWith('..') && !isAbsolute(mdRelative)
   if (requireInside && !inside) {
     throw new InputError('md 必须是会话工作区内的相对路径')
   }
-  const mdPathRecorded = inside ? mdRelative : mdAbsolute
-  const episodeFile = episodeFileOf(dir)
-  if (await fileExists(episodeFile)) {
-    throw new ConflictError(`已初始化：${episodeFile} 已存在；如需重建请先删除 .studio 目录`)
-  }
-  let text
+  return { mdAbsolute, mdPathRecorded: inside ? mdRelative : mdAbsolute }
+}
+
+async function readScriptText(mdAbsolute, mdPathRecorded) {
   try {
-    text = await readFile(mdAbsolute, 'utf8')
+    return await readFile(mdAbsolute, 'utf8')
   } catch (error) {
     if (error?.code === 'ENOENT') throw new NotFoundError(`逐字稿不存在：${mdPathRecorded}`)
     throw error
   }
+}
+
+/** 读并解析逐字稿：md 在 cwd 内记相对、cwd 外记绝对。 */
+export async function resolveScriptFile({ cwd, mdPath, requireInside = false }) {
+  if (typeof mdPath !== 'string' || mdPath.trim() === '') {
+    throw new InputError('缺少 md 参数：请传逐字稿 md 路径')
+  }
+  const dir = await assertProjectDir(cwd)
+  const { mdAbsolute, mdPathRecorded } = recordedPathOf(dir, mdPath, requireInside)
+  const text = await readScriptText(mdAbsolute, mdPathRecorded)
   const { rows } = parseScriptMd(text)
+  return { dir, mdPathRecorded, rows, sha256: createHash('sha256').update(text, 'utf8').digest('hex') }
+}
+
+async function initStudioCore({ workdir, mdPath, title, requireInside, mdOptional }) {
+  const hasMd = typeof mdPath === 'string' && mdPath.trim() !== ''
+  if (!hasMd && !mdOptional) {
+    throw new InputError('缺少 md 参数：请传逐字稿 md 相对路径（相对会话工作区 cwd）')
+  }
+  const dir = await assertProjectDir(workdir)
+  let script = { mdPath: '', sha256: '', rows: [] }
+  let mdStem = ''
+  let recorded = null
+  if (hasMd) recorded = recordedPathOf(dir, mdPath, requireInside)
+  const episodeFile = episodeFileOf(dir)
+  if (await fileExists(episodeFile)) {
+    throw new ConflictError(`已初始化：${episodeFile} 已存在；如需重建请先删除 .studio 目录`)
+  }
+  if (hasMd) {
+    const text = await readScriptText(recorded.mdAbsolute, recorded.mdPathRecorded)
+    script = {
+      mdPath: recorded.mdPathRecorded,
+      sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
+      rows: parseScriptMd(text).rows,
+    }
+    mdStem = basename(recorded.mdAbsolute).replace(/\.md$/i, '')
+  }
   const finalTitle = typeof title === 'string' && title.trim() !== ''
     ? title.trim()
-    : basename(mdAbsolute).replace(/\.md$/i, '')
-  const episode = buildEpisode({
-    title: finalTitle,
-    mdPath: mdPathRecorded,
-    sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
-    rows,
-  })
+    : hasMd ? mdStem : basename(dir)
+  const episode = buildEpisode({ title: finalTitle, ...script })
+  if (!hasMd) {
+    // 没稿先写稿：script 阶段直接开工，cards 等 import-script 再点亮。
+    episode.stages.script = 'active'
+    episode.stages.cards = 'locked'
+  }
   const errors = validateEpisode(episode)
   if (errors.length > 0) throw new InputError(errors.join('\n'))
   await saveJson(episodeFile, episode)
@@ -100,18 +135,17 @@ async function initStudioCore({ workdir, mdPath, title, requireInside }) {
   } else {
     await saveJson(canvasFile, canvas)
   }
-  return { episode, canvas, mdPath: mdPathRecorded }
+  return { episode, canvas, mdPath: script.mdPath }
 }
 
-/** 工作台向导入口：md 允许 cwd 外绝对路径（如知识库逐字稿），title 可选。 */
+// initStudio：向导入口，md 可缺省（空稿建项目）或为 cwd 外绝对路径；bootstrapStudio：agent 兼容，md 必填限项目内相对。
 export async function initStudio({ cwd, mdPath, title } = {}) {
-  if (typeof cwd !== 'string' || cwd.trim() === '') {
-    throw new InputError('缺少项目目录 cwd')
-  }
-  return initStudioCore({ workdir: cwd, mdPath, title, requireInside: false })
+  return initStudioCore({ workdir: cwd, mdPath, title, requireInside: false, mdOptional: true })
 }
 
-/** agent curl 兼容入口：md 限项目内相对路径，行为与旧版一致。 */
 export async function bootstrapStudio(cwd, mdRelative) {
-  return initStudioCore({ workdir: cwd, mdPath: mdRelative, title: undefined, requireInside: true })
+  if (typeof mdRelative !== 'string' || mdRelative.trim() === '') {
+    throw new InputError('缺少 md 参数：请传逐字稿 md 相对路径（相对会话工作区 cwd）')
+  }
+  return initStudioCore({ workdir: cwd, mdPath: mdRelative, title: undefined, requireInside: true, mdOptional: false })
 }

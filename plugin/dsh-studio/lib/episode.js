@@ -32,8 +32,8 @@ export function validateEpisode(value) {
   if (script === null || typeof script !== 'object' || Array.isArray(script)) {
     errors.push('script 必须是对象')
   } else {
-    if (typeof script.mdPath !== 'string' || script.mdPath.trim() === '') errors.push('script.mdPath 不能为空')
-    if (typeof script.sha256 !== 'string' || script.sha256.trim() === '') errors.push('script.sha256 不能为空')
+    if (typeof script.mdPath !== 'string') errors.push('script.mdPath 必须是文本')
+    if (typeof script.sha256 !== 'string') errors.push('script.sha256 必须是文本')
     if (!Array.isArray(script.rows)) {
       errors.push('script.rows 必须是数组')
     } else {
@@ -91,6 +91,15 @@ export function validateEpisode(value) {
     }
   }
   if (typeof value.promptTemplate !== 'string' || value.promptTemplate.trim() === '') errors.push('promptTemplate 不能为空')
+  if (value.session !== undefined && value.session !== null) {
+    const session = value.session
+    if (typeof session !== 'object' || Array.isArray(session)) {
+      errors.push('session 必须是对象或 null')
+    } else {
+      if (typeof session.id !== 'string' || session.id.trim() === '') errors.push('session.id 不能为空')
+      if (typeof session.title !== 'string') errors.push('session.title 必须是文本')
+    }
+  }
   return errors
 }
 

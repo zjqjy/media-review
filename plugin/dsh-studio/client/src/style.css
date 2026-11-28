@@ -74,6 +74,35 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.session-bind { display: flex; flex-direction: column; gap: 6px; }
+.session-none { padding: 7px 10px; border: 1px dashed #2f3033; border-radius: 8px; color: #6f747d; font-size: 11px; }
+.session-active {
+  padding: 7px 10px;
+  background: #1a1b1f;
+  border: 1px solid rgba(91, 141, 255, .4);
+  border-radius: 8px;
+  color: #dfe3ea;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-btn {
+  padding: 5px 10px;
+  background: rgba(91, 141, 255, .12);
+  border: 1px solid rgba(91, 141, 255, .5);
+  border-radius: 6px;
+  color: #5b8dff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.session-btn:hover:not(:disabled) { background: rgba(91, 141, 255, .22); }
+.session-btn:disabled { cursor: not-allowed; opacity: .5; }
+.session-btn.small { align-self: flex-start; padding: 3px 10px; background: transparent; color: #9aa0a6; border-color: #2f3033; font-weight: 500; }
+.session-btn.small:hover:not(:disabled) { color: #e8e9ec; border-color: rgba(248, 113, 113, .5); background: transparent; }
+.session-error { margin: 0; color: #f87171; font-size: 11px; line-height: 1.5; word-break: break-all; }
+
 .side-stages { display: flex; flex-direction: column; }
 .stage {
   display: flex;
@@ -498,6 +527,37 @@
   text-align: left;
 }
 .wizard-lead { color: #9aa0a6; font-size: 12px; line-height: 1.7; }
+.wizard-tabs { display: flex; gap: 6px; }
+.wizard-tabs button {
+  padding: 6px 16px;
+  background: #141518;
+  border: 1px solid #2f3033;
+  border-radius: 999px;
+  color: #9aa0a6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wizard-tabs button:hover { color: #e8e9ec; }
+.wizard-tabs button.active {
+  background: rgba(91, 141, 255, .14);
+  border-color: rgba(91, 141, 255, .55);
+  color: #5b8dff;
+}
+.wizard-form { display: flex; flex-direction: column; gap: 12px; }
+.wizard-row { display: flex; gap: 6px; }
+.wizard-row input { flex: 1; min-width: 0; }
+.wizard-browse {
+  flex: none;
+  padding: 8px 12px;
+  background: #141518;
+  border: 1px solid #2f3033;
+  border-radius: 8px;
+  color: #9aa0a6;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wizard-browse:hover { color: #e8e9ec; border-color: rgba(91, 141, 255, .5); }
 .wizard-field { display: flex; flex-direction: column; gap: 5px; }
 .wizard-label { color: #dfe3ea; font-size: 12px; font-weight: 600; }
 .wizard-field input {

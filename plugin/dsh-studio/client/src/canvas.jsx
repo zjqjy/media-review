@@ -12,7 +12,7 @@ import { buildAiNodePrompt, buildCardPrompt, formatAnnotation, pendingAnnotation
 const NODE_TYPES = { shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode }
 let edgeSeq = 0
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -38,10 +38,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync 
   }, [])
 
   const persist = useCallback(() => {
-    putCanvas(flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current))
+    putCanvas(flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current), cwd)
       .then(() => setSaveError(null))
       .catch(error => setSaveError(error instanceof Error ? error.message : String(error)))
-  }, [])
+  }, [cwd])
 
   // v13 回调传入 Changeset 批次，applyTo 返回下一帧数组。
   const onNodesChange = useCallback(changeset => applyNodes(changeset.applyTo(nodesRef.current)), [applyNodes])
@@ -137,17 +137,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync 
   const commitAnnotations = useCallback(async mutate => {
     if (episode === null) { notify('episode 还没加载好，稍后再试'); return }
     try {
-      const next = await putAnnotations(episode.rev, mutate([...(episode.annotations ?? [])]))
+      const next = await putAnnotations(episode.rev, mutate([...(episode.annotations ?? [])]), cwd)
       onEpisodeSync(next)
     } catch (error) {
       if (error?.conflict === true) {
-        try { onEpisodeSync(await fetchEpisode()) } catch { /* 轮询会兜底重取 */ }
+        try { onEpisodeSync(await fetchEpisode(cwd ?? undefined)) } catch { /* 轮询会兜底重取 */ }
         notify('刚才有人改了，请重试')
       } else {
         notify(`批注保存失败：${error?.message ?? error}`)
       }
     }
-  }, [episode, notify, onEpisodeSync])
+  }, [cwd, episode, notify, onEpisodeSync])
 
   const submitAnnotation = useCallback(annotation => {
     commitAnnotations(list => [...list, annotation])
@@ -156,6 +156,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync 
   const resolveAnnotation = useCallback(id => {
     commitAnnotations(list => list.map(item => (item.id === id ? { ...item, resolved: true } : item)))
   }, [commitAnnotations])
+
+  const sendViaBridge = useCallback(text => sendPrompt(ctx, text, {
+    boundSessionId: episode?.session?.id,
+    onFallback: () => notify('发送到当前会话（原绑定已失效，建议重新绑定）'),
+  }).catch(error => { notify(error?.message ?? '发送失败'); throw error }), [ctx, episode, notify])
 
   const sendCardToAi = useCallback(rxx => {
     if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
@@ -166,8 +171,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync 
       card: episode.cards?.[rxx] ?? null,
       annotations: pendingAnnotationsOf(episode, rxx),
     })
-    return sendPrompt(ctx, promptText).catch(error => { notify(error?.message ?? '发送失败'); throw error })
-  }, [ctx, episode, notify, rows])
+    return sendViaBridge(promptText)
+  }, [episode, rows, sendViaBridge])
 
   const processAiNode = useCallback(id => {
     if (episode === null) return Promise.reject(new Error('episode 还没加载好'))
@@ -204,8 +209,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, onEpisodeSync 
       return Promise.reject(new Error('上游没有可用素材'))
     }
     const promptText = buildAiNodePrompt({ instruction, materials, skipped })
-    return sendPrompt(ctx, promptText).catch(error => { notify(error?.message ?? '发送失败'); throw error })
-  }, [ctx, episode, notify, rows])
+    return sendViaBridge(promptText)
+  }, [episode, notify, rows, sendViaBridge])
 
   const aiInputs = useMemo(() => {
     const counts = {}
