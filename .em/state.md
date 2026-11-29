@@ -5,14 +5,14 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S11-stage-interaction 📋 计划落盘·待开工 M1**（阶段感知交互层首期：浮层逐句批注+谱系递进链+右键 14 项+shoot 原生读 episode；plan.md 六难点定稿）∥ S12-ai-canvas-contract 📋 占位（开工前先仓库调研）∥ S13-p18-cleanup 📋 占位（kind 可提前热修）∥ S10-dsh-studio 🔄 收官段（contract v3 三批落地+90s 成片实做·146 绿，待复验入库+合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S11-stage-interaction ✅ 开发完成·待真流线复验**（M1~M4 四子 agent 串行交付逐一复核：192 插件测试+504 python 测试全绿；改动未 commit）∥ S12-ai-canvas-contract 📋 计划落盘·待开工 N1（R0 四问定稿）∥ S13-p18-cleanup 📋 计划落盘·三件定稿（待开工排 S12 后；T1 kind 可提前热修）∥ S10-dsh-studio 🔄 收官段（contract v3 已入库 bd53168，待用户真流线复验+合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-11-29
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S11 开工 M1**：host annotations 域（W3C 形状）+ script-blocks 端点（复用 draft_blocks.py）+ 阶段视图浮层（逐句批注+三列对应）；合同 features/S11-stage-interaction/plan.md（M1~M4）
-2. **S12 开工前置**：现成仓库调研（n8n/ComfyUI/tldraw Make Real 等的图上下文注入+结构化回填），结论进 S12 plan
-3. A/B/C 批未入库改动（约 20 文件 1200+ 行，含 .em 账本）待用户复验点头后分批 commit 入库
+1. **S11 真流线复验（用户）**：按 plan.md 验收脚本走查（浮层逐句批注→挂回→v2 自动连线→diff/回滚→右键全量→素材回收/剪辑交接）→ /em verify s11 → 分批 commit 入库（M1~M4 改动全在工作区）
+2. **S12 待开工 N1**：计划已落盘（plan.md：N1 脏标记+现拉+图卡 / N2 查询工具+资产包 / N3 交互重映射+死区），排 S11 后
+3. **S13 待开工 T1**：计划已落盘（kind 修正/预览登记表围栏/素材整理三层约定+晋升制；T1 可提前热修），排 S12 后
 4. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
 5. S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
 
@@ -30,7 +30,7 @@
 
 ## 阻塞项 / 待办
 - [ ] P1a 条目边界切字（未修，见 problem-log.md）
-- [ ] P18 十项 → 已拆 S11~S13 承接（S11 R0 进行中；problem-log.md P18）
+- [ ] P19 挂回副本软飞（容器相对坐标当绝对坐标用）——**已修 197 绿**，待用户重启复验确认（problem-log.md P19）
 - [x] 8790 服务已换新血（2026-11-23 重启，装位现行版）
 
 ## 详细资料指针

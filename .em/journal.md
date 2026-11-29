@@ -317,3 +317,87 @@
 - 落盘批次:plan.md(需求理解/边界/六难点方案带调研链接/里程碑/验收脚本)+status.json(planned·M1 待工·r0/brainstorm 全程留痕)+features README S11 行更新+state.md(当前步骤切「计划落盘·待开工 M1」,下一步指向 M1 开工,决策新增落盘条,S8/S9 决策合并守行数闸 49/50)
 - mockup 四图归档进 feature 目录(方案A/B/C 宿主对比+挂回方案A),workspace 根 mockups-r0/ 临时目录清除
 - 下一步:S11 开工 M1;A/B/C 批未入库改动仍待用户复验分批 commit
+
+## [2026-11-29 14:45] 会话续: A/B/C 批入库两 commit(bd53168 插件/5670241 账本,孤嵌副本 client/client+lib/lib 清除) + S12 讨论开档
+- 用户「先 commit 一下」:contract v3 三批(25 文件 2760+/212−,146 绿)与 .em 账本(18 文件)分两笔入库,现行「克制无 AI 前缀」风格
+- 用户开 S12 讨论(ai-canvas-contract);M1 子 agent 后台施工中(workflow-7ee4dffc569d4adf),并发名额让位,调研主会话直查
+- 前置调研初报(仓库级):①n8n AI Agent=根节点+子节点输入(chat model/memory/tools),接线即执行拓扑,数据运行时拉取→无「注入时机」问题 ②NodeTool(nodetool-ai,AGPL,与本项目同域:storyboard/script/timeline 编辑器)=**stale-flag 模式**——输入变更→下游 take/layer 标「过期」→定向再生成,不动其余;实体描述符自动注入所有点名 prompt;编辑器动作全部暴露为 agent 工具 ③tldraw make-real 已从开源仓移除,原理存档(框选→渲染 PNG→视觉模型→HTML 回填画布) ④ComfyUI typed-slot 执行图(标准引用未抓码)
+- 启示:我们的「注入时机」社区正解=**依赖追踪+脏标记**,不做全图快照轰炸;S12 R0 开问(注入时机策略)
+
+## [2026-11-29 14:55] 会话续: S12-R0-1 定音=A 脏标记+按需现拉
+- 用户过三方案实拍图确认:画布变更→AI 卡亮「图已变化」脏点;点处理/发消息前 host 现拉最新图卡组装进 prompt;会话中途变更→下一条消息发送前再拉——「用的时候一定是最新」,否决变更即推(刷屏+token×N)与手动同步钮(靠记性)
+- M1 子 agent 仍在后台施工(workflow-7ee4dffc569d4adf)
+
+## [2026-11-29 15:05] 会话续: S12-R0-2 定音=A 邻域图卡+AI 主动查询工具
+- 图卡内容=邻域视角:本卡链上位置/每路输入摘要及上游谱系/下游消费者/画布其余节点一行清单;全图快照(B)与只直连(C)否决
+- 用户补充:「AI 想看之前的步骤也可以提供方法给他查」→ 配套 AI 主动查询工具(全图/历史按需拉,studio_get_canvas 方向,头脑风暴定 schema)——图卡=推送摘要,查询=按需深查,两者互补
+- 剩余:R0-4 鼠标键盘契约;S12 头脑风暴预判:查询工具 schema/图卡组装位置(发送前现拉的组装点)/脏标记触发面(哪些操作算变更)
+
+## [2026-11-29 15:30] 会话续: S12-R0-3 定音=A 阶段资产包+意图优先
+- prompt 组织=每阶段一份资产包(阶段说明/术语表/产物规范/该连的图/常见歧义)随阶段自动注入;用户指令+本路要求优先,不硬编码任务类型;AI 拿不准调查询工具;NodeTool「实体描述符注入」同款思想
+- 过三方案实拍图确认(资产包卡/矩阵表/stageMode 现状码三张);否决 B 二维矩阵(6×4=24 格维护+发起多点一步)与 C 文案重写(病根仍在)
+
+## [2026-11-29 15:40] 会话续: S12-R0-4 定音=A Figma/tldraw 式交互——S12 R0 四问全收口
+- 交互分配:空白左键拖=框选(现状保留)/空格+拖或中键拖=平移(还回 P18-4 丢的平移)/滚轮=缩放/Delete=删除;拖动把手重新分配卡头+边框,输入框按钮才吃点击(P18-5 死区修复随项必做)
+- S12 四问全答:R0-1 脏标记+现拉/R0-2 邻域图卡+AI 查询工具/R0-3 阶段资产包+意图优先/R0-4 Figma 式交互;下一步出需求理解摘要待用户确认→plan 落盘(调研已背书,头脑风暴并入方案章)
+- 并行:S11/M2 子 agent 后台施工中(workflow-274ce77010b14f54)
+
+## [2026-11-29 15:50] 会话续: S12 R0 摘要确认 + 统一落盘(S12 讨论流收官)
+- 用户确认摘要→落盘:plan.md(需求理解/边界/五方案带调研背书/里程碑 N1~N3/验收脚本)+status.json(planned·N1 待工·r0 全程留痕)+README 行更新
+- 里程碑:N1 脏标记+现拉+图卡组装 / N2 studio_get_canvas 查询工具+阶段资产包注入(删 stageMode 硬编码) / N3 鼠标键盘重映射+拖动死区修复
+- mockup 六图(时机×3+引导×3)归档 feature 目录,mockups-s12/ 清除
+- 下一步队列重排:S11 推进(M2 施工中→M3/M4)→S12 开工 N1(排 S11 后)→CLAUDE.md 同步→S7/S6
+
+## [2026-11-29 16:10] 会话续: S13-R0-1 定音=音轨阶段不加;用户现场加需求「元素级用技能处理」归 S11/M3
+- 用户裁定:口播录音在逐字稿确认后回来,作为素材连 AI 卡走画布通用流程即可(音频预览 C8 已有)——P18-10 撤销,S13 范围缩为 kind 修正一项
+- 用户新需求:元素右键挂「用技能处理」——口播刚回来可要求 AI 用 cut 等内置技能处理;归 S11/M3 右键注册表(未开工赶得上):右键元素→选内置技能→自动建 AI 卡绑定+连线该元素+发起(输入全貌浮层照走)
+- 落账完成:S13 范围扩容讨论中,挂两问(R0-3 预览边界/R0-4 归位已答=并入 S13+设计约束「约定中间/成品素材放哪,按阶段」)
+
+## [2026-11-29 16:40] 会话续: S13-R0-4 定音=AI 整理并入 S13+三层身份约定草案抛出
+- 用户裁定整理能力必须有约定先行:「不然素材会很乱,按阶段?要约定好中间素材和成品素材放哪」
+- 抛出三层身份草案:原始素材 01_素材/<类别>/(只进不改)/中间素材 02_AI产出/<轮次>(可弃)/成品素材(03_草稿+04_成片,只允许晋升写入);配套=登记感知整理工具(挪文件必同步更新画布登记,M2 已踩断链课)+晋升一等动作(阶段确认触发,AI 不得自由裁量)
+- 另实锤两件:AI 回挂产物默认复制进 02_AI产出/<轮次>/ 围栏内可预览(write_artifact 工具描述+测试);外部素材预览根因=/studio/api/file 双层拦(绝对路径拒收+realpath 项目围栏 403)
+- 挂:S13-R0-5 三层约定待确认;S11/M3 施工中(workflow-bf741abc94df4ec2)
+
+## [2026-11-29 16:50] 会话续: S13 R0 五问全收口+统一落盘(S13 讨论流收官)
+- 用户「可以S13」确认:R0-3 预览边界=A 登记表围栏;R0-5 三层身份约定过审(原始 01_素材/<类别>/ 只进不改/中间 02_AI产出/<轮次>/ 可弃/成品 03_草稿+04_成片 只允许晋升写入)+登记感知整理工具+晋升一等动作
+- 落盘:plan.md(三件活+音轨撤销+验证脚本)+status.json(planned·T1 待工·r0 五问留痕)+README 行+state.md(下一步插 S13 行,48→49/50 行)
+- 里程碑:T1 kind 修正(可提前热修)/T2 预览围栏/T3 整理约定+工具+晋升;施工排 S11 M4、S12 N1~N3 之后
+- 全局:S11(M2 done·M3 施工中·M4 排队)/S12(落盘待开工)/S13(落盘待开工);P18 三步全部有计划
+
+## [2026-11-29 17:20] 会话续: S11/M3 交付验收通过(lead 复核 192/192 绿+build 成功 562KB)
+- M3 子 agent 交付:①menu-registry.js 纯数据注册表(按元素类型声明动作,node 直跑可测)+统一菜单框架 StudioContextMenu(双菜单收敛,node-menu.jsx 删除) ②16 类动作×8 元素类型:锁定(四处同口径)/颜色标签/折叠/发给现有 AI/🔨用技能处理(8 技能选择器→自动建 AI 卡+绑技能+连线+可编辑预览)/diff 对比(host lib/diff.js 零依赖 LCS)/回滚(append-only 谱系,derivedFrom=被回滚卡)/打包移出容器/转 AI 指令/转本路要求/重跑上一轮/只读输入全貌/切预设(已绑置灰)/边注行内编辑/空白新建 ③host 三端点:open-path(登记校验三来源,未登记 403)/diff-artifacts/rollback-artifact;copy-path 与 presets-list 按实况走 client 通道未造重复端点
+- lead 复核:192/192 绿(+27)+build 成功;M1/M2 逻辑零改动,/studio/api/file 围栏未动
+- 残留:重跑 prompt 内存登记/rollback rev 口径/便签转本路要求暂不支多线;未 commit 攒批
+- 下一步:派 M4(shoot 原生读 episode)——S11 收官件
+
+## [2026-11-29 18:00] 会话续: S11/M4 交付验收通过(lead 复核 504/504 unittest 绿 exit=0)——S11 四里程碑全齐
+- M4 子 agent 交付:①素材回收.py 重写为 episode 地基模块(W3C 批注锚定位置+引文双 selector/句号→Rxx 锚定/删换评亮→呈现批注语义映射表/.studio/shoot.json 工作态 v1) ②剪辑交接.py 编译管线切 episode(新签名 compile_handoff) ③shoot_server /api/handoff/compile 410 退役(防半迁移态拿错数据源) ④tests fixtures 全改 episode 夹具 ⑤SKILL.md 改 episode 口径+映射表
+- 试炼项目端到端实测:R02R03 双命中/评语映射/删句「已删不拍」/选用复制/剪辑说明头部——全符合设计
+- lead 复核:504/504 绿;draft 兼容层零残留(find_sidecar 标注退役中留 S10 摘除);plugin/dsh-studio 零接触
+- 残留:旧面板链路(旁车口径)整体迁移归 S10 收官批;非 transcript 批注映射保守口径待 S12
+- **S11 开发完成**:M1~M4 全 done,合计 192 插件测试+504 python 测试全绿;全部未 commit 待用户真流线复验(plan.md 验收脚本)→/em verify s11→分批入库
+
+## [2026-11-29 18:30] 会话续: /em result s11 复验首轮——P19 挂回副本「软飞」已修
+- 用户复验发现:右键产物挂回 AI,副本不落产物后面,飞到画布原点附近(「软飞」)
+- 根因(lead 代码实锤):React Flow v13 容器子节点 position=相对父组坐标;AI 自打包容器是常态,三处落位(client planNodeRightOf/host planArtifactNodes+planDerivedArtifactSlots+planShotNodes)都拿相对坐标当画布绝对坐标用
+- 修复:client graph.js+host lib/artifacts.js 各加 absPositionOf(parentId 逐级上溯),落位全改绝对坐标口径,副本落根层(容器外递进链向右长);新增 5 例测试
+- lead 复核:197/197 绿+build 成功;problem-log P19/HVR R3/state 阻塞项已记
+- 待用户重启复验:挂回落位应贴产物右侧;顺带验回滚卡与工具产物落位同口径
+
+## [2026-11-29 16:30] 会话续: S11/M2 交付验收通过(lead 复核 170/170 绿+build 成功)
+- M2 子 agent 交付:①挂回双挂法(原 AI 三级回查 origin.nodeId→连线→last-source;复制副本继承指令+会话续聊带 clonedFrom 徽章;新会话弹绑定面板走既有 agentPreset 下拉,未造重复端点) ②批注自动变本路要求(annotationsNoteOf 按句号排序/图示映射/200 字截断,实时组装不落盘;手写边注优先 mergeWireNote) ③链右生长(planNodeRightOf 碰撞下移;C9 一条线原则未动) ④host 新增 GET /studio/api/last-source
+- lead 复核:170/170 绿(+12 例)+build 成功(542.80 kB)
+- 残留入 M3:镜头卡 origin 持久化/lastSource per-session 化/双菜单收敛/mergeWireNote 差量合并;MCP 活体实测待宿主会话
+- 未 commit 攒批;下一步派 M3(右键菜单全量+用技能处理入口+注册表化收敛)
+
+## [2026-11-29 16:00] 会话续: S13 开档(轻量澄清)——P18 收尾批
+- 范围两件:①产物回挂类型修正(P18-1,kind 推断/登记)②音轨阶段槽位(P18-10,成片止步无声版);按约定轻量澄清 1~2 问定案即落盘
+- R0-1 先问音轨槽位形态(独立阶段 vs compose 子步骤 vs 仅产物类型+引导);kind 修正策略确认题随后
+- 并行:S11/M2 施工中(workflow-274ce77010b14f54);S12 已落盘待开工
+
+## [2026-11-29 15:20] 会话续: S11/M1 交付验收通过(lead 复核:157/157 绿+build 成功)
+- M1 子 agent(agent-9)交付:①host annotations 域(W3C 形状:target.artifactId+selector{start=句号,exact=句首hash,prefix,suffix}+body{type 删换评亮,value}+resolved;GET/POST/DELETE /studio/api/annotations,乐观 rev 409,host 补锚定) ②GET /studio/api/script-blocks(lib/script_md.js 内 JS 解析,未外调 python,分镜列可选) ③client stage-view.jsx 浮层(逐句四件套/口播-画面-分镜三列/进度/Esc/半透明对照按钮+Alt 透视/锚定三级回落) ④产物卡右键「逐句批注」入口
+- lead 复核:npm test 157/157 绿(新增 10 项)+npm run build 成功;plan.md 偏差记录:script-blocks 用 JS 解析替代外调 draft_blocks.py(合理,免进程开销)
+- 已知残留:宿主 MCP 实测待做(需运行中 DSH 实例)/Intl.Segmenter 兜底后置/评换行内编辑 UI 后置/双右键菜单并存待 M3 统一
+- 未 commit,与后续 M2~M4 攒批;下一步 M2 谱系递进链(待派)
