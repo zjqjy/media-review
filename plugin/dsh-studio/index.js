@@ -24,7 +24,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 // 会被页面安全策略拦掉，表现为「检查不到新版本」；走同源代理端点彻底绕开）。
 // P39：包名改 scoped（@embedai/dsh-studio）——非 scoped 的 dsh-studio 在公共 npm 被占位（0.0.1），
 // 客户端 pnpm 缓存/解析边路场景会混入占位包，scoped 名从根源隔离。
-const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/@embedai%2fdsh-studio'
+const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-studio'
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
