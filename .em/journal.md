@@ -566,3 +566,9 @@
 - 用户问「html 没法渲染吗」:HTML 产物一等支持落地——artifact_kind html 扩展名硬推断/MIME text/html/卡片 iframe 实时限高渲染（sandbox 无 allow-scripts,纯样式页安全）/图片卡限高 420px+点击大图浮层;256 测试绿;发 0.2.1 入源（公网 Basic 认证发布走通）
 - 新发现:公共 npm 上 dsh-studio 名字被占（dushaobindoudou 0.0.1 占位包,2026-08）→ 上游开启窗口拉包时把别人的版本混进本源元数据（latest 仍正确 0.2.1）;处置='dsh-studio' 包名钉死无上游（verdaccio packages 精确匹配优先 '**'）,未来别人的高版本不会再混入;storage 里已合并的 0.0.1 记录为历史噪音,不影响安装解析（latest 兼容版=0.2.1）
 - 待用户:插件面板更新 dsh-studio → 0.2.1 → 刷新画布:大图卡已限高,html 产物卡（如刚登记的「站点预览 · HTML 实时渲染版」）实时渲染
+
+## [2026-11-29 23:40] 会话续: /em new S15 立项——画布粘贴+更新推送浮条，R0 三问+方案 A+三子步确认落盘
+- R0 三问:粘贴素材落 01_素材/剪贴板（时间戳防重,事后整理到…）/文字粘贴→便签卡/更新推送=画布浮条+面板引导（不做静默更新——插件不能静默改自己）
+- 方案 A:client paste 分流（file→host upload 上传建素材卡/text→便签;输入框聚焦不拦截;20MB 上限）+ host POST /studio/api/upload（raw body+x-filename,复用 import-asset 骨架）+ update-check.js（registry latest vs /studio/api/info 版本,1h 缓存）
+- 拆分:S15-A 粘贴链路 / S15-B 更新浮条 / S15-C 真机验证+0.3.0 发版
+- 背景:私域源 npm.embedai.top 已闭环（S14）,更新自检 fetch 匿名可读;发新版后 registry 版用户面板可见「更新可用」+画布浮条双通道提醒

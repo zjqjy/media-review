@@ -1,22 +1,23 @@
-﻿# state.md — 项目当前状态（rec 默认只读这个）
+# state.md — 项目当前状态（rec 默认只读这个）
 
 > ⚡ ≤50 行单一恢复源；详细历史按需查 features/、decisions.md、problem-log.md
 
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S14 ✅✅ 全链闭环（npm.embedai.top 公网 200，0.2.0 可装；S14-A~D 全 done，待好友实测+em verify）** ∥ S11 ✅ S12 ✅ S13 ✅ 开发完成，用户真流线复验修 bug 轮（P19~P33 连修 15 项，249 插件测试+504 python 全绿；已入库（f7248de 测试基建/60f77e4 P29~P33/d5ded23 账本/e976394 安装说明））∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S15 🔄 立项完成（画布粘贴+更新浮条：R3 已落盘，S15-A 开发中）** ∥ **S14 ✅✅ 全链闭环（npm.embedai.top 公网 200，0.2.1 已入源；待好友实测+em verify）** ∥ S11 ✅ S12 ✅ S13 ✅ 开发完成，用户真流线复验修 bug 轮（P19~P33 连修 15 项，已入库 f7248de/60f77e4/d5ded23/e976394）∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-11-29
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S14 收官**：/em verify s14 → 归档；好友实测安装（文档 docs/好友接入.md）；发新版直接 node scripts/release.mjs
-2. S14-B 部署件（deploy/ compose+Caddyfile+Verdaccio config）可与 A 并行 → 服务器 `docker compose up -d` 验 `https://npm.embedai.top/`
+1. **S15-A 剪贴板粘贴链路**：host upload 端点（raw body+x-filename→01_素材/剪贴板）+ client paste 分流（file→素材卡/text→便签）+ 单测 → `/em verify s15-a`；S15-B 更新自检浮条可并行
+2. **S14 收官**：/em verify s14 → 归档；好友实测安装（docs/好友接入.md）；发新版直接 node scripts/release.mjs
 3. **用户复验中**（P19~P33 修复待确认）：挂回落位/浮层头部布局/右键新建 AI 绑定/视频有声+seek/系统打开/容器与卡片缩放/删除撤销 Ctrl+Z/**连线端点重连可抓（P29 半径 24+hover 显形）**/**框选 Delete 可删产物与容器（P30，删容器=解散）**/**媒体产物右键挂回挂到 AI（P31）**/**镜头卡可删（P32 摘卡不动画稿）+卡头分节名降噪（P33）**/容器解散不复活/插件崩溃已修
-4. **分发**：好友分享包已打好（桌面 dsh-studio-share.zip，418KB 含安装说明）；好友反馈后再定公共 npm
-5. **/em verify s11 / s12 / s13** 各自验收 → 归档；S10 收官后合并 main 前同步 CLAUDE.md（提交风格：克制无 AI 前缀）；S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
+4. **分发**：好友分享包已打好（桌面 dsh-studio-share.zip）；好友反馈后再定公共 npm
+5. **/em verify s11 / s12 / s13** 各自验收 → 归档；S10 收官后合并 main 前同步 CLAUDE.md；S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
 
 ## 最近关键决策
+- [2026-11-29] **S15 立项（画布粘贴+更新浮条）**：图片/文件粘贴→`01_素材/剪贴板/`（时间戳防重）素材卡，文字→便签卡；host upload 端点 raw body+x-filename（免 multipart），20MB 上限；更新自检浮条（registry latest vs info 版本，1h 缓存，只引导面板更新不静默改插件）
 - [2026-11-29] **S14 立项（发布管线 R3 落盘）**：半开放私域（Verdaccio 匿名读，私域=URL 私发）/发布命令硬门禁+可疑逐条复核（硬命中=key/token/cookie/私钥拒发；可疑=本机路径/联系方式/内网 IP 列表确认）/npm.embedai.top Caddy 反代 443 自动 https/Docker 部署（DaoCloud 源惯例）/发布命令 Node 同栈+规则表 sensitive-rules.json 数据驱动
 - [2026-11-29] **复验修复轮（P32/P33）**:镜头卡=逐字稿映射卡定性(摘卡不动画稿)→可删(🗑/右键/Delete 键,墓碑+Ctrl+Z 覆盖,复制仍不给);顺带修正 P30 真删集口径(只认显式选中,容器未选中成员解放保命);卡头分节名剥离时间区间+截断+tooltip,「未设计」占位瘦身
 - [2026-11-29] **复验修复轮（P29~P31）**:P29 连线重连锚点 r10 在 52% 缩放屏显 ~5px 抓不住（CDP 探针实锤）→ reconnectRadius 24+hover 橙环显形+onConnect 同 pair 防重/P30 Delete 哑巴根因=xyflow 以 onBeforeDelete 返回值为准而 DELETABLE 漏 artifact/group → 产物可删+删容器=解散语义/P31 挂回菜单误绑批注口径 → 新 hangable 口径（媒体产物也能挂回/挂到 AI）

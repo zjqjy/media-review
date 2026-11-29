@@ -1,0 +1,12 @@
+{
+  "step": "S15",
+  "slug": "paste-and-update",
+  "grade": "standard",
+  "current": "S15-A",
+  "milestones": {
+    "R0": "done（三问：01_素材/剪贴板落位 / 文字→便签 / 浮条+面板引导不做静默更新；摘要已确认）",
+    "R1": "done（方案 A 选定：client paste + host upload 端点 + 自检 fetch registry）",
+    "R2": "done（3 子步骤 A/B/C 确认）",
+    "R3": "done（plan/README/status 落盘）"
+  }
+}
