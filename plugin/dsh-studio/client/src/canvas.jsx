@@ -8,21 +8,23 @@ import {
   hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds,
 } from './graph.js'
-import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, LinkNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, sendPrompt, sessionTarget, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
+import { checkForUpdate } from './update-check.js'
 import { stagePackOf } from '../../lib/stage_packs.js'
 
 const NODE_TYPES = {
   shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
   sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
+  link: LinkNode,
 }
 let edgeSeq = 0
 
@@ -107,6 +109,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     toastTimer.current = setTimeout(() => setToast(null), 2000)
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
+
+  // ── S15-B 更新自检浮条：私有源 latest 对比本机版本，有新版浮条引导到插件面板（缓存 1h，可手动关） ──
+  const [updateInfo, setUpdateInfo] = useState(null)
+  const [updateDismissed, setUpdateDismissed] = useState(false)
+  useEffect(() => {
+    if (active === false) return undefined
+    let alive = true
+    fetch('/studio/api/info')
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then(info => checkForUpdate(typeof info?.version === 'string' ? info.version : ''))
+      .then(result => { if (alive === true && result !== null) setUpdateInfo(result) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [active])
 
   // N3 快捷键说明浮层：? 键与工具条按钮开合（输入框/文本域/富文本聚焦时不抢键；
   // isComposing 兼容中文输入法，defaultPrevented 让位给浮层已有的 Esc 处理）
@@ -674,6 +690,88 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }])
     persist()
   }, [applyNodes, persist, rf])
+
+  // ── S15-A 剪贴板粘贴：图片/文件→上传建素材卡（01_素材/剪贴板/），URL→网页链接卡，纯文字→便签卡 ──
+  // 输入框/文本域聚焦时不拦截（让位正常粘贴编辑）；20MB 上限 client 先行提示。
+  const isHttpUrl = text => /^https?:\/\/\S+$/i.test(text.trim())
+  const handleCanvasPaste = useCallback(async event => {
+    const target = event.target
+    if (target instanceof HTMLElement
+      && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    const clipboard = event.clipboardData
+    if (clipboard === null) return
+    const items = [...clipboard.items]
+    const fileItem = items.find(item => item.kind === 'file')
+    const center = (() => {
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      return rect
+        ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    })()
+    const flowPos = rf.screenToFlowPosition(center)
+    if (fileItem !== undefined) {
+      const file = fileItem.getAsFile()
+      if (file === null) return
+      event.preventDefault()
+      if (file.size > 20 * 1024 * 1024) { notify(`粘贴内容超过 20MB（${Math.round(file.size / 1024 / 1024)}MB）`); return }
+      const name = file.name && file.name !== '' ? file.name : `paste-${Date.now()}.png`
+      try {
+        notify(`正在上传粘贴内容：${name}…`)
+        const buffer = await file.arrayBuffer()
+        const imported = await postUpload({ cwd: cwd ?? '', filename: name, buffer })
+        if (imported?.ok === true && typeof imported.abs === 'string') {
+          const id = nextSimpleId(nodesRef.current, 'asset')
+          deletedNodesRef.current.delete(id)
+          applyNodes([...nodesRef.current, {
+            id,
+            type: 'asset',
+            position: flowPos,
+            data: { path: imported.abs },
+          }])
+          persist()
+          notify(`粘贴已归档素材卡（01_素材/剪贴板/）`)
+        }
+      } catch (error) {
+        notify(error?.message ?? '粘贴上传失败')
+      }
+      return
+    }
+    const text = clipboard.getData('text/plain')
+    if (typeof text === 'string' && text.trim() !== '') {
+      event.preventDefault()
+      if (isHttpUrl(text)) {
+        // URL → 网页链接卡（iframe 实时预览）
+        const id = nextSimpleId(nodesRef.current, 'link')
+        deletedNodesRef.current.delete(id)
+        applyNodes([...nodesRef.current, {
+          id,
+          type: 'link',
+          position: flowPos,
+          data: { url: text.trim() },
+        }])
+        persist()
+        notify('网页链接卡已建（部分站点禁止内嵌，卡面有浏览器打开按钮）')
+        return
+      }
+      // 纯文字 → 便签卡（快记语义）
+      const id = nextSimpleId(nodesRef.current, 'sticky')
+      deletedNodesRef.current.delete(id)
+      applyNodes([...nodesRef.current, {
+        id,
+        type: 'sticky',
+        position: flowPos,
+        data: { text: text.replace(/\r\n/g, '\n') },
+      }])
+      persist()
+      notify('便签卡已建')
+    }
+  }, [applyNodes, cwd, deletedNodesRef, isHttpUrl, notify, persist, rf])
+
+  // 画布视图挂载后监听粘贴（捕获阶段：React Flow 内部不吞 paste）
+  useEffect(() => {
+    document.addEventListener('paste', handleCanvasPaste, true)
+    return () => document.removeEventListener('paste', handleCanvasPaste, true)
+  }, [handleCanvasPaste])
 
   const onNodeText = useCallback((id, value) => {
     markDirty([id]) // N1 便签/文本内容改 → 关联 AI 卡亮脏点（键入重复并入幂等）
@@ -1639,6 +1737,19 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <button type="button" onClick={() => addAiNode()}>+ AI 处理器</button>
         <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
+        <button
+          type="button"
+          title="粘贴网页链接，画布内实时预览"
+          onClick={() => {
+            const url = window.prompt('网页链接（https://…）')
+            if (url === null || url.trim() === '') return
+            if (isHttpUrl(url) === false) { notify('请输入 http(s):// 开头的链接'); return }
+            const id = nextSimpleId(nodesRef.current, 'link')
+            deletedNodesRef.current.delete(id)
+            applyNodes([...nodesRef.current, { id, type: 'link', position: rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }), data: { url: url.trim() } }])
+            persist()
+          }}
+        >+ 网页</button>
         <button type="button" onClick={addAssetNode}>+ 素材</button>
         {/* 导入逐字稿：任意阶段可用(底稿/换稿都合理);脚本卡定稿态由工具侧拦截 */}
         <button type="button" onClick={importScript}>导入逐字稿</button>
@@ -1654,6 +1765,18 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <span className="canvas-hint" title="双击空白加便利贴 · 空白左键拖框选 · 空格按住+左键拖/中键拖平移 · 滚轮缩放 · Delete 删除选中 · 右键菜单 · ? 查看键位">双击空白加便利贴 · 左键拖框选 · 空格/中键拖平移 · 滚轮缩放 · Delete 删选中 · ? 键位</span>
       </div>
       {shortcutsOpen ? <CanvasShortcutsPanel onClose={() => setShortcutsOpen(false)} /> : null}
+      {/* S15-B 更新浮条：私有源有新版时提醒（关闭=本次会话不再提示；更新动作在插件面板确认） */}
+      {updateInfo !== null && updateDismissed === false ? (
+        <div className="update-banner nodrag">
+          <span>🆕 dsh-studio <b>{updateInfo.latest}</b> 可用（当前 {updateInfo.current}）</span>
+          <button
+            type="button"
+            title="到插件面板 → dsh-studio → 更新"
+            onClick={() => { notify('请在 插件面板 → dsh-studio → 点「更新」'); setUpdateDismissed(true) }}
+          >去更新</button>
+          <button type="button" title="本次会话不再提示" onClick={() => setUpdateDismissed(true)}>✕</button>
+        </div>
+      ) : null}
       {bindingAiId !== null ? (
         <ConversationBindPanel
           currentSessionInfo={currentSession(ctx)}

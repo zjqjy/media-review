@@ -107,6 +107,14 @@ export function deriveFlow(canvas) {
           mime: typeof node.mime === 'string' ? node.mime : '',
         },
       })
+    } else if (node.kind === 'link') {
+      // S15 网页链接卡：URL 粘贴/AI 挂链接 → iframe 实时预览
+      nodes.push({
+        id,
+        type: 'link',
+        position,
+        data: { url: typeof node.url === 'string' ? node.url : '' },
+      })
     } else if (node.kind === 'group') {
       const sized = Number.isFinite(node.width) && Number.isFinite(node.height)
         && node.width > 0 && node.height > 0
@@ -207,6 +215,10 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
       }
       if (typeof node.data?.mime === 'string' && node.data.mime !== '') entry.mime = node.data.mime
       doc.nodes[node.id] = entry
+    } else if (node.type === 'link') {
+      // S15 网页链接卡往返：url 非空才落盘（空壳不残留）
+      const url = typeof node.data?.url === 'string' ? node.data.url : ''
+      if (url !== '') doc.nodes[node.id] = { kind: 'link', url, ...position }
     } else if (node.type === 'group') {
       const entry = {
         kind: 'group',

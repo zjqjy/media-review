@@ -572,3 +572,10 @@
 - 方案 A:client paste 分流（file→host upload 上传建素材卡/text→便签;输入框聚焦不拦截;20MB 上限）+ host POST /studio/api/upload（raw body+x-filename,复用 import-asset 骨架）+ update-check.js（registry latest vs /studio/api/info 版本,1h 缓存）
 - 拆分:S15-A 粘贴链路 / S15-B 更新浮条 / S15-C 真机验证+0.3.0 发版
 - 背景:私域源 npm.embedai.top 已闭环（S14）,更新自检 fetch 匿名可读;发新版后 registry 版用户面板可见「更新可用」+画布浮条双通道提醒
+
+## [2026-11-29 23:55] 会话续: S15-A/B 落地 + 0.3.0 发布（C 用户实测中）
+- S15-A 粘贴链路: host POST /studio/api/upload（raw body+x-filename 头,落 01_素材/剪贴板/<时间戳>_<安全化名>,-n 防重,20MB 上限 413,文件名安全化防穿越）+ client 画布 paste 分流（输入框聚焦不拦截;file→上传建素材卡/http(s) URL→网页链接卡/纯文字→便签卡,落视口中心）;4 单测
+- 新增网页链接卡（LinkNode）: URL 粘贴或工具条「+ 网页」→ iframe 实时预览;跨站 X-Frame-Options 拒嵌不可探测→卡面常驻「浏览器打开/复制链接」兜底;graph.js link kind 往返（url 非空才落盘）
+- S15-B 更新自检: update-check.js（REGISTRY_URL 常量+latest 对比 isNewerVersion+1h 缓存 localStorage）;画布右上浮条「🆕 x.y.z 可用」→去更新引导面板（关=本会话不再提示）;2 单测
+- 0.3.0 发布: 门禁扫描零可疑→公网入源;262/262 测试绿
+- 待用户: 插件面板更新到 0.3.0→重启→三项粘贴实测（截图/URL/文字）
