@@ -365,6 +365,22 @@
 - 里程碑:T1 kind 修正(可提前热修)/T2 预览围栏/T3 整理约定+工具+晋升;施工排 S11 M4、S12 N1~N3 之后
 - 全局:S11(M2 done·M3 施工中·M4 排队)/S12(落盘待开工)/S13(落盘待开工);P18 三步全部有计划
 
+## [2026-11-29 15:20] 会话续: S11/M1 交付验收通过(lead 复核:157/157 绿+build 成功)
+- M1 子 agent(agent-9)交付:①host annotations 域(W3C 形状:target.artifactId+selector{start=句号,exact=句首hash,prefix,suffix}+body{type 删换评亮,value}+resolved;GET/POST/DELETE /studio/api/annotations,乐观 rev 409,host 补锚定) ②GET /studio/api/script-blocks(lib/script_md.js 内 JS 解析,未外调 python,分镜列可选) ③client stage-view.jsx 浮层(逐句四件套/口播-画面-分镜三列/进度/Esc/半透明对照按钮+Alt 透视/锚定三级回落) ④产物卡右键「逐句批注」入口
+- lead 复核:npm test 157/157 绿(新增 10 项)+npm run build 成功;plan.md 偏差记录:script-blocks 用 JS 解析替代外调 draft_blocks.py(合理,免进程开销)
+- 已知残留:宿主 MCP 实测待做(需运行中 DSH 实例)/Intl.Segmenter 兜底后置/评换行内编辑 UI 后置/双右键菜单并存待 M3 统一
+- 未 commit,与后续 M2~M4 攒批;下一步 M2 谱系递进链(待派)
+
+## [2026-11-29 16:00] 会话续: S13 开档(轻量澄清)——P18 收尾批
+- 范围两件:①产物回挂类型修正(P18-1,kind 推断/登记)②音轨阶段槽位(P18-10,成片止步无声版);按约定轻量澄清 1~2 问定案即落盘
+- R0-1 先问音轨槽位形态(独立阶段 vs compose 子步骤 vs 仅产物类型+引导);kind 修正策略确认题随后
+- 并行:S11/M2 施工中(workflow-274ce77010b14f54);S12 已落盘待开工
+
+## [2026-11-29 16:30] 会话续: S11/M2 交付验收通过(lead 复核 170/170 绿+build 成功)
+- M2 子 agent 交付:①挂回双挂法(原 AI 三级回查 origin.nodeId→连线→last-source;复制副本继承指令+会话续聊带 clonedFrom 徽章;新会话弹绑定面板走既有 agentPreset 下拉,未造重复端点) ②批注自动变本路要求(annotationsNoteOf 按句号排序/图示映射/200 字截断,实时组装不落盘;手写边注优先 mergeWireNote) ③链右生长(planNodeRightOf 碰撞下移;C9 一条线原则未动) ④host 新增 GET /studio/api/last-source
+- lead 复核:170/170 绿(+12 例)+build 成功(542.80 kB)
+- 残留入 M3:镜头卡 origin 持久化/lastSource per-session 化/双菜单收敛/mergeWireNote 差量合并;MCP 活体实测待宿主会话
+- 未 commit 攒批;下一步派 M3(右键菜单全量+用技能处理入口+注册表化收敛)
 ## [2026-11-29 17:20] 会话续: S11/M3 交付验收通过(lead 复核 192/192 绿+build 成功 562KB)
 - M3 子 agent 交付:①menu-registry.js 纯数据注册表(按元素类型声明动作,node 直跑可测)+统一菜单框架 StudioContextMenu(双菜单收敛,node-menu.jsx 删除) ②16 类动作×8 元素类型:锁定(四处同口径)/颜色标签/折叠/发给现有 AI/🔨用技能处理(8 技能选择器→自动建 AI 卡+绑技能+连线+可编辑预览)/diff 对比(host lib/diff.js 零依赖 LCS)/回滚(append-only 谱系,derivedFrom=被回滚卡)/打包移出容器/转 AI 指令/转本路要求/重跑上一轮/只读输入全貌/切预设(已绑置灰)/边注行内编辑/空白新建 ③host 三端点:open-path(登记校验三来源,未登记 403)/diff-artifacts/rollback-artifact;copy-path 与 presets-list 按实况走 client 通道未造重复端点
 - lead 复核:192/192 绿(+27)+build 成功;M1/M2 逻辑零改动,/studio/api/file 围栏未动
@@ -408,19 +424,109 @@
 - lead 复核:246/246(+18)+build 581KB+python 504 OK;发现 status.json 编辑产生重复键已重写干净
 - **P18 三步(S11/S12/S13)全部开发完成**:六个子 agent 串行,246 插件测试+504 python 测试全绿;S12+S13 改动未 commit 待用户统一复验入库
 
-## [2026-11-29 16:30] 会话续: S11/M2 交付验收通过(lead 复核 170/170 绿+build 成功)
-- M2 子 agent 交付:①挂回双挂法(原 AI 三级回查 origin.nodeId→连线→last-source;复制副本继承指令+会话续聊带 clonedFrom 徽章;新会话弹绑定面板走既有 agentPreset 下拉,未造重复端点) ②批注自动变本路要求(annotationsNoteOf 按句号排序/图示映射/200 字截断,实时组装不落盘;手写边注优先 mergeWireNote) ③链右生长(planNodeRightOf 碰撞下移;C9 一条线原则未动) ④host 新增 GET /studio/api/last-source
-- lead 复核:170/170 绿(+12 例)+build 成功(542.80 kB)
-- 残留入 M3:镜头卡 origin 持久化/lastSource per-session 化/双菜单收敛/mergeWireNote 差量合并;MCP 活体实测待宿主会话
-- 未 commit 攒批;下一步派 M3(右键菜单全量+用技能处理入口+注册表化收敛)
+## [2026-11-29 17:45] 会话续: 用户复验报 P20/P21 双问题,均已修
+- P20 阶段视图头部 ✕ 被顶右胶囊盖住/控制簇撞侧边栏开关:stage-view-head 控制簇全收左侧(✕ 最左/标题自然宽 44%/半透明对照 margin-right:auto 左聚),行尾留空给宿主固定件;规则=浮层行尾控制不放右上
+- P21 右键新建 AI 绑定不了会话:addAiNode 漏写 bindingAiIdRef.current,pickConversation 取 nodeId 得 null;修复=补 ref 写入,同型排查仅此一处漏
+- 两修均 246 绿+build 成功;顺带修 journal 三条错位条目(M1/M2/S13 开档)按时间序归位(教训:append-only 账本别用脚本 Sort 做行级手术)
+- 待用户重启复验:阶段视图头部布局+右键新建 AI 绑定全流程
 
-## [2026-11-29 16:00] 会话续: S13 开档(轻量澄清)——P18 收尾批
-- 范围两件:①产物回挂类型修正(P18-1,kind 推断/登记)②音轨阶段槽位(P18-10,成片止步无声版);按约定轻量澄清 1~2 问定案即落盘
-- R0-1 先问音轨槽位形态(独立阶段 vs compose 子步骤 vs 仅产物类型+引导);kind 修正策略确认题随后
-- 并行:S11/M2 施工中(workflow-274ce77010b14f54);S12 已落盘待开工
+## [2026-11-29 18:05] 会话续: 用户复验报 P22——视频播放没声音,已修
+- 根因:/studio/api/file 不支持 HTTP Range(恒 200 全量),浏览器 video 无法 seek+读不到尾部 moov/音轨元数据→静音(B 站下载 MP4 常例);元素层无 muted 排除
+- 修复:file 端点补 Range 支持(206+Content-Range+Accept-Ranges+区间流,坏头回退全量),无 Range 全量也补 Accept-Ranges+Content-Length;+2 例测试,fakeReq 测试基建补 headers
+- 复核:248/248 绿+build 成功
+- 待用户重启复验:视频播放有声音+进度条可拖
 
-## [2026-11-29 15:20] 会话续: S11/M1 交付验收通过(lead 复核:157/157 绿+build 成功)
-- M1 子 agent(agent-9)交付:①host annotations 域(W3C 形状:target.artifactId+selector{start=句号,exact=句首hash,prefix,suffix}+body{type 删换评亮,value}+resolved;GET/POST/DELETE /studio/api/annotations,乐观 rev 409,host 补锚定) ②GET /studio/api/script-blocks(lib/script_md.js 内 JS 解析,未外调 python,分镜列可选) ③client stage-view.jsx 浮层(逐句四件套/口播-画面-分镜三列/进度/Esc/半透明对照按钮+Alt 透视/锚定三级回落) ④产物卡右键「逐句批注」入口
-- lead 复核:npm test 157/157 绿(新增 10 项)+npm run build 成功;plan.md 偏差记录:script-blocks 用 JS 解析替代外调 draft_blocks.py(合理,免进程开销)
-- 已知残留:宿主 MCP 实测待做(需运行中 DSH 实例)/Intl.Segmenter 兜底后置/评换行内编辑 UI 后置/双右键菜单并存待 M3 统一
-- 未 commit,与后续 M2~M4 攒批;下一步 M2 谱系递进链(待派)
+## [2026-11-29 18:40] 会话续: 用户复验报 P25——胶囊遮挡 DSH 右缘按钮列(含侧边栏展开),已修
+- 探查:CDP 9222+node22 内置 WebSocket 写 DOM 探针(temp/dsh-probe.mjs)实锚——胶囊=插件自己的 .studio-switch(right:14px 占 x1292-1426),宿主右缘按钮列 x1384-1434(侧边栏展开/工具等)被正压
+- 修复:.studio-switch right 14→64px 左移让出宿主按钮列;探针复核胶囊新位 x1242-1376 与宿主列零重叠(留 8px)
+- 复核:0 fail+build 成功;排查通道沉淀=DOM 位置类问题 CDP 探针程序化实锚
+- 待用户重启复验:胶囊不再压侧边栏展开按钮
+
+## [2026-11-29 19:00] 会话续: P25-2 胶囊落点定案——用户拍板「顶栏下方」,定 top:158px
+- 首版 top:87px 被探针打回:宿主右缘工具列纵向延伸到 y150(x1398 actions),87px 处胶囊(x1292-1426)与 actions(x1398-1422,y126-150)交叠
+- 终版:top 158px(宿主列底 150+8)+right 14px——与顶栏(≤79)/右缘列(≤150)纵横向均零交叠,顶栏下专属空带;CDP 探针两轮实测支撑(顶栏 bottom=79 实锚)
+- 249 基线+build 成功;待用户刷新复验
+
+
+## [2026-11-29 19:10] 会话续: 开发进度盘点落账——S11/S12/S13 全完成 + P19~P28 复验修复十项
+- **代码状态**：S11(M1~M4)/S12(N1~N3)/S13(T1~T3) 全部开发完成并逐一 lead 复核；累计 249 插件测试 + 504 python 测试全绿，dist 585KB
+- **未入库**：S12+S13 开发 + P19~P28 复验修复（plugin/dsh-studio、.em 账本）全部在工作区未 commit——待用户复验通过后分批入库
+- **P19~P28 十项修复**（均有问题根因记录）：软飞坐标 / 浮层头部 / 右键新建绑定 / 视频无声(Range) / 容器卡缩放 / 系统打开降级 / 胶囊避让 / 删除撤销+连线重连 / 容器解散复活 / TDZ 崩溃
+- **排查通道沉淀**：CDP 9222 + node22 WebSocket 探针（DOM 坐标/异常捕获）两件套脚本落 temp，崩溃与布局类问题可程序化实锚
+- **胶囊落点（P25-3 进行中）**：用户截图红框指向「对话/轨迹 tab 行下方空白带」，正在按探针实测坐标重定位
+- 下一步：收尾胶囊定位 → 用户复验 → commit → /em verify s11/s12/s13 → 归档
+
+## [2026-11-29 19:20] 会话续: P25-3 胶囊定位落地——用户红框=「对话/轨迹 tab 行正下方」
+- 用户全景截图红框指向 tab 行下空白带;探针实测:标题行 bottom=79、tab 行(对话 x298/轨迹 x356) bottom=115、红框逻辑位 x≈567-733
+- 定位:top = chrome-top+92px(tab 行下 17px) + left:46% + translateX(-50%) → 1440 宽下胶囊占 x595-729 正落红框区;右缘宿主工具列(x1384+)完全避开
+- dist 构建产物已核验含新规则(position/top/left/transform);249 绿+build 成功
+- 注:探针读到 y198/x1292 为旧加载态,用户刷新后生效
+- 账本同步:state.md 重写(45/50 行,当前步骤=P19~P28 复验修复轮)、journal 补进度盘点条目(修复一次误替换 P25-2 标题的账本事故)
+
+## [2026-11-29 19:30] 会话续: P25-4 用户反馈「太下太大」→ 胶囊上收+缩小
+- 用户截图反馈:胶囊位置偏下、体积偏大(比 DSH 自己的 tab 显眼)
+- 调整:top chrome-top+92→**+46px**(y≈86-112,与对话/轨迹 tab 行同带,不再悬在行下方);尺寸 高28→24/字号12→11/padding 16→12/胶囊padding 3→2
+- 249 绿+build 成功;dist 规则原文核验(top+46px/left46%/transform);待用户刷新看效果
+
+## [2026-11-29 19:40] 会话续: P29 胶囊难看→降重量改单图标钮(用户征询设计意见)
+- 用户问「是不是不好看」——诚实答:不好看,三毛病=①撞名(胶囊写「对话」而左边就是宿主「对话」tab)②外来感(深色药丸塞进纯文字+下划线的宿主 tab 行)③挤位(把「轨迹」右侧 … 菜单顶开)
+- 改法:双词胶囊→单图标切换钮 24×24(对话视图 ▦=进工作台 / 工作台视图 ←=回对话,title 提示);位置保持 top+46px/left46%
+- 249 绿+build 成功;待用户刷新看观感
+
+## [2026-11-29 19:50] 会话续: P30 图标版仍不合格→改纯文字按钮+空白带居中
+- 用户反馈:「不知道是什么」(▦ 语义不明)+「视觉上还是感觉不居中」
+- 改法:①文案直白化——对话视图**「打开画布」**/工作台视图**「← 对话」** ②去壳——无背景/无边框/无阴影,12px 灰字+圆角 6px hover 微底,hover 亮字,贴近宿主 tab 文字观感 ③位置:left 46%→**60%**(header 空白带视觉中心:tab 右端≈x420 与右侧图标簇≈x1300 的中点≈x860=60%),垂直与 tab 行同基线
+- 249 绿+build 成功;用户仍不满则走 A 方案(彻底移出 header,画布工具栏内放返回钮)
+
+## [2026-11-29 20:00] 会话续: P31 用户定调——恢复双词胶囊但「样式要好看+居中」
+- 用户澄清:「不是…还是之前的好,不过样式要改好看且居中」→ 恢复「对话|工作台」双词分段控件
+- 视觉精修:磨砂分段控件(半透明深底 .82+blur8+细边 .09+双层柔影)、选中块=浅色渐变实底(#f7f8fa→#e6e8ec)+深字#16171a+内高光、未选=灰字#9aa0a6 hover 提亮、过渡 .15s;尺寸收敛(按钮 h22/字号11.5/padding12/胶囊 padding2)
+- 居中:left 46%→60%(header 空白带视觉中心:tab 右端≈x420 与右侧图标簇≈x1300 的中点≈x860),垂直与 tab 行同基线
+- 249 绿+build 成功;待用户刷新看观感(不满意则继续微调或走 A 方案)
+
+## [2026-11-29 20:10] 会话续: P31-b 胶囊居中修正——60%→50%
+- 用户反馈「不居中」;复盘:60% 是按「tab 右端↔右侧图标簇」几何中点算的,但视觉基准应是**内容面板/窗口中心**（聊天面板中心≈715 逻辑 ≈49.7%）
+- 修正:left 60%→**50%**(translateX(-50%) 真居中),垂直基线不变(y≈86-110);dist 核验 left:50%
+- build 成功;待刷新复验
+## [2026-11-29 18:55] 会话续: 用户复验报 P26 双问题——删除撤销+连线重连,已修
+- 删除撤销(务实版):最近 20 步内存栈,Ctrl+Z 恢复(清墓碑+加回+persist);覆盖四删除入口;输入框聚焦不抢键;完整 undo 留后置池
+- 连线重连:xyflow v13 onReconnect 内建拖端点换目标;旧组合进边墓碑防回流+新组合清墓碑放行;两端亮脏点+persist
+- 键位浮层补 Ctrl+Z/拖端点两行;249 绿+build 成功
+- 待用户重启复验:误删后 Ctrl+Z 恢复/连线拖端点重连
+
+## [2026-11-29 18:40] 会话续: P28 插件崩溃无入口——TDZ 重演(M2 同型),已修
+- 用户重启后插件崩,入口没了;CDP 崩溃探针(temp/dsh-crash-probe.mjs)抓实锤:Cannot access 'Ke' before initialization
+- 根因:P26 撤销栈块(snapshotDeletion/undoDelete)插在 deleteEdgeById 后,而 onEdgesDelete/onNodesDelete/deleteNodeById(声明在前)的 deps 立即求值 snapshotDeletion→TDZ;**M2 真凶同型第二犯**
+- 修复:撤销栈块上移到首引用者之前(声明 L324<首引 L346 断言核验);249 绿+build 成功
+- 规则升级:canvas.jsx deps 引用新符号时声明块必须在全部引用者之前,写完即断言声明序;崩溃探针脚本沉淀(temp/dsh-crash-probe.mjs)
+
+## [2026-11-29 18:45] 补账: P27 容器解散后复活——已修(与 P28 同批交付)
+- 用户复验报:解散容器后又出现(2s 轮询回来);根因=dissolveContainer 移除容器节点没记墓碑(mergeCanvas 并集并回;P16 删除复活家族第三例)
+- 修复:dissolveContainer 对被解散容器记 deletedNodesRef 墓碑;249 绿+build 成功(与 P28 修复同构建)
+- 待用户重启复验:插件恢复挂载(入口回来)+解散容器不再复活+Ctrl+Z/连线重连/容器缩放等累积项
+
+## [2026-11-29 18:20] 会话续: 用户复验报 P23——容器不能缩放/卡内重叠/卡片不能拉宽,已修
+- 修复:①全卡型右下角缩放把手(横向改 data.cardWidth,graph 双侧 round-trip 非默认不落盘,卡根 style 覆盖 CSS 默认宽) ②GroupNode 右下角把手横纵向改 node.style.width/height(容器尺寸往返链路早已在,补 UI 入口) ③拖动中 resizeNodeLocal 只改本地,松手 commitCanvas 一次落盘 ④把手自省式(mousedown 从 RF wrapper 取 data-id+实测宽高,调用点零参数)
+- 复核:249/249 绿(+1 round-trip)+build 成功
+- 待用户重启复验:容器拉大后视频卡不再重叠、卡片拉宽内容自适应
+
+## [2026-11-29 18:35] 会话续: 用户复验报 P24——「在系统中打开」报宿主不支持,已修
+- 根因:openInShell 动态 import('electron') 拿不到 shell 直接 503,无降级;pick_file/pick_directory 同款写法能用是因为有 PowerShell 降级链,M3 新写时漏配
+- 修复:electron shell 不可用降级 explorer /select,"路径"(spawn detached)——打开目录并选中文件;登记围栏不变;测试断言 503→200 同步
+- 复核:249/249 绿+build 成功
+- 待用户重启复验:右键「在系统中打开」→ 资源管理器打开并选中文件
+
+## [2026-11-29 19:10] 会话续: 用户复验报 P29/P30/P31——连线端点抓不住/框选 Delete 无效/视频产物没有挂到 AI,三连修
+- P29 根因(CDP DOM 探针实锤):重连锚点在 DOM(r=10 flow px 随缩放),52% 缩放屏显抓取半径 ~5px+无任何视觉提示;用户抓到的是端口把手=起新线不是重连 → reconnectRadius 10→24(canvas_keys 单一来源)+hover 橙色圆环显形+onConnect 同 pair 防重
+- P30 根因(xyflow v13 getElementsToRemove 源码实锤):以 onBeforeDelete 返回值为准,DELETABLE_TYPES 漏 artifact/group → 框选产物/容器 Delete 全哑;hover 🗑 却能删=口径漂移 → artifact 进可删集+容器随删=解散语义(node.selected 区分显式选中/自动带入,未选成员解放回绝对坐标,两端都活的边保留)+产物右键补「删除」
+- P31 根因:挂回菜单 when 绑 annotatable(批注口径)顺带藏掉媒体产物 → 新 hangable 口径(一切产物+镜头卡),批注/对比仍守文本口径
+- 复核:249/249 绿+build 成功;CDP 刷新页面复核新 bundle 已装载(edgeupdater:hover 规则进 CSSOM)
+- 待用户复验:抓连线端点外圈橙色圈拖到别的卡=重连;框选(含产物/容器)Delete 可删(Ctrl+Z 可撤);视频产物右键有「挂回原 AI/挂到新 AI」
+
+## [2026-11-29 19:45] 会话续: 用户复验报 P32/P33——镜头卡不能删/分节名逐卡重复太吵,两连修
+- P32 根因:镜头卡被当「脚本管理一等公民」全域保护,实际只是逐字稿映射卡(摘卡不动画稿,episode 档案在 host 侧) → shot 进 DELETABLE_TYPES+deleteNodeById 放行+ShotNode 挂 🗑+右键删除换掉禁用提示;复制仍不给;墓碑+Ctrl+Z 覆盖
+- P32 顺带修正 P30 真删集口径:一版跟着 xyflow 扩大集走(不看 selected)会「只删容器带走全部成员」→ 改为真删集只认显式选中节点,未选中成员解放保命
+- P33:卡头分节名剥离时间区间+12 字截断(sectionShort),全文进 tooltip;「未设计」占位 14px→4px 瘦身
+- 复核:249/249 绿+build 成功;CDP 刷新复核新 bundle 已装载(design-empty 瘦身规则进 CSSOM)
+- 待用户复验:镜头卡 hover 🗑/右键删除/Delete 键均可删(Ctrl+Z 可撤);卡头只剩「R01 第 1 拍·冷开场」短分节(悬停看全文);未设计收成一行
+

@@ -253,3 +253,130 @@
 - 坐标语义沉淀:**容器=圈住既有产物的视觉分组;递进链永远在容器外以绝对坐标生长**
 
 **残留观察**:副本绝对位可能与容器视觉重叠(容器足够宽时)——落位引擎只做矩形防撞,不做「避让容器边框」,真流线再验若仍观感不佳,升级为「容器右侧外推」。
+
+## P20 阶段视图头部 ✕ 被顶右胶囊盖住/控制簇撞侧边栏开关(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:阶段视图(半透明对照态)右上角 ✕ 关闭按钮消失;头部控制(进度/半透明对照/✕)与 DSH 顶右「对话|工作台」胶囊、侧边栏开关挤在一处互相遮挡。
+
+**根因**:stage-view-head 用 flex 排列,✕ 排行尾=视口右上角——正是 DSH 顶右胶囊的固定区(胶囊层级高于浮层 310);且「控制放右侧」本身会挡侧边栏开关(用户点名右侧不可放)。
+
+**修复(246 绿+build 成功)**:头部控制簇全部收左侧——✕ 移到最左、标题改自然宽(max-width 44% 省略)、半透明对照按钮 margin-right:auto 左聚;行尾整段留空给胶囊/侧边栏。规则沉淀:**浮层类 UI 的行尾控制不放右上,右上属宿主固定件**。
+
+## P21 右键新建 AI 节点绑定不了会话(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:右键空白→新建 AI 处理器→弹绑定面板→选「新建会话/绑当前会话/已有会话」→绑定不生效(卡仍未绑定)。
+
+**根因(代码实锤)**:`addAiNode` 只调 `setBindingAiId(id)` **漏写 `bindingAiIdRef.current = id`**——面板提交时 `pickConversation` 从 ref 取 nodeId,取到 null → `node===undefined` → 返回「AI 元素不存在」。ref/state 双轨加固时 addAiNode 被漏改(M3 重构内联了 setBindingAiId,没走 openBindPanel 双件套)。
+
+**修复(246 绿+build 成功)**:addAiNode 补 `bindingAiIdRef.current = id`。同型排查:openBindPanel 两件都做✓/hangBackAi 走 openBindPanel✓/runWithSkill 走 openBindPanel✓——仅此一处漏。
+
+## P22 素材/产物视频播放没声音(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:画布上播放对标视频(B 站下载)没有声音。
+
+**根因(代码实锤)**:`/studio/api/file` 流式服务**不支持 HTTP Range**——恒 200 全量从 0 开始 pipe。浏览器 `<video>` 无法发起 Range 请求时:①进度条 seek 失效 ②**moov box 在文件尾/多音轨封装的 MP4(B 站下载常例)读不到音轨元数据 → 音频解码器初始化失败 → 静音**(画面轨渐进可播所以有画面)。video 元素本身无 muted(排除元素层),createReadStream 原样转发不剥轨(排除服务端剥轨)。
+
+**修复(248 绿+build 成功)**:file 端点补 Range 支持——解析 `Range: bytes=start-end` → `206 Partial Content`+`Content-Range`+`Accept-Ranges: bytes`+区间流;无 Range 全量响应也补 `Accept-Ranges`+`Content-Length`;越界/坏头回退全量。新增 2 例测试(区间流实拍/开区间到尾/全量头断言);fakeReq 测试基建补 headers 对象。
+
+## P23 容器太小不能缩放、卡内重叠、卡片不能拉大拉小(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:①容器(打包素材组)尺寸固定不能拉大拉小,视频卡在容器里互相重叠 ②希望所有元素窗口都能自由缩放。
+
+**修复(249 绿+build 成功)**:
+- **卡片缩放**:所有卡型(镜头/AI/便利贴/文本/素材/产物)右下角加缩放把手(.nodrag 不触发卡拖)——横向拖改卡宽(data.cardWidth,高度随内容自适应);graph.js cardFlagsOf+flowToCanvas 双侧 round-trip(非默认不落盘);卡根 style 用 cardWidthStyle 覆盖 CSS 默认宽
+- **容器缩放**:GroupNode 右下角把手横纵向拖写 node.style.width/height(canvas JSON width/height 往返链路早已存在,补 UI 入口)
+- **性能**:拖动中 resizeNodeLocal 只改本地(每帧 PUT 不可接受),松手 commitCanvas 一次落盘
+- **实现技巧**:把手自省式——mousedown 从最近 .react-flow__node wrapper 取 data-id 与实测宽高,调用点零参数;+1 例 round-trip 测试
+- 语义:容器=视觉分组可自由缩放;卡缩放只改宽(高度内容自适应防裁切)
+
+## P24 「在系统中打开」报宿主不支持(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:产物卡右键「在系统中打开」→ toast「当前宿主不支持在系统中打开文件」。
+
+**根因(代码实锤)**:`openInShell` 动态 `import('electron')` 在当前宿主环境拿不到 shell(ESM interop/宿主注入方式差异),而它**没有降级路径**直接 503——对比 pick_file/pick_directory 同款 electron 导入写法一直能用,是因为它们都带 PowerShell 降级链,open-path 是 M3 新写时漏配降级。
+
+**修复(249 绿+build 成功)**:electron shell 不可用时降级 **explorer /select,"路径"**(spawn detached 脱钩)——Windows 原生打开所在目录并选中文件,对标场景比 openPath 更好用(直接看到文件在哪)。登记围栏校验不变(未登记照旧 403)。既有测试断言同步更新(503→200+ok:true)。
+
+## P28 插件崩溃无入口(2026-11-29,用户复验报,**已修**)——M2 TDZ 教训重演
+
+**现象**:重启 DSH 后插件崩溃,连工作台入口都没有(canvas-wrap 不挂载)。
+
+**根因(CDP console 实锤)**:`ReferenceError: Cannot access 'Ke' before initialization`——P26 把撤销栈块(snapshotDeletion/undoDelete)插在了 deleteEdgeById **之后**,而 onEdgesDelete/onNodesDelete/deleteNodeById(声明在其**之前**)的 deps 数组**立即求值** snapshotDeletion → TDZ。**与 M2 真凶(deleteNodeById deps 引用后声明的 notify)完全同型**——deps 数组立即求值,声明顺序=生死线。
+
+**修复(249 绿+build 成功)**:撤销栈块整体上移到首个引用者之前(snapshotDeletion 声明 L324 < 首次引用 L346,行号断言核验);崩溃探针通道=CDP 9222 + node22 内置 WebSocket 抓 Runtime.exceptionThrown,插件崩溃不再要用户截图。
+**规则沉淀(二次犯,升级为硬约束)**:canvas.jsx 内任何 useCallback/useEffect 的 deps 引用新声明的符号时,声明块必须放在全部引用者之前——写完即用 node 脚本断言声明序,或干脆新块一律插在 refs 声明区之后、首个消费者之前。
+
+## P27 容器解散后复活(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:「解散容器」后,容器虚线框+成员组合又出现(2s 轮询后回来)。
+
+**根因(代码实锤)**:`dissolveContainer` 移除容器节点时**没记节点墓碑**——mergeCanvas 并集语义下 host 旧态容器被并回复活。同族对照:removeFromContainer 的 lastMember 路径早有墓碑,解散路径漏了(P16 删除复活家族第三例:节点复活/边删除复活/容器复活)。
+
+**修复(249 绿+build 成功)**:dissolveContainer 对每个被解散容器 `deletedNodesRef.current.set(group.id, Date.now())`(显式解散=删除意图,进墓碑 5 分钟过期)。
+
+## P25 「对话|工作台」胶囊遮挡 DSH 右缘按钮列(含侧边栏展开按钮)(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:顶右胶囊(对话|工作台)压住 DSH 宿主右缘一列按钮(侧边栏展开/工具等),点不到。
+
+**根因(CDP DOM 探针实锤)**:胶囊=.studio-switch(**插件自己的组件**,非宿主 UI),right:14px 时占 x1292-1426/y52-88;宿主右缘按钮列 x1384-1434/y50-150(acoR2W_iconButton/mOxcpG_chevron/_4EiRdG_tool/_actions 等)——正压。历史:胶囊原居中位压画布 toolbar 才挪右上,结果撞上宿主列——顶右这块地盘上宿主按钮列是「钉子户」。
+
+**修复(249 绿+build 成功)**:.studio-switch `right: 14px → 64px`(左移 50px 让出宿主按钮列);CDP 探针复核:胶囊新位 x1242-1376,与宿主列(1384+)零重叠留 8px 间隙。
+**排查通道沉淀**:CDP 9222 + node22 内置 WebSocket 写 Runtime.evaluate 探针脚本(temp/dsh-probe.mjs),DOM 位置类问题可程序化实锚,不再靠猜。
+
+## P26 误删除无法撤销 + 连线不能拖端点重连(2026-11-29,用户真流线复验报,**已修**)
+
+**现象**:①误删节点/连线后 Ctrl+Z 无效(撤销原在 plan-v3 后置池) ②连线连错了只能删了重连,想直接拖端点换目标。
+
+**修复(249 绿+build 成功)**:
+1. **删除撤销(务实版)**:最近 20 步删除类操作内存栈,Ctrl+Z(⌘+Z) 恢复——清墓碑+原样加回+persist;覆盖全部四个删除入口(hover 删/Delete 键批量删节点+关联边/删边/边×按钮);输入框聚焦不抢键;完整 undo(含移动/缩放/重连历史)仍留后置池
+2. **连线重连**:xyflow v13 内建 `onReconnect`——选中连线拖端点换目标;旧组合进边墓碑(防 host 回流复活旧线)+新组合清墓碑放行(与 onConnect 同语义),N1 两端 AI 卡亮脏点+persist
+3. 键位浮层补 Ctrl+Z/拖端点重连两行
+
+## P29 连线拖端点重连实际抓不住（P26 的回归实锤）(2026-11-29,用户复验报「还是不可以自由拉动,连上了就不可以连别的地方」,**已修**)
+
+**现象**:连线连上后想拖端点换目标,抓不住/没反应;抓把手拖出来的是新线不是重连。
+
+**根因(CDP DOM 探针实锤)**:xyflow 重连锚点(`.react-flow__edgeupdater` 圆圈)**在 DOM 里**(11 条边 22 个锚点,配置没错),但锚点半径 r=10 是 **flow 像素、随缩放屏显**——用户当时缩放 52%,屏显抓取半径只有 ~5px;且圆心正被节点把手 div(节点层压边层)盖住一半,elementFromPoint 采样:圆心=锚点本身,+8px 就命中 edge-interaction(选线)/pane/把手。**结论:不是没实现,是实现后没有任何视觉提示+抓取区小到不可用**;用户实际抓到的是端口把手→起新连线(onConnect),旧线纹丝不动=「连上了就不可以连别的地方」体感。
+
+**修复(249 绿+build 成功,CDP 刷新复核新 bundle 已装载)**:
+1. `reconnectRadius: 10→24`(进 canvas_keys.js 单一来源,CANVAS_INTERACTION.reconnectRadius)——52% 缩放下屏显半径 ~12.5px 可抓;锚点在边层(节点层之下),放大不挡卡片只影响线层空白区
+2. hover 显形:锚点 hover 浮现橙色圆环+浅橙填充(style.css)——平时隐形无提示是发现不了的根源
+3. onConnect 防重:同 pair 已有连线时轻提示挡回,不再并出第二条平行线加重「连不上」困惑(重连走 onReconnect 不经这里)
+
+## P30 框选多个元素点 Delete 删不掉(2026-11-29,用户复验报,**已修**)
+
+**现象**:框选一堆卡(产物卡/容器)按 Delete/Backspace,毫无反应。
+
+**根因(xyflow v13 源码实锤)**:`getElementsToRemove` **以 onBeforeDelete 返回值为准**——而 selectDeletable 的 DELETABLE_TYPES 只放行 sticky/text/asset/ai,**artifact/group 全被过滤**→ 框选产物卡/容器时返回空集=什么都不删。对比:产物卡 hover 🗑 一直在删(deleteNodeById 无 artifact 挡),Delete 键却被 selectDeletable 挡住——同一张卡两条删除入口一个能删一个哑巴,纯属口径漂移不是设计保护。
+
+**修复(249 绿+build 成功)**:
+1. artifact 进 DELETABLE_TYPES(与 hover 🗑 同口径);镜头卡/成品段/锁定卡保护不变
+2. **容器随删=解散语义**:xyflow 会把选中容器的未选中成员自动并入删除集,onBeforeDelete 借 node.selected 区分「显式选中」(照删)与「容器自动带入」(解放回绝对坐标保命,含镜头卡——容器删了不能留悬空 parentId);边同理:选中边/触到删除点的边照删,两端都活(解放成员)的边保留——删容器不扯断成员的线
+3. 右键菜单产物组补「删除」(走 deleteNodeById,墓碑+撤销栈全覆盖);不给「复制」(同 rel 两张卡无意义)
+
+## P31 视频/媒体产物右键没有「挂到 AI」(2026-11-29,用户报「这里为什么没有挂到ai」,**已修**)
+
+**现象**:视频产物卡(含容器内)右键菜单只有 发给现有 AI/用技能处理/回滚/晋升…,没有「挂回原 AI(复制副本)/挂到新 AI(新会话)」;文本产物卡有。
+
+**根因**:挂回菜单两项的 `when` 绑在 `annotatable`(逐句批注口径=text/transcript/镜头卡)上——媒体产物 annotatable=false 顺带把挂回也藏了。S11/M2 设计本意挂回是「谱系递进链」通用能力(产物→AI′→v2 不限类型),绑定批注口径是迁移时的顺手误伤。
+
+**修复(249 绿+build 成功)**:注册表新 `hangable` 口径(一切产物卡+镜头卡),挂回双挂法改挂 `when: env.hangable`;逐句批注/与上一版对比仍守文本口径不变。原 AI 找不到时挂回复制副本照旧置灰给提示。
+
+## P32 镜头卡(R01/R02…)不能删除(2026-11-29,用户复验报「这个为什么不可以删除」,**已修**)
+
+**现象**:画布上的镜头卡(逐字稿映射卡)没有任何删除入口——hover 无 🗑、右键只有「镜头卡由脚本管理」禁用提示、Delete 键也不认。
+
+**根因(设计口径过时)**:S11 把镜头卡当「脚本管理的一等公民」全域保护(deleteNodeById 挡回+菜单禁用提示+DELETABLE 排除)。但镜头卡实际只是**逐字稿在画布上的映射卡**——episode 逐字稿/设计卡档案/批注都在 host 侧,摘卡不动画稿;换稿或工具写卡(studio_write_card 画布缺卡自动补建)时按需重建。保护误伤「清理测试逐字稿卡」这类正当诉求。
+
+**修复(249 绿+build 成功,CDP 刷新复核新 bundle 已装载)**:
+1. shot 进 DELETABLE_TYPES+deleteNodeById 放行(只挡锁定);ShotNode 挂 hover 🗑;右键删除替换「由脚本管理」禁用提示;复制仍不给(同 rxx 两张卡无意义)
+2. 删除=记节点墓碑(5 分钟防回流)+关联边随删+Ctrl+Z 可撤;逐字稿本体不动
+3. **顺带修正 P30 真删集口径**(自查发现的实现偏差):P30 一版跟着 xyflow 的扩大集走(selectDeletable 不看 selected 标记)→「只删容器」会把自动并入的未选中成员一起带走;改为**真删集只认显式选中(node.selected===true)**的节点,未选中成员走解放逻辑保命——与 P30 账面语义(解散保命)真正对齐
+
+## P33 镜头卡分节名逐卡重复整串太吵(2026-11-29,用户复验报「R什么ai一下子写这么多好难看要像合适的方式」,**已修**)
+
+**现象**:R01/R02/R03…每张镜头卡头都重复整串分节名「第 1 拍·冷开场(0:00–0:31)」——逐卡复读时间区间+长分节名,三张卡堆一起视觉噪音大;「未设计」占位虚线框又高又空。
+
+**修复(249 绿+build 成功)**:
+1. 卡头分节降噪:剥离尾部时间区间+超 12 字截断加省略号(sectionShort),完整分节名进 header tooltip 悬停可见——骨架信息留卡面,全文不丢
+2. 「未设计」占位瘦身:14px 上下 padding→4px+12px 字号,大虚线框收成一行提示条,卡片整体矮一截
