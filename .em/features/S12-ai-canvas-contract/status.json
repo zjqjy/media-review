@@ -1,15 +1,16 @@
 {
   "step": "S12",
   "name": "P18 中段：AI 画布感知契约（脏标记+现拉+图卡 / 查询工具+阶段资产包 / 鼠标键盘重映射+死区修复）",
-  "status": "planned",
+  "status": "dev-done",
   "branch": "feature/dsh-studio",
   "discussion_id": "20261129-ai-canvas-contract",
   "plan": "plan.md",
-  "milestone": "N1",
+  "milestone": "verify",
   "milestones": {
-    "N1": "pending（脏标记+现拉+图卡组装）",
-    "N2": "pending（studio_get_canvas 查询工具+阶段资产包注入）",
-    "N3": "pending（鼠标键盘重映射+拖动死区修复）"
+    "N1": "done（211/211 绿+build 成功；脏标记 12 挂点+作者排除防自脏/图卡段=链上位置+输入摘要谱系+其余节点清单/输入全貌浮层展示；发送即熄灯，内存态）",
+    "N2": "done（225/225 绿+build 成功；studio_get_canvas 工具（50 节点预算+focus 邻域）/五份阶段资产包+通用包/删 stageMode 二判断硬编码，意图优先文案保留）",
+    "N3": "done（228/228 绿+build 成功；键位重映射=左键框选+空格/中键平移+滚轮缩放+Del 删（顺带修 pane 右键被 panOnDrag 数组吞的隐性 bug）；死区修复=补卡头把手+nodrag 精确化；? 键键位浮层；复验清单 9 项在报告）",
+    "verify": "pending（宿主真流线复验：N3 报告 9 项交互清单+脏点/图卡/资产包走查 → /em verify s12 → 分批 commit）"
   },
   "r0": {
     "S12-R0-1": "已答（过图确认）：注入时机=A 脏标记+按需现拉；否决 B 变更即推（刷屏+token×N）与 C 手动同步钮（靠记性）",
@@ -20,7 +21,7 @@
   "r0_summary": "已确认（2026-11-29）：三件=感知契约（脏标记+现拉+图卡+查询工具）/prompt 资产包/交互重映射；验证=脏点+现拉最新态+交互四件+资产包注入",
   "prerequisite": "已完成：仓库调研初报（n8n 运行时拉取/NodeTool stale-flag+实体描述符/tldraw make-real 已闭源/ComfyUI typed-slot）",
   "updated": "2026-11-29",
-  "stage": "planned",
+  "stage": "dev-done",
   "feature": "S12-ai-canvas-contract",
   "parent": "P18 拆分三步（困难→简单）"
 }

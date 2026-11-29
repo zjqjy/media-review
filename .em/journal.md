@@ -385,6 +385,29 @@
 - lead 复核:197/197 绿+build 成功;problem-log P19/HVR R3/state 阻塞项已记
 - 待用户重启复验:挂回落位应贴产物右侧;顺带验回滚卡与工具产物落位同口径
 
+## [2026-11-29 19:10] 会话续: S12/N1 交付验收通过(lead 复核 211/211 绿+build 成功)+用户需求确认「zcode 干活+DSH 画布驾驶舱」
+- N1 子 agent 交付:①脏标记 dirtyAiIdsOf(出入边关联/作者排除防刚处理完自脏/批注增改映射)+12 变更挂点 ②图卡段 buildGraphCard(链上位置/输入摘要 200 字+谱系 v2←v1/其余节点≤20,【总要求】前注入,浮层左栏可见) ③发送即熄灯(内存态,发送前现拉兜底)
+- lead 复核:211/211 绿(+35)+build 570.61 kB;M1~M3 行为零改动
+- 用户场景确认:平常 zcode 有免费额度,做视频想用 zcode 干活,人在 DSH 画布批注决策——方案=画布协作卡(路由+curl 示例+红线:episode 只走 HTTP 不盘改),zcode 领活即读;S12 后可升级 studio-mcp 薄壳;待用户点头写卡
+- 下一步:派 S12/N2(studio_get_canvas+阶段资产包注入删 stageMode 硬编码)
+
+## [2026-11-29 19:40] 会话续: S12/N2 交付验收通过(lead 复核 225/225 绿+build 成功 576KB)
+- N2 子 agent 交付:①studio_get_canvas 工具+GET /studio/api/canvas-graph(全图摘要/focus 一跳邻域/50 节点预算/谱系批注统计轮次全量) ②五份阶段资产包(research/outline/script/cards/compose,五件套=阶段说明/术语表/产物规范/该连的图/常见歧义,段尾意图优先+指引调 studio_get_canvas)+通用包兜底 ③删 stageMode 二判断硬编码尾部(canvas.jsx 二分支+bridge.js 四分支文案绝迹),段位=素材技能段后回写定位前
+- lead 复核:225/225 绿(+14)+build 成功;旧文案 4 包态×2 路径断言绝迹
+- 残留:多阶段 active 取流水线先/storyboard 等四阶段无包回通用/预算只按节点数;未 commit 攒批
+- 下一步:派 S12/N3(鼠标键盘重映射+拖动死区修复)——S12 收官件
+
+## [2026-11-29 20:10] 会话续: S12/N3 交付验收通过(lead 复核 228/228 绿+build 579KB)——S12 三里程碑全齐
+- N3 子 agent 交付:①键位重映射(xyflow v13 源码核实):左键框选保留/空格+拖平移(panActivationKeyCode)/中键拖平移(含卡片上方)/滚轮缩放/Del 删除(输入框聚焦防护);顺带修隐性 bug=panOnDrag 数组含 2 时 pane 右键菜单被吞 ②死区修复(P18-5 病根=xyflow v13 拖拽 filter 只认 .nodrag 类):sticky/text 补卡头把手/折叠条容器头恢复可拖/AI 卡 mini-row 与输出区恢复可拖/视频音频控件精确 nodrag;? 键键位浮层 ③canvas_keys.js 键位单一来源常量
+- lead 复核:228/228 绿(+3)+build 成功;复验清单 9 项在报告(交互多需活体实测)
+- 残留:空格+拖在卡片上方=拖卡非平移(xyflow 原生语义,全 Figma 化需自实现,本步按原生交付)
+- **S12 开发完成**:N1~N3 全 done;待用户真流线复验→/em verify s12→分批入库;下一步派 S13 T1~T3(轻量批)
+
+## [2026-11-29 20:40] 会话续: S13 T1~T3 交付验收通过(lead 复核 246/246+504 绿+build 581KB)——P18 三步全部开发完毕
+- S13 子 agent 交付:①T1 kind 硬推断纠正(lib/artifact_kind.js 扩展名映射表,静默纠正带 corrected:true,transcript 语义类保留) ②T2 预览登记表围栏(registeredAllowlistOf 三来源精确匹配放行绝对路径,表外 403;顺带修相对路径素材误判) ③T3 三层身份约定落 lib/asset_organizer.js+organize-asset 端点(挪文件+登记一体,成品目录拒写 403)+promote-artifact 端点(copyFile 保 02 原件不断 M4 链路,promotedFrom append-only)+右键「整理到…」/「📤 晋升」入口
+- lead 复核:246/246(+18)+build 581KB+python 504 OK;发现 status.json 编辑产生重复键已重写干净
+- **P18 三步(S11/S12/S13)全部开发完成**:六个子 agent 串行,246 插件测试+504 python 测试全绿;S12+S13 改动未 commit 待用户统一复验入库
+
 ## [2026-11-29 16:30] 会话续: S11/M2 交付验收通过(lead 复核 170/170 绿+build 成功)
 - M2 子 agent 交付:①挂回双挂法(原 AI 三级回查 origin.nodeId→连线→last-source;复制副本继承指令+会话续聊带 clonedFrom 徽章;新会话弹绑定面板走既有 agentPreset 下拉,未造重复端点) ②批注自动变本路要求(annotationsNoteOf 按句号排序/图示映射/200 字截断,实时组装不落盘;手写边注优先 mergeWireNote) ③链右生长(planNodeRightOf 碰撞下移;C9 一条线原则未动) ④host 新增 GET /studio/api/last-source
 - lead 复核:170/170 绿(+12 例)+build 成功(542.80 kB)
