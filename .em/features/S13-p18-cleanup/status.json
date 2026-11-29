@@ -1,15 +1,17 @@
 {
   "step": "S13",
   "name": "P18 收尾批：kind 修正（可提前热修）+ 预览登记表围栏 + 素材整理三层约定/工具/晋升制（音轨阶段已撤销）",
-  "status": "planned",
+  "status": "dev-done",
   "branch": "feature/dsh-studio",
   "discussion_id": "20261129-p18-cleanup",
   "plan": "plan.md",
-  "milestone": "T1",
+  "milestone": "verify",
   "milestones": {
-    "T1": "pending（kind 修正·host 扩展名硬推断纠正·可提前热修）",
-    "T2": "pending（预览登记表围栏：已登记绝对路径放行，表外照旧 403）",
-    "T3": "pending（素材整理三层约定+登记感知工具+晋升一等动作）"
+    "T1": "done（kind 硬推断纠正：扩展名映射表+静默纠正带 corrected:true；transcript 语义类保留；246/246 绿）",
+    "T2": "done（预览登记表围栏：已登记绝对路径三来源精确匹配放行，表外 403；顺带修相对路径素材误判）",
+    "T3": "done（三层身份约定落 lib+organize-asset 端点（挪文件+登记一体，成品目录拒写 403）+promote-artifact 端点（copyFile 保 02 原件，M4 链路不断）+右键「整理到…」/「📤 晋升到成品目录」入口；504 python 绿）",
+    "音轨阶段": "撤销（R0-1 用户裁定：口播走画布通用流程）",
+    "verify": "pending（宿主复验：外部素材预览/整理不断链/晋升后 get_episode 可见 → /em verify s13 → 分批 commit）"
   },
   "r0": {
     "S13-R0-1": "已答：音轨阶段**不加**（用户裁定）——口播录音走画布通用流程；P18-10 撤销",
@@ -20,7 +22,7 @@
   },
   "r0_summary": "已确认（2026-11-29「可以S13」）：三件活=kind 修正/预览登记表围栏/整理约定+工具+晋升制；音轨撤销",
   "updated": "2026-11-29",
-  "stage": "planned",
+  "stage": "dev-done",
   "feature": "S13-p18-cleanup",
   "parent": "P18 拆分三步（困难→简单）"
 }

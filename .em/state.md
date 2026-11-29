@@ -5,16 +5,15 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S11-stage-interaction ✅ 开发完成·待真流线复验**（M1~M4 四子 agent 串行交付逐一复核：192 插件测试+504 python 测试全绿；改动未 commit）∥ S12-ai-canvas-contract 📋 计划落盘·待开工 N1（R0 四问定稿）∥ S13-p18-cleanup 📋 计划落盘·三件定稿（待开工排 S12 后；T1 kind 可提前热修）∥ S10-dsh-studio 🔄 收官段（contract v3 已入库 bd53168，待用户真流线复验+合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S11 ✅ S12 ✅ S13 ✅ 开发全部完成·统一待真流线复验**（S11 M1~M4 / S12 N1~N3 / S13 T1~T3，六个子 agent 串行交付逐一复核：246 插件测试+504 python 测试全绿；S12+S13 改动未 commit）∥ S10-dsh-studio 🔄 收官段（contract v3 已入库 bd53168，待用户真流线复验+合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-11-29
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S11 真流线复验（用户）**：按 plan.md 验收脚本走查（浮层逐句批注→挂回→v2 自动连线→diff/回滚→右键全量→素材回收/剪辑交接）→ /em verify s11 → 分批 commit 入库（M1~M4 改动全在工作区）
-2. **S12 待开工 N1**：计划已落盘（plan.md：N1 脏标记+现拉+图卡 / N2 查询工具+资产包 / N3 交互重映射+死区），排 S11 后
-3. **S13 待开工 T1**：计划已落盘（kind 修正/预览登记表围栏/素材整理三层约定+晋升制；T1 可提前热修），排 S12 后
-4. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
-5. S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
+1. **S11/S12/S13 统一真流线复验（用户）**：S12 复验清单见 N3 报告 9 项交互+S12 plan 验收脚本；S11 plan 验收脚本；S13 三件（外部素材预览/整理/晋升）→ 各自 /em verify → commit（S12+S13 改动在工作区未入库）
+2. **S12/S13 已开发完成**（N1~N3 / T1~T3 全 done，见各自 status.json）——随复验一并走查入库
+3. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
+4. S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
 
 ## 最近关键决策
 - [2026-11-29] **S11 计划落盘·待开工**：六难点社区调研定稿（批注采 W3C Web Annotation 形状 / host difflib+append-only 回滚 / xyflow 页内菜单+注册表 / 预设仅新会话 / draft_blocks 复用+Segmenter 兜底）+ M1~M4 拆分（M4=shoot 原生读 episode，素材回收/剪辑交接改数据源）；draft 兼容层零残留
