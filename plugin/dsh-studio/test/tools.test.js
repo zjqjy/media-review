@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { apply } from '../index.js'
 import { episodeFileOf, canvasFileOf } from '../lib/episode.js'
+import { DERIVED_GAP, EST_HEIGHT } from '../lib/artifacts.js'
 import { fakeCtx } from './helpers.js'
 
 async function setup(t) {
@@ -68,7 +69,8 @@ test('工具注册降级：无 ctx.inject 时走 ctx.tools 直注', async t => {
 test('studio_get_episode：返回结构与渲染文本含关键字段', async t => {
   const { captured } = await setup(t)
   const value = await captured['studio_get_episode'].execute({}, { signal: signal() })
-  assert.deepEqual(Object.keys(value).sort(), ['cards', 'pendingAnnotations', 'rows', 'stage', 'title'])
+  assert.deepEqual(Object.keys(value).sort(), ['artifacts', 'cards', 'pendingAnnotations', 'rows', 'stage', 'title'])
+  assert.deepEqual(value.artifacts, [], '无产物时 artifacts 为空数组')
   assert.equal(value.title, '测试一期')
   assert.equal(value.stage, 'cards')
   assert.deepEqual(value.rows, [
@@ -298,4 +300,71 @@ test('studio_write_card：画布缺镜头卡自动补建', async t => {
   assert.equal(canvas.nodes.R02.x, keptX, '已有节点不受扰动')
   const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
   assert.equal(onDisk.cards.R01.design, '补卡设计')
+})
+
+test('studio_write_artifact：首写落位连边；派生回写 derivedFrom+正下方落位+去旧输出边', async t => {
+  const { dir, captured } = await setup(t)
+  const first = await captured['studio_write_artifact'].execute(
+    { cwd: dir, artifacts: [{ kind: 'text', id: 'v1', title: '宣传语', text: '第一版文案' }], sourceNodeId: 'ai1' },
+    { signal: signal() },
+  )
+  assert.equal(first.ok, true)
+  const nodeV1 = first.nodes[0].nodeId
+  let canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  assert.equal(canvas.nodes[nodeV1].kind, 'artifact')
+  assert.ok(canvas.nodes[nodeV1].x > 100 + 360, '发起元素右侧成列')
+  assert.ok(canvas.edges.some(edge => edge.from === 'ai1' && edge.to === nodeV1), 'AI→产物连线照旧生成')
+  // 用户手连输入边：产物连回 AI 作输入（to=ai1 方向）——去旧边不许动它
+  canvas.edges.push({ from: nodeV1, to: 'ai1', seq: canvas.edges.length })
+  await writeFile(canvasFileOf(dir), JSON.stringify(canvas, null, 2), 'utf8')
+
+  const second = await captured['studio_write_artifact'].execute(
+    { cwd: dir, artifacts: [{ kind: 'text', id: 'v2', title: '宣传语 v2', text: '第二版文案' }], sourceNodeId: 'ai1', sourceArtifactId: 'v1' },
+    { signal: signal() },
+  )
+  assert.equal(second.ok, true)
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDisk.artifacts.length, 2)
+  assert.equal(onDisk.artifacts[0].derivedFrom, undefined, '上游条目不带 derivedFrom')
+  assert.equal(onDisk.artifacts[1].derivedFrom, 'v1', '派生条目记 derivedFrom')
+  canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  const nodeV2 = second.nodes[0].nodeId
+  assert.equal(canvas.nodes[nodeV2].x, canvas.nodes[nodeV1].x, '同 x 正下方')
+  assert.equal(canvas.nodes[nodeV2].y, canvas.nodes[nodeV1].y + EST_HEIGHT + DERIVED_GAP, 'y=上游 y+节点高+间距 24')
+  assert.equal(canvas.edges.some(edge => edge.from === 'ai1' && edge.to === nodeV1), false, 'AI→旧版输出边已摘除')
+  assert.equal(canvas.edges.some(edge => edge.from === 'ai1' && edge.to === nodeV2), true, 'AI→新版连线生成')
+  assert.equal(canvas.edges.some(edge => edge.from === nodeV1 && edge.to === 'ai1'), true, '用户手连的输入边（产物→AI）保留')
+})
+
+test('studio_write_artifact：sourceArtifactId 不存在 → 中文报错', async t => {
+  const { dir, captured } = await setup(t)
+  await assert.rejects(
+    captured['studio_write_artifact'].execute(
+      { cwd: dir, artifacts: [{ kind: 'text', id: 'v1', title: 'x', text: 'y' }], sourceArtifactId: 'nope' },
+      { signal: signal() },
+    ),
+    error => /sourceArtifactId 不存在/.test(error.message),
+  )
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(Array.isArray(onDisk.artifacts), false, '报错时不落产物条目')
+})
+
+test('studio_get_episode：artifacts 清单返回（派生带 derivedFrom，无派生省略）', async t => {
+  const { dir, captured } = await setup(t)
+  await captured['studio_write_artifact'].execute(
+    { cwd: dir, artifacts: [{ kind: 'text', id: 'v1', title: '宣传语', text: '第一版' }] },
+    { signal: signal() },
+  )
+  await captured['studio_write_artifact'].execute(
+    { cwd: dir, artifacts: [{ kind: 'text', id: 'v2', title: '说人话版', text: '第二版' }], sourceArtifactId: 'v1' },
+    { signal: signal() },
+  )
+  const value = await captured['studio_get_episode'].execute({}, { signal: signal() })
+  assert.equal(value.artifacts.length, 2)
+  assert.deepEqual(Object.keys(value.artifacts[0]).sort(), ['createdAt', 'id', 'kind', 'rel', 'title', 'turn'], '无派生省略 derivedFrom')
+  assert.deepEqual(Object.keys(value.artifacts[1]).sort(), ['createdAt', 'derivedFrom', 'id', 'kind', 'rel', 'title', 'turn'])
+  assert.equal(value.artifacts[0].id, 'v1')
+  assert.equal(value.artifacts[0].kind, 'text')
+  assert.match(value.artifacts[0].rel, /02_AI产出\//)
+  assert.equal(value.artifacts[1].derivedFrom, 'v1')
 })

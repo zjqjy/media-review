@@ -14,6 +14,8 @@ export default defineConfig({
     lib: {
       entry: 'client/entry.js',
       name: 'dsh_studio_client',
+      // rc.5 对第三方 dsh.client 插件=PendingScript 裸脚本直接执行（console 实锤 exports is not defined），
+      // 必须自执行 IIFE 幂等形态；CJS 产物反而炸（exports 未定义）。
       formats: ['iife'],
       fileName: () => 'client.js',
     },

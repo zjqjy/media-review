@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useDismiss } from './annotate.jsx'
+import { readConversation, sessionMiniFlow, thisRoundMessages } from './bridge.js'
+
+// C2 卡上迷你流：数据通道=retain 快照（bridge.sessionMiniFlow / readConversation，retain-release 在桥内配对）。
+// 节流口径：抽屉关着时只刷状态行——挂画布现有 2s 轮询 tick（不另开 2s 定时器），retain 拉取 8s 节流；
+// 抽屉打开=打开即拉一次 + 10s 定时刷新。
+const POLL_CLOSED_MS = 8000
+const POLL_OPEN_MS = 10000
+
+// 迷你流 hook：返回 { running, failed, lastReply, lastPrompt, lastTurn } | null。
+export function useSessionMiniFlow(ctx, sessionId, open, pollTick) {
+  const [flow, setFlow] = useState(null)
+  const lastAtRef = useRef(0)
+  const inflightRef = useRef(false)
+  useEffect(() => {
+    if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    const load = async () => {
+      if (inflightRef.current === true) return
+      if (Date.now() - lastAtRef.current < (open === true ? POLL_OPEN_MS : POLL_CLOSED_MS)) return
+      inflightRef.current = true
+      try {
+        const next = await sessionMiniFlow(ctx, sessionId)
+        lastAtRef.current = Date.now()
+        if (next !== null) setFlow(next)
+      } catch { /* 卡上迷你流失败静默，状态行走现有 2s 轮询 */ } finally {
+        inflightRef.current = false
+      }
+    }
+    if (open === true) {
+      lastAtRef.current = 0 // 打开抽屉立即拉一次
+      load()
+      const timer = setInterval(load, POLL_OPEN_MS)
+      return () => clearInterval(timer)
+    }
+    load() // 抽屉关着：由 2s 轮询 tick 驱动，桥拉取内部 8s 节流
+    return undefined
+  }, [ctx, open, pollTick, sessionId])
+  return flow
+}
+
+// 「本轮对话 ▸」抽屉：portal + useDismiss capture；本轮=自最近一次画布发起 prompt 之后的
+// user/assistant 消息（无记录回退最后一个 turn）；读取失败=「在会话中打开」引导（探明快照
+// 通道本身无消息历史，全文走同 retained binding 的 events.readPage，失败时降级）。
+export function ConversationDrawer({ ctx, sessionId, title, lastCanvasPromptAt, onOpenSession, onClose }) {
+  const boxRef = useRef(null)
+  useDismiss(boxRef, onClose)
+  const [state, setState] = useState({ messages: null, error: null, running: false })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const load = async () => {
+      try {
+        const result = await readConversation(ctx, sessionId)
+        if (!alive) return
+        setState({
+          messages: thisRoundMessages(result.messages, lastCanvasPromptAt),
+          error: null,
+          running: result.running === true,
+        })
+      } catch (error) {
+        if (alive) setState(current => ({ messages: current.messages, error: error?.message ?? '本轮对话读取失败', running: false }))
+      }
+    }
+    load()
+    const timer = setInterval(load, POLL_OPEN_MS)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [ctx, lastCanvasPromptAt, sessionId, attempt])
+  return createPortal(
+    <div className="mini-drawer" ref={boxRef}>
+      <div className="mini-drawer-head">
+        <span className="mini-drawer-title">本轮对话{state.running ? ' · 运行中' : ''} · {title || '会话'}</span>
+        <button type="button" className="mini-drawer-btn" title="在 DSH 会话列表中打开该会话看全文" onClick={onOpenSession}>在会话中打开</button>
+        <button type="button" className="mini-drawer-btn" aria-label="关闭本轮对话" onClick={onClose}>✕</button>
+      </div>
+      {state.error !== null ? (
+        <div className="mini-drawer-empty">
+          本轮对话读取失败：{state.error}
+          <span className="mini-drawer-row">
+            <button type="button" className="mini-drawer-btn" onClick={() => setAttempt(value => value + 1)}>重试</button>
+            <button type="button" className="mini-drawer-btn" onClick={onOpenSession}>在会话中打开查看</button>
+          </span>
+        </div>
+      ) : state.messages === null ? (
+        <div className="mini-drawer-empty">读取中…</div>
+      ) : state.messages.length === 0 ? (
+        <div className="mini-drawer-empty">本轮还没有对话——从画布发起一次处理后，这里会出现这轮的问答流。</div>
+      ) : (
+        <div className="mini-drawer-body">
+          {state.messages.map((item, index) => (
+            <div key={index} className={`mini-msg mini-${item.role}`}>
+              <span className="mini-msg-role">{item.role === 'user' ? '我（画布）' : 'AI'}</span>
+              <span className="mini-msg-text">{item.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>,
+    document.body,
+  )
+}

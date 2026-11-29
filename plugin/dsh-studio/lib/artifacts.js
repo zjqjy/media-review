@@ -52,6 +52,30 @@ export function planArtifactNodes({ nodes = {}, count = 0, sourceNodeId = '' }) 
   return { prefix, startSeq, slots }
 }
 
+// C9 谱系落位：派生产物落上游产物正下方纵排（节点高 + 间距 24，同 x）；同轮多个顺延成列；
+// 与既有节点碰撞则 28px 下移（正下方为基位，防撞只兜底）。仍在外层容器逻辑之外，不强制进 group。
+export const DERIVED_GAP = 24
+export function planDerivedArtifactSlots({ nodes = {}, upstreamNode = null, count = 0 }) {
+  const rects = Object.entries(nodes).map(([id, node]) => ({
+    id, x: Number(node?.x) || 0, y: Number(node?.y) || 0, w: widthOf(node),
+  }))
+  const baseX = upstreamNode === null ? 0 : Number(upstreamNode.x) || 0
+  let cursorY = upstreamNode === null ? 0 : (Number(upstreamNode.y) || 0) + EST_HEIGHT + DERIVED_GAP
+  const slots = []
+  for (let index = 0; index < count; index += 1) {
+    let finalY = cursorY
+    let guard = 0
+    while (guard < 200 && rects.some(rect => overlaps(rect, baseX, finalY, ARTIFACT_WIDTH))) {
+      finalY += COLLIDE_STEP
+      guard += 1
+    }
+    rects.push({ x: baseX, y: finalY, w: ARTIFACT_WIDTH })
+    slots.push({ x: baseX, y: finalY })
+    cursorY = finalY + EST_HEIGHT + DERIVED_GAP
+  }
+  return slots
+}
+
 // 镜头卡落位：有发起元素→右侧成列；无→最右新列横排 R 序；逐个占位防碰撞。返回 rowNo → {x,y}。
 export function planShotNodes({ nodes = {}, rowNos = [], sourceNodeId = '' }) {
   const rects = Object.entries(nodes).map(([id, node]) => ({

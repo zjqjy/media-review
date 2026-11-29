@@ -10,7 +10,6 @@ const KINDS = [
 ]
 
 const clamp = (value, max) => Math.min(Math.max(value, 8), Math.max(8, max))
-const brief = (text, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
 export function useDismiss(boxRef, onClose) {
   useEffect(() => {
@@ -21,10 +20,12 @@ export function useDismiss(boxRef, onClose) {
     const onKey = event => {
       if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); onClose() }
     }
-    document.addEventListener('mousedown', onDown)
+    // mousedown 必须 capture：React Flow 在节点/pane 拖拽路径上 stopPropagation，
+    // 冒泡阶段的 document 监听收不到画布内的点击，面板会「关不掉」。
+    document.addEventListener('mousedown', onDown, true)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [boxRef, onClose])
@@ -92,7 +93,7 @@ export function AnnotationListPanel({ anchor, annotations, onResolve, onClose })
   useDismiss(boxRef, onClose)
   const summary = item => {
     const quote = item.quote.trim()
-    return quote !== '' ? `“${brief(quote)}” → ${brief(item.text)}` : brief(item.text)
+    return quote !== '' ? `“${quote}” → ${item.text}` : item.text
   }
   const style = {
     left: clamp(anchor.x, window.innerWidth - 316),

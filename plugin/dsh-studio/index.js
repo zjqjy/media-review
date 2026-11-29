@@ -1,11 +1,11 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, realpath } from 'node:fs/promises'
-import { extname, isAbsolute, join, resolve, sep } from 'node:path'
+import { copyFile, mkdir, realpath, stat } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
-import { planArtifactNodes, planShotNodes } from './lib/artifacts.js'
+import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
 import { parseScriptMd } from './lib/script_md.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
@@ -33,6 +33,8 @@ const BUILTIN_SKILLS = Object.freeze([
 const MIME_BY_EXT = Object.freeze({
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.md': 'text/markdown',
+  // 主审解禁(B1 审阅):文本类素材全文内联需要 .txt/.markdown 可经 /studio/api/file 读取
+  '.txt': 'text/plain', '.markdown': 'text/markdown',
 })
 
 const plainObject = (properties, required) => ({
@@ -70,7 +72,7 @@ async function ensureShotNodes(store, rowNos, sourceNodeId) {
   await store.saveCanvas({ nodes: nextNodes })
 }
 
-function toolDefinitions({ resolveCwd, storeFor }) {
+function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
   // cwd 显式传入（prompt 尾部「项目目录：」行）优先；缺省回退会话工作区。
   const cwdFor = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
     ? assertProjectDir(explicit.trim())
@@ -79,7 +81,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
   return [
     {
       name: 'studio_get_episode',
-      description: '读取当前一期视频的工作台状态：标题、当前阶段、逐字稿镜头清单（no+section+口播摘要）、脚本卡全量、未决批注全量。做任何画面设计/改动前先调它感知现状。',
+      description: '读取当前一期视频的工作台状态：标题、当前阶段、逐字稿镜头清单（no+section+口播摘要）、脚本卡全量、未决批注全量、产物清单（id/title/rel/turn/派生来源）。做任何画面设计/改动前先调它感知现状。',
       parameters: plainObject({ cwd: cwdSchema }, []),
       output: objectOutput((_args, value) => [{
         type: 'text',
@@ -94,6 +96,16 @@ function toolDefinitions({ resolveCwd, storeFor }) {
           rows: episode.script.rows.map(row => ({ no: row.no, section: row.section, voice: row.voice.slice(0, 40) })),
           cards: episode.cards,
           pendingAnnotations: episode.annotations.filter(item => item.resolved === false),
+          // C9 谱系：产物清单（derivedFrom 有才带）——AI 据此判断改写时传 sourceArtifactId
+          artifacts: (Array.isArray(episode.artifacts) ? episode.artifacts : []).map(item => ({
+            id: item.id,
+            kind: item.kind,
+            title: item.title,
+            rel: item.rel,
+            turn: item.turn,
+            ...(typeof item.derivedFrom === 'string' && item.derivedFrom !== '' ? { derivedFrom: item.derivedFrom } : {}),
+            createdAt: item.createdAt,
+          })),
         }
       },
     },
@@ -116,7 +128,8 @@ function toolDefinitions({ resolveCwd, storeFor }) {
         const design = typeof args?.design === 'string' ? args.design.trim() : ''
         if (no === '') throw new InputError('缺少参数 no：请传镜头编号（如 R01）')
         if (design === '') throw new InputError('缺少参数 design：请传画面设计文本')
-        const store = storeFor(await cwdFor(args?.cwd))
+        const dir = await cwdFor(args?.cwd)
+        const store = storeFor(dir)
         let conflict = null
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const snapshot = await store.read()
@@ -133,7 +146,10 @@ function toolDefinitions({ resolveCwd, storeFor }) {
                 updatedAt: new Date().toISOString(),
               }
             })
-            await ensureShotNodes(store, [no], typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '')
+            const cardSource = typeof args?.sourceNodeId === 'string' && args.sourceNodeId !== ''
+              ? args.sourceNodeId
+              : (latestSourceOf(dir)?.nodeId ?? '')
+            await ensureShotNodes(store, [no], cardSource)
             return { ok: true, no, cardRev: episode.cards[no].rev, episodeRev: episode.rev }
           } catch (error) {
             if (error instanceof ConflictError && attempt < 2) { conflict = error; continue }
@@ -184,7 +200,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
     },
     {
       name: 'studio_write_artifact',
-      description: '把产物回写进工作台画布：text/transcript 直写 .md；image/video/audio/file 传本地源文件路径（外部路径可），host 复制归档进项目 02_AI产出/<轮次>/。登记只追加，画布自动生成产物节点并从发起元素连线；坐标由引擎计算，不要传坐标。',
+      description: '把产物回写进工作台画布：text/transcript 直写 .md；image/video/audio/file 传本地源文件路径（外部路径可），host 复制归档进项目 02_AI产出/<轮次>/。登记只追加，画布自动生成产物节点并从发起元素连线；坐标由引擎计算，不要传坐标。改写/换说法/扩写既有产物时传 sourceArtifactId（来自 studio_get_episode 的 artifacts 清单），新产物挂到该谱系并只保留到 AI 的最新一条连线。',
       parameters: plainObject({
         cwd: cwdSchema,
         artifacts: {
@@ -200,6 +216,7 @@ function toolDefinitions({ resolveCwd, storeFor }) {
           }, ['kind', 'title']),
         },
         sourceNodeId: { type: 'string', description: '可选：发起产物回写的画布元素 id（如 ai1），产物落其右侧并连线；省略则落画布最右新列' },
+        sourceArtifactId: { type: 'string', description: '可选：上游产物 id（改写/换说法/扩写既有产物时传，来自 prompt 的「既有产物清单」）；新产物落其正下方并记 derivedFrom，同时摘除发起元素到上游产物的旧输出线（一条线原则）' },
         groupLabel: { type: 'string', description: '可选：本轮产物打包为容器的标题' },
       }, ['cwd', 'artifacts']),
       output: objectOutput((_args, value) => [{
@@ -254,21 +271,54 @@ function toolDefinitions({ resolveCwd, storeFor }) {
           }
         }
         const origin = { nodeId: typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '', session: '' }
+        const sourceArtifactId = typeof args?.sourceArtifactId === 'string' && args.sourceArtifactId.trim() !== ''
+          ? args.sourceArtifactId.trim()
+          : ''
         const snapshot = await store.read()
         const episode = await store.write(snapshot.rev, ep => {
           if (!Array.isArray(ep.artifacts)) ep.artifacts = []
+          // C9 谱系：sourceArtifactId 必须存在于既有产物；命中时新条目记 derivedFrom
+          let upstream = null
+          if (sourceArtifactId !== '') {
+            upstream = ep.artifacts.find(item => item.id === sourceArtifactId) ?? null
+            if (upstream === null) {
+              const known = ep.artifacts.map(item => item.id).join('、') || '（暂无）'
+              throw new InputError(`sourceArtifactId 不存在：${sourceArtifactId}。既有产物：${known}`)
+            }
+          }
           const createdAt = new Date().toISOString()
           for (const item of prepared) {
-            ep.artifacts.push({ id: item.id, kind: item.kind, title: item.title, rel: item.rel, turn, origin, createdAt })
+            const entry = { id: item.id, kind: item.kind, title: item.title, rel: item.rel, turn, origin, createdAt }
+            if (upstream !== null) entry.derivedFrom = upstream.id
+            ep.artifacts.push(entry)
           }
         })
         const canvas = await store.readCanvas()
-        const sourceNodeId = typeof args?.sourceNodeId === 'string' && args.sourceNodeId !== '' && canvas.nodes[args.sourceNodeId] !== undefined
+        // C3 自动连线：AI 未传 sourceNodeId 时，缺省取该 cwd 最近一次处理登记的发起元素
+        const fallbackSource = typeof args?.sourceNodeId === 'string' && args.sourceNodeId !== ''
           ? args.sourceNodeId
+          : (latestSourceOf(dir)?.nodeId ?? '')
+        const sourceNodeId = fallbackSource !== '' && canvas.nodes[fallbackSource] !== undefined
+          ? fallbackSource
           : ''
-        const { prefix, startSeq, slots } = planArtifactNodes({ nodes: canvas.nodes, count: prepared.length, sourceNodeId })
+        // C9 谱系落位：按 rel 找到上游产物的画布节点，新产物落其正下方；找不到（画布被删等）回退常规落位
+        const upstreamEntry = sourceArtifactId !== ''
+          ? (episode.artifacts.find(item => item.id === sourceArtifactId) ?? null)
+          : null
+        const upstreamNodeId = upstreamEntry !== null
+          ? (Object.keys(canvas.nodes).find(id => canvas.nodes[id]?.kind === 'artifact' && canvas.nodes[id]?.rel === upstreamEntry.rel) ?? '')
+          : ''
+        const { prefix, startSeq, slots: defaultSlots } = planArtifactNodes({ nodes: canvas.nodes, count: prepared.length, sourceNodeId })
+        const slots = upstreamNodeId !== ''
+          ? planDerivedArtifactSlots({ nodes: canvas.nodes, upstreamNode: canvas.nodes[upstreamNodeId], count: prepared.length })
+          : defaultSlots
         const nextNodes = { ...canvas.nodes }
-        const nextEdges = [...canvas.edges]
+        // C9 一条线原则：AI 对每个谱系只连最新版——新产物接上的同时摘除「AI→上游产物」的旧输出边
+        // （只删 from=发起元素 to=上游产物 方向；用户手连的输入边 to=发起元素 不受影响）。
+        let nextEdges = [...canvas.edges]
+        if (upstreamNodeId !== '' && sourceNodeId !== '') {
+          nextEdges = nextEdges.filter(edge => !(edge?.from === sourceNodeId && edge?.to === upstreamNodeId))
+        }
         const placed = prepared.map((item, index) => {
           const nodeId = `${prefix}${startSeq + index}`
           const node = { kind: 'artifact', art: item.kind, title: item.title, rel: item.rel, ...slots[index] }
@@ -363,6 +413,22 @@ export function apply(ctx) {
     }
     return store
   }
+  // 处理发起元素登记（C3 自动连线）：per-cwd 的 sessionId -> { nodeId, at }。
+  // 工具回写缺省取「该 cwd 最近一次登记」的发起元素；AI 显式传 sourceNodeId 时优先生效。
+  const lastSources = new Map()
+  const rememberSource = (cwd, sessionId, nodeId) => {
+    if (lastSources.has(cwd) === false) lastSources.set(cwd, new Map())
+    lastSources.get(cwd).set(sessionId, { nodeId, at: Date.now() })
+  }
+  const latestSourceOf = cwd => {
+    const rows = lastSources.get(cwd)
+    if (rows === undefined) return null
+    let latest = null
+    for (const row of rows.values()) {
+      if (latest === null || row.at > latest.at) latest = row
+    }
+    return latest
+  }
   // cwd 取会话工作区；多会话取第一个带 cwd 的。开发期可用 DSH_STUDIO_CWD 兜底。
   const resolveCwd = () => {
     for (const session of ctx.sessions?.list?.() ?? []) {
@@ -415,7 +481,18 @@ export function apply(ctx) {
           ep.stages.cards = 'active'
           if (typeof body?.title === 'string' && body.title.trim() !== '') ep.title = body.title.trim()
         })
-        return sendJson(res, 200, { ok: true, episode })
+        // 与 studio_import_script 工具同款：导入后补建画布镜头卡（此前 HTTP 路由漏调=镜头卡不出现）
+        await ensureShotNodes(store, episode.script.rows.map(row => row.no), typeof body?.sourceNodeId === 'string' ? body.sourceNodeId : '')
+        const finalEpisode = await store.read()
+        return sendJson(res, 200, { ok: true, episode: finalEpisode })
+      }
+      if (path === '/studio/api/last-source' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const nodeId = typeof body?.nodeId === 'string' ? body.nodeId.trim() : ''
+        if (nodeId === '') throw new InputError('nodeId 缺少：处理发起元素 id')
+        rememberSource(dir, typeof body?.sessionId === 'string' ? body.sessionId : '', nodeId)
+        return sendJson(res, 200, { ok: true })
       }
       if (path === '/studio/api/conversations' && req.method === 'POST') {
         const body = await readJson(req)
@@ -497,6 +574,36 @@ export function apply(ctx) {
       if (path === '/studio/api/pick-asset' && req.method === 'POST') {
         return sendJson(res, 200, await pickAsset())
       }
+      // 素材归档导入（A1）：把项目外选中的素材复制进 <cwd>/01_素材/外部导入/，节点改存项目内绝对路径，
+      // 预览/AI 读取全链（relPathUnder→/studio/api/file）即通；重名自动加序号 -2/-3。
+      if (path === '/studio/api/import-asset' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const src = typeof body?.path === 'string' ? body.path.trim() : ''
+        if (src === '') throw new InputError('缺少 path 参数（素材绝对路径）')
+        const info = await stat(src).catch(error => {
+          if (error?.code === 'ENOENT') throw new NotFoundError(`素材文件不存在：${src}`)
+          throw error
+        })
+        if (!info.isFile()) throw new InputError(`path 不是文件：${src}`)
+        const importDir = join(dir, '01_素材', '外部导入')
+        await mkdir(importDir, { recursive: true })
+        const base = basename(src)
+        const dot = base.lastIndexOf('.')
+        const stem = dot > 0 ? base.slice(0, dot) : base
+        const ext = dot > 0 ? base.slice(dot) : ''
+        let target = join(importDir, base)
+        for (let n = 2; n < 1000; n += 1) {
+          const exists = await stat(target).then(() => true).catch(error => {
+            if (error?.code === 'ENOENT') return false
+            throw error
+          })
+          if (!exists) break
+          target = join(importDir, `${stem}-${n}${ext}`)
+        }
+        await copyFile(src, target)
+        return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/外部导入/${basename(target)}` })
+      }
       if (path === '/studio/api/file' && req.method === 'GET') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const rel = url.searchParams.get('path') ?? ''
@@ -546,7 +653,7 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/studio/api', handler: api }), 'studio: api')
 
   // tools 注册双保险：主路 ctx.inject(['tools'])（remote 同款）；inject 缺失时兜底 ctx.tools 直注。tools 不进导出 inject，免得旧 harness 缺服务时 apply 挂起。
-  const definitions = toolDefinitions({ resolveCwd, storeFor })
+  const definitions = toolDefinitions({ resolveCwd, storeFor, latestSourceOf })
   let toolsRegistered = false
   try {
     ctx.inject?.(['tools'], tc => {

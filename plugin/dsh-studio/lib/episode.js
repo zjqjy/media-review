@@ -120,6 +120,10 @@ export function validateEpisode(value) {
         if (typeof item.title !== 'string') errors.push(`${at}.title 必须是文本`)
         if (typeof item.rel !== 'string' || item.rel.trim() === '') errors.push(`${at}.rel 不能为空`)
         if (typeof item.turn !== 'string' || item.turn.trim() === '') errors.push(`${at}.turn 不能为空`)
+        // C9 谱系：derivedFrom 可选 string，存在时须为非空文本（指向同 episodes 里另一条产物 id）
+        if (item.derivedFrom !== undefined && (typeof item.derivedFrom !== 'string' || item.derivedFrom.trim() === '')) {
+          errors.push(`${at}.derivedFrom 必须是文本`)
+        }
         const origin = item.origin
         if (origin === null || typeof origin !== 'object' || Array.isArray(origin)) {
           errors.push(`${at}.origin 必须是对象`)
@@ -181,6 +185,8 @@ export function validateCanvas(value) {
       if (typeof edge.from !== 'string' || edge.from.trim() === '') errors.push(`${at}.from 不能为空`)
       if (typeof edge.to !== 'string' || edge.to.trim() === '') errors.push(`${at}.to 不能为空`)
       if (edge.seq !== undefined && !Number.isSafeInteger(edge.seq)) errors.push(`${at}.seq 必须是整数`)
+      // C1.4 边注：note 可选 string（每路本路要求），存在时须为文本
+      if (edge.note !== undefined && typeof edge.note !== 'string') errors.push(`${at}.note 必须是文本`)
     })
   }
   if (value.positions === null || typeof value.positions !== 'object' || Array.isArray(value.positions)) {

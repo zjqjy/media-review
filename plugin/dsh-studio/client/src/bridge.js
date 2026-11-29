@@ -1,4 +1,6 @@
 // 会话桥与发 AI 组装：判定当前会话、prompt 队列直通、卡片/AI 元素的 prompt 模板。判定与 retain 语义照抄 synapse。
+import { fetchFileText } from './api.js'
+
 const SESSION_SOURCE = 'dsh-studio'
 export const NO_SESSION = '发送失败：没有正在打开的会话'
 export const MAX_PROMPT = 4000
@@ -73,19 +75,45 @@ export function buildCardPrompt({ episode, row, card, annotations, projectCwd })
 }
 
 // AI 元素上游素材收集：容器节点展开成员（条目带容器标题前缀）；直连成员也带其容器前缀。
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
+// C1：文本类素材经 /studio/api/file 全文内联进 prompt（读失败回退路径行）；媒体给路径+类型说明。
+// 返回 { perInput, promptMaterials, skipped }：perInput=输入全貌浮层每路一张卡的结构化内容，promptMaterials=prompt 素材行，同源组装。
+// 扩展名集合导出复用：素材/产物节点按扩展名选预览形态（nodes.jsx）。
+export const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
+export const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm'])
+export const AUDIO_EXTS = new Set(['.mp3', '.wav'])
+export const TEXT_ASSET_EXTS = new Set(['.md', '.txt', '.markdown'])
 
-export function collectAiMaterials({ id, nodes, edges, episode }) {
+// 媒体素材路径行的类型说明：AI 只拿到路径这一条信息，按类型提示它如何消费。
+function mediaHintOf(ext) {
+  if (IMAGE_EXTS.has(ext)) return '（图片素材：AI 收到的是路径，可用 Read 工具查看图片内容）'
+  if (VIDEO_EXTS.has(ext)) return '（视频素材：AI 收到的是路径，无法直接读取画面内容）'
+  if (AUDIO_EXTS.has(ext)) return '（音频素材：内容未内联。若需理解内容，先用 media skill 的转录工具（whisper）得到文字再看，不要凭路径猜内容）'
+  return '（文件素材：AI 收到的是路径）'
+}
+
+// 素材绝对路径 → 项目内相对路径（/studio/api/file 只收项目内相对路径）；不在项目下返回 null。
+export function relPathUnder(cwd, assetPath) {
+  if (typeof cwd !== 'string' || cwd === '' || typeof assetPath !== 'string' || assetPath === '') return null
+  const norm = value => value.replace(/[\\/]+/g, '/').replace(/\/+$/, '')
+  const dir = norm(cwd)
+  const path = norm(assetPath)
+  if (/^[a-z]:/i.test(path) === false && path.startsWith('/') === false) return path // 已是相对路径，直接用
+  const isUnder = path.toLowerCase().startsWith(`${dir.toLowerCase()}/`)
+  return isUnder === true ? path.slice(dir.length + 1) : null
+}
+
+export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
   const all = nodes ?? []
   const groupsById = new Map(all.filter(node => node.type === 'group').map(node => [node.id, node]))
   const incoming = (edges ?? []).filter(edge => edge.target === id)
   const rowsByNo = Object.fromEntries((episode?.script?.rows ?? []).map(row => [row.no, row]))
-  const describe = (source, prefix) => {
+  // describe：单来源 → { lines=prompt 素材行, kind/type 徽章, title=来源标题, body=输入全貌卡内容, isMedia }
+  const describe = async (source, prefix) => {
     if (source?.type === 'shot') {
       const rxx = source.data?.rxx
       const card = episode?.cards?.[rxx] ?? null
       const pending = pendingAnnotationsOf(episode, rxx)
-      return [
+      const lines = [
         [
           `${prefix}[${rxx}] 口播：${rowsByNo[rxx]?.voice ?? '（无）'}`,
           `${prefix}画面设计：${typeof card?.design === 'string' && card.design.trim() !== '' ? card.design : '（尚无设计，请从零设计）'}`,
@@ -94,56 +122,256 @@ export function collectAiMaterials({ id, nodes, edges, episode }) {
             : `${prefix}未决批注：无`,
         ].join('\n'),
       ]
+      return { lines, kind: '镜头', title: rxx ?? '镜头', body: lines[0], isMedia: false }
     }
     if (source?.type === 'deliverable') {
-      return [`${prefix}[${source.data?.rxx || '—'}] 成品段`]
+      const line = `${prefix}[${source.data?.rxx || '—'}] 成品段`
+      return { lines: [line], kind: '成品段', title: source.data?.rxx || '成品段', body: line, isMedia: false }
     }
     if (source?.type === 'sticky' || source?.type === 'text') {
       const text = typeof source.data?.text === 'string' ? source.data.text.trim() : ''
-      return [`${prefix}[便签] ${text === '' ? '（空）' : text.slice(0, 80)}`]
+      const badge = source.type === 'text' ? '文本' : '便签'
+      return {
+        lines: [`${prefix}[${badge}] ${text === '' ? '（空）' : text.slice(0, 80)}`],
+        kind: badge,
+        title: text === '' ? '（空）' : text.slice(0, 30),
+        body: text === '' ? '（空）' : text,
+        isMedia: false,
+      }
     }
     if (source?.type === 'asset') {
       const assetPath = typeof source.data?.path === 'string' ? source.data.path : ''
       const base = assetPath.split(/[\\/]/).pop() ?? ''
       const dot = assetPath.lastIndexOf('.')
       const ext = dot >= 0 ? assetPath.slice(dot).toLowerCase() : ''
-      const hint = IMAGE_EXTS.has(ext) ? '（可用 Read 工具查看图片内容）' : ''
-      return [`${prefix}[素材] ${base} · ${assetPath}${hint}`]
+      // A2 素材备注：非空时拼到素材路 body/行末尾（AI 与输入全貌浮层同源可见）
+      const note = typeof source.data?.note === 'string' ? source.data.note.trim() : ''
+      const noteSuffix = note !== '' ? `\n素材备注：${note}` : ''
+      if (TEXT_ASSET_EXTS.has(ext)) {
+        const rel = relPathUnder(cwd, assetPath)
+        const content = await fetchFileText(cwd, rel) // rel 为 null（不在项目下）时直接回 null
+        if (content !== null && content !== '') {
+          return {
+            lines: [`${prefix}[素材] ${base} · 全文:\n${content}${noteSuffix}`],
+            kind: '素材',
+            title: base,
+            body: `${content}${noteSuffix}`,
+            isMedia: false,
+          }
+        }
+        const line = `${prefix}[素材] ${base} · ${assetPath}（读取失败，仅路径）${noteSuffix}`
+        return { lines: [line], kind: '素材', title: base, body: `${assetPath}${noteSuffix}`, isMedia: false }
+      }
+      const line = `${prefix}[素材] ${base} · ${assetPath}${mediaHintOf(ext)}${noteSuffix}`
+      return { lines: [line], kind: '素材', title: base, body: `${assetPath}${noteSuffix}`, isMedia: true }
+    }
+    // 产物连回 AI 作输入（C9 输入复用）：文本/逐字稿产物全文内联（同文本素材通道）；媒体/文件给路径行。
+    if (source?.type === 'artifact') {
+      const artKind = typeof source.data?.art === 'string' ? source.data.art : ''
+      const artTitle = typeof source.data?.title === 'string' && source.data.title !== '' ? source.data.title : '产物'
+      const rel = typeof source.data?.rel === 'string' ? source.data.rel : ''
+      const isTextArt = artKind === 'text' || artKind === 'transcript'
+      const content = isTextArt && rel !== '' ? await fetchFileText(cwd, rel) : null
+      if (content !== null && content.trim() !== '') {
+        return {
+          lines: [`${prefix}[上轮输出] ${artTitle} · 全文:\n${content}`],
+          kind: '上轮输出',
+          title: artTitle,
+          body: content,
+          isMedia: false,
+        }
+      }
+      const dot = rel.lastIndexOf('.')
+      const ext = dot >= 0 ? rel.slice(dot).toLowerCase() : ''
+      const line = `${prefix}[上轮输出] ${artTitle} · ${rel || '（无路径）'}${isTextArt ? '（读取失败，仅路径）' : mediaHintOf(ext)}`
+      return { lines: [line], kind: '上轮输出', title: artTitle, body: rel || '（无路径）', isMedia: !isTextArt }
     }
     return null
   }
-  const materials = []
+  const perInput = []
+  const promptMaterials = []
   let skipped = 0
   for (const edge of incoming) {
     const source = all.find(item => item.id === edge.source)
     if (source?.type === 'group') {
       const title = typeof source.data?.title === 'string' && source.data.title !== '' ? source.data.title : '容器'
+      const lines = []
       for (const memberId of Array.isArray(source.data?.members) ? source.data.members : []) {
-        const lines = describe(all.find(item => item.id === memberId), `[${title}] `)
-        if (lines === null) skipped += 1
-        else materials.push(...lines)
+        const member = await describe(all.find(item => item.id === memberId), `[${title}] `)
+        if (member === null) skipped += 1
+        else lines.push(...member.lines)
       }
+      if (lines.length === 0) continue
+      promptMaterials.push(...lines)
+      // edgeId：per-wire 本路要求（边注）按连线对齐的依据
+      perInput.push({ edgeId: edge.id, kind: '容器', title, body: lines.join('\n'), isMedia: false })
       continue
     }
     const group = typeof source?.parentId === 'string' ? groupsById.get(source.parentId) : undefined
     const prefix = group !== undefined ? `[${group.data?.title ?? '容器'}] ` : ''
-    const lines = describe(source, prefix)
-    if (lines === null) skipped += 1
-    else materials.push(...lines)
+    const described = await describe(source, prefix)
+    if (described === null) skipped += 1
+    else {
+      promptMaterials.push(...described.lines)
+      perInput.push({ edgeId: edge.id, kind: described.kind, title: described.title, body: described.body, isMedia: described.isMedia })
+    }
   }
-  return { materials, skipped }
+  return { perInput, promptMaterials, skipped }
 }
 
-export function buildAiNodePrompt({ instruction, materials, skipped, projectCwd, skill }) {
-  const list = materials.map((item, index) => `${index + 1}. ${item}`)
-  let text = instruction
-  if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
-    text += typeof skill.hint === 'string' && skill.hint !== ''
-      ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
-      : `\n【技能指令】处理本任务时使用技能 ${skill.id}`
+// 组装 AI 卡 prompt。两条素材通道：
+// - wires（结构化，C1.4 边注）：每路 { kind, title, body, note } → 【输入N · 类型 · 标题 · 本路要求:xxx】块；
+// - materials（扁平行，旧口径）：兼容镜头卡等无连线路径与既有测试。
+export function buildAiNodePrompt({
+  instruction, materials = [], wires = [], skipped, projectCwd, skill, stageMode = 'research', sourceNodeId = '', artifacts = [],
+}) {
+  const structured = Array.isArray(wires) && wires.length > 0
+  let text
+  if (structured) {
+    // 结构化口径：【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
+    const sections = []
+    if (instruction !== '') sections.push(`【总要求】${instruction}`)
+    if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
+      sections.push(typeof skill.hint === 'string' && skill.hint !== ''
+        ? `【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
+        : `【技能指令】处理本任务时使用技能 ${skill.id}`)
+    }
+    const blocks = wires.map((wire, index) => {
+      const note = typeof wire.note === 'string' && wire.note.trim() !== '' ? wire.note.trim() : ''
+      const head = `【输入${index + 1} · ${wire.kind} · ${wire.title}${note !== '' ? ` · 本路要求:${note}` : ''}】`
+      return `${head}\n${wire.body}`
+    })
+    if (blocks.length > 0) sections.push(blocks.join('\n\n'))
+    if (skipped > 0) sections.push('（未知节点已略过）')
+    text = sections.join('\n\n')
+  } else {
+    const list = materials.map((item, index) => `${index + 1}. ${item}`)
+    text = instruction
+    if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
+      text += typeof skill.hint === 'string' && skill.hint !== ''
+        ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
+        : `\n【技能指令】处理本任务时使用技能 ${skill.id}`
+    }
+    if (list.length > 0) {
+      text += `\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
+      if (skipped > 0) text += '\n（未知节点已略过）'
+    }
   }
-  text += `\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
-  if (skipped > 0) text += '\n（未知节点已略过）'
-  text += '\n\n请基于以上素材处理，结果用 studio_write_card 回写对应镜头（多镜头时多次调用）'
+  // 阶段指令只是参考：用户指令或本路要求已明确任务时，以用户意图为准，不再硬性定义任务类型。
+  const userDriven = String(instruction ?? '').trim() !== ''
+    || (Array.isArray(wires) && wires.some(w => String(w?.note ?? '').trim() !== ''))
+  if (userDriven) {
+    text += stageMode === 'script'
+      ? '\n\n（当前处于镜头设计期：若本任务确为镜头画面设计，用 studio_write_card 回写对应镜头；若是理解/分析素材等其它任务，直接按指令完成，产物用 studio_write_artifact 回写。）'
+      : '\n\n（按指令处理，产物用 studio_write_artifact 回写画布；不要用 studio_write_card 造镜头卡。）'
+  } else if (stageMode === 'script') {
+    text += '\n\n这是镜头设计任务：请基于以上素材与要求处理，用 studio_write_card 回写对应镜头的画面设计（多镜头时多次调用）。'
+  } else {
+    text += '\n\n这是调研/创作任务：请基于以上素材与要求处理，产物用 studio_write_artifact 回写画布——text/transcript 传全文 text，image/video/audio/file 传本地文件绝对路径 path；不要用 studio_write_card 造镜头卡。'
+  }
+  if (sourceNodeId !== '') {
+    text += `\n【回写定位】本轮处理发起自画布元素 ${sourceNodeId}：调用 studio_write_card / studio_write_artifact 时传 sourceNodeId="${sourceNodeId}"，产物会自动连线到发起元素。`
+  }
+  // C9 谱系：既有产物清单——本轮是改写/换说法/扩写时让 AI 传 sourceArtifactId 关联上游；清单为空不生成该段。
+  const artifactRows = (Array.isArray(artifacts) ? artifacts : [])
+    .filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '')
+    .map((item, index) => `${index + 1}. ${item.id} · ${item.title}(${item.turn})`)
+  if (artifactRows.length > 0) {
+    text += `\n\n既有产物清单（若本轮是改写/换说法/扩写其中之一，传 sourceArtifactId=<其 id>）：\n${artifactRows.join('\n')}`
+  }
   return withProjectCwd(text, projectCwd)
+}
+
+// ── C2 迷你流数据通道（retain 快照，retain/release 在此配对，调用方无需关心） ──
+// 2026-11-29 rc.5 实探结论：getSnapshot() 顶层只有运行态/错误态（sessionId/pendingSubmissions/
+// running/subagent/removed/openState/openError/hasMore/historyWasPartial/loadingOlder/
+// historyLoadStatus/promptError/blank/lastAgentError/promptAttempted/awaitingFirstTurn），
+// 无消息历史；最近回复走 projections.rows 的 turnOutline 投影（host 截 120 字/条，一行够用）。
+
+// 首行截取：turnOutline 的 prompt/response 取第一行作摘要。
+function firstLineOf(text) {
+  return typeof text === 'string' && text.trim() !== '' ? text.trim().split(/\r?\n/)[0] : ''
+}
+
+// 卡上迷你流：运行态 + 失败态 + 最新回复一行。读失败回 null（卡上保持现状不炸）。
+export async function sessionMiniFlow(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  let reference
+  try {
+    reference = ctx.sessions.retain(sessionId, { source: SESSION_SOURCE })
+    await reference.ready
+  } catch {
+    reference?.release()
+    return null
+  }
+  try {
+    const session = reference.binding?.session
+    const snapshot = session?.getSnapshot?.() ?? {}
+    const outline = session?.projections?.rows?.get?.('turnOutline')?.value
+    const last = Array.isArray(outline) && outline.length > 0 ? outline[outline.length - 1] : null
+    return {
+      running: snapshot.running === true,
+      // 快照可判失败：promptError / lastAgentError 非空字符串即红点
+      failed: (typeof snapshot.promptError === 'string' && snapshot.promptError !== '')
+        || (typeof snapshot.lastAgentError === 'string' && snapshot.lastAgentError !== ''),
+      lastReply: firstLineOf(last?.response),
+      lastPrompt: firstLineOf(last?.prompt),
+      lastTurn: typeof last?.turn === 'number' ? last.turn : null,
+    }
+  } catch {
+    return null
+  } finally {
+    reference.release()
+  }
+}
+
+// 「本轮对话」抽屉：同一 retained binding 的 events.readPage() 折叠 user/assistant 消息全文
+// （user/message→data.content[{type:'text',text}]；assistant/message→data.message.content）。
+// turn 取到当前为止 turn/start 事件的序号；失败抛错（抽屉给「在会话中打开」降级引导）。
+export async function readConversation(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') throw new Error('会话未绑定')
+  let reference
+  try {
+    reference = ctx.sessions.retain(sessionId, { source: SESSION_SOURCE })
+    await reference.ready
+  } catch {
+    reference?.release()
+    throw new Error('会话不可用')
+  }
+  try {
+    const session = reference.binding?.session
+    const snapshot = session?.getSnapshot?.() ?? {}
+    const page = await session.events.readPage()
+    const messages = []
+    let turn = 0
+    for (const record of page?.records ?? []) {
+      const event = record?.event
+      if (event?.type === 'turn/start') { turn += 1; continue }
+      if (event?.type !== 'user/message' && event?.type !== 'assistant/message') continue
+      const content = event.type === 'user/message' ? event.data?.content : event.data?.message?.content
+      const text = (Array.isArray(content) ? content : [])
+        .filter(item => item?.type === 'text' && typeof item.text === 'string')
+        .map(item => item.text)
+        .join('\n')
+        .trim()
+      if (text === '') continue // 纯工具调用 step 无文本消息，跳过
+      messages.push({ role: event.type === 'user/message' ? 'user' : 'assistant', text, turn, time: event.time ?? null })
+    }
+    return { messages, running: snapshot.running === true }
+  } finally {
+    reference.release()
+  }
+}
+
+// 本轮过滤：优先取「最近一次画布发起的 prompt 之后」（time >= 画布发送时刻）；
+// 无记录（页面刷新后）回退最后一个 turn。
+export function thisRoundMessages(messages, sinceTs) {
+  const rows = Array.isArray(messages) ? messages : []
+  if (rows.length === 0) return []
+  if (typeof sinceTs === 'number' && sinceTs > 0) {
+    const sliced = rows.filter(item => typeof item.time === 'number' && item.time >= sinceTs)
+    if (sliced.length > 0) return sliced
+  }
+  const maxTurn = rows.reduce((acc, item) => (typeof item.turn === 'number' && item.turn > acc ? item.turn : acc), 0)
+  return rows.filter(item => item.turn === maxTurn)
 }
