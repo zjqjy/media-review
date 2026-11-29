@@ -1,14 +1,14 @@
 // S15-B 更新自检：进画布时对比私有源 latest 与本机版本，有新版返回 { latest, current }。
-// 版本源 = /studio/api/info（host/client 同包同版）；registry URL 是私域约定常量（换源只改这里）。
-// 缓存 1h（内存 + localStorage 时间戳），失败静默（离线/私有源不可达不打扰）。
+// 版本源 = /studio/api/info（host/client 同包同版）；P38：latest 查询走 host 同源代理端点
+// /studio/api/latest-version（client 跨域 fetch 私有源会被页面安全策略拦掉，表现为「检查不到新版本」）。
+// 缓存 1h（localStorage 时间戳）；失败返回 { failed: true }（调用方明确回话，不再静默装「已是最新」）。
 
-export const REGISTRY_URL = 'https://npm.embedai.top/'
 const CHECK_INTERVAL_MS = 60 * 60 * 1000 // 1h
 const CACHE_KEY = 'studio-update-check'
 
 const semverKey = version => String(version ?? '').split('.').map(n => Number.parseInt(n, 10) || 0)
 
-// 比较 a 是否比 b 新（仅支持 x.y.z 数字段；预发布段粗略按字典序排在正式版之后）
+// 比较 a 是否比 b 新（仅支持 x.y.z 数字段）
 export function isNewerVersion(candidate, current) {
   const a = semverKey(candidate)
   const b = semverKey(current)
@@ -42,16 +42,16 @@ export async function checkForUpdate(currentVersion, { force = false } = {}) {
     if (cached !== false) return cached.update ? cached : null
   }
   try {
-    const res = await fetch(`${REGISTRY_URL}dsh-studio`, { headers: { accept: 'application/json' } })
-    if (res.ok === false) return null
-    const meta = await res.json()
-    const latest = meta?.['dist-tags']?.latest
-    if (typeof latest !== 'string' || latest === '') return null
-    const update = isNewerVersion(latest, currentVersion)
-    const result = { latest, current: currentVersion, update }
+    const res = await fetch('/studio/api/latest-version')
+    const body = await res.json().catch(() => ({}))
+    if (res.ok === false || body?.ok !== true || typeof body.latest !== 'string' || body.latest === '') {
+      return { failed: true, error: typeof body?.error === 'string' ? body.error : `HTTP ${res.status}` }
+    }
+    const update = isNewerVersion(body.latest, currentVersion)
+    const result = { latest: body.latest, current: currentVersion, update }
     saveCache(result)
     return update ? result : null
-  } catch {
-    return null // 离线/源不可达：静默
+  } catch (error) {
+    return { failed: true, error: error instanceof Error ? error.message : String(error) }
   }
 }

@@ -128,12 +128,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       .catch(() => {})
     return () => { alive = false }
   }, [active])
-  // P36 常驻入口：工具条「检查更新」——点一下立刻强查（绕过 1h 缓存），最新/新版都有明确回话
+  // P36 常驻入口：工具条「检查更新」——点一下立刻强查（绕过 1h 缓存），最新/新版/失败都有明确回话
   const checkUpdateNow = useCallback(async () => {
     notify('正在检查更新…')
     try {
       const info = await fetch('/studio/api/info').then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       const result = await checkForUpdate(typeof info?.version === 'string' ? info.version : '', { force: true })
+      if (result?.failed === true) {
+        notify(`检查失败：${result.error ?? '私有源不可达'}`)
+        return
+      }
       if (result?.update === true) {
         setUpdateInfo(result)
         setUpdateDismissed(false)
