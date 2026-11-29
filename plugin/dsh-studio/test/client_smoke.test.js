@@ -75,3 +75,18 @@ test('client 产物携带 M6 容器与产物渲染特征', () => {
     assert.ok(bundle.includes(text), `应包含 M6 特征：${text}`)
   }
 })
+
+test('client 产物携带 N3 交互重映射与死区修复特征', () => {
+  // 交互重映射：键位配置经 canvas_keys.js 进产物（esbuild 不改属性名，props 名可检索）
+  for (const text of ['panActivationKeyCode', 'panOnDrag', 'zoomOnScroll', 'deleteKeyCode']) {
+    assert.ok(bundle.includes(text), `应包含 N3 交互配置特征：${text}`)
+  }
+  // 快捷键说明浮层：键位表与面板结构随产物打包
+  for (const text of ['画布键位', 'canvas-shortcuts', 'canvas-keymap-toggle', '空白左键拖']) {
+    assert.ok(bundle.includes(text), `应包含 N3 键位浮层特征：${text}`)
+  }
+  // 死区修复：sticky/text 卡头把手类名进产物
+  for (const text of ['sticky-title', 'text-title']) {
+    assert.ok(bundle.includes(text), `应包含 N3 死区修复特征：${text}`)
+  }
+})

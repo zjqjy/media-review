@@ -1,7 +1,7 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
@@ -10,7 +10,8 @@ import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/s
 import { lineDiff } from './lib/diff.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
-import { writeFile } from 'node:fs/promises'
+import { displayKindOf } from './lib/artifact_kind.js'
+import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -73,6 +74,136 @@ async function ensureShotNodes(store, rowNos, sourceNodeId) {
   await store.saveCanvas({ nodes: nextNodes })
 }
 
+// ── S12-N2 画布图结构摘要：studio_get_canvas 工具与 GET /studio/api/canvas-graph 端点共用同一构建器 ──
+
+// host canvas 节点 kind → 中文标签（与 client/src/bridge.js 的 GRAPH_TYPE_LABEL 同一套口径）
+const GRAPH_KIND_LABEL = {
+  script_card: '镜头', voice: '口播', ai: 'AI', deliverable: '成品段',
+  sticky: '便签', text: '文本', asset: '素材', artifact: '产物', group: '容器',
+}
+
+// token 预算阈值：节点超过此数时不再回全图，只回 focus 邻域（或无 focus 时只回计数）
+const CANVAS_BUDGET_NODE_LIMIT = 50
+
+// 节点标题（短摘要口径：AI 卡截指令前 24 字/便签截文本/素材取文件名）
+function canvasNodeTitleOf(id, node) {
+  const collapse = value => String(value ?? '').replace(/\s+/g, ' ').trim()
+  switch (node?.kind) {
+    case 'script_card':
+    case 'voice':
+    case 'deliverable': return typeof node.rxx === 'string' && node.rxx !== '' ? node.rxx : id
+    case 'ai': return collapse(node.instruction).slice(0, 24) || '（无指令）'
+    case 'sticky':
+    case 'text': return collapse(node.text).slice(0, 24) || '（空）'
+    case 'asset': return typeof node.path === 'string' && node.path !== '' ? node.path.split(/[\\/]/).pop() ?? '' : '（无路径）'
+    case 'artifact': return collapse(node.title) || '产物'
+    case 'group': return collapse(node.title) || '容器'
+    default: return id
+  }
+}
+
+// 节点清单行：id/类型（kind+中文标签）/标题/坐标（坐标缺省省略）
+function canvasNodeRowOf(id, node) {
+  const x = Number.isFinite(node?.x) ? node.x : null
+  const y = Number.isFinite(node?.y) ? node.y : null
+  return {
+    id,
+    kind: typeof node?.kind === 'string' ? node.kind : '',
+    label: GRAPH_KIND_LABEL[node?.kind] ?? '其它',
+    title: canvasNodeTitleOf(id, node),
+    ...(x !== null && y !== null ? { x, y } : {}),
+  }
+}
+
+// focus 一跳邻域：中心节点 + 与其共享一条边的全部节点；边收缩到邻域内部。
+function canvasNeighborhoodOf(focus, nodeIds, edgeList) {
+  const keep = new Set([focus])
+  for (const edge of edgeList) {
+    if (edge.from === focus && nodeIds.has(edge.to)) keep.add(edge.to)
+    if (edge.to === focus && nodeIds.has(edge.from)) keep.add(edge.from)
+  }
+  const edges = edgeList.filter(edge => keep.has(edge.from) && keep.has(edge.to))
+  return { ids: [...keep].filter(id => nodeIds.has(id)), edges }
+}
+
+// 图结构摘要：节点清单/边清单/产物谱系/批注统计（每产物未决数）/轮次历史（turn 列表）。
+// focus 有效 → 只回该节点一跳邻域（scope='focus'）；无 focus 且节点超预算 → 只回计数+提示（scope='budget'）。
+async function canvasGraphSummary(store, focus = '') {
+  const episode = await store.read()
+  const canvas = await store.readCanvas()
+  const nodeEntries = Object.entries(canvas.nodes ?? {})
+    .filter(([, node]) => node !== null && typeof node === 'object')
+  const nodeIds = new Set(nodeEntries.map(([id]) => id))
+  const edgeList = (Array.isArray(canvas.edges) ? canvas.edges : [])
+    .filter(edge => edge !== null && typeof edge === 'object' && nodeIds.has(edge?.from) && nodeIds.has(edge?.to))
+  const requestedFocus = typeof focus === 'string' ? focus.trim() : ''
+  let scope = 'full'
+  let ids = [...nodeIds]
+  let keptEdges = edgeList
+  if (requestedFocus !== '') {
+    if (nodeIds.has(requestedFocus) === false) throw new NotFoundError(`画布节点不存在：${requestedFocus}`)
+    scope = 'focus'
+    const hood = canvasNeighborhoodOf(requestedFocus, nodeIds, edgeList)
+    ids = hood.ids
+    keptEdges = hood.edges
+  } else if (nodeEntries.length > CANVAS_BUDGET_NODE_LIMIT) {
+    scope = 'budget'
+    ids = []
+    keptEdges = []
+  }
+  const byId = new Map(nodeEntries)
+  // 批注统计：每产物未决数（artifactId=''=本期逐字稿）；已解决不进统计
+  const annotations = Array.isArray(episode.annotations) ? episode.annotations : []
+  let pendingTotal = 0
+  const pendingByArtifact = new Map()
+  for (const item of annotations) {
+    if (item?.resolved === true) continue
+    const artifactId = typeof item?.target?.artifactId === 'string' ? item.target.artifactId : ''
+    pendingByArtifact.set(artifactId, (pendingByArtifact.get(artifactId) ?? 0) + 1)
+    pendingTotal += 1
+  }
+  // 轮次历史：按首次出现顺序聚合每轮产物数
+  const turnCounts = new Map()
+  for (const item of Array.isArray(episode.artifacts) ? episode.artifacts : []) {
+    const turn = typeof item?.turn === 'string' ? item.turn : ''
+    if (turn === '') continue
+    turnCounts.set(turn, (turnCounts.get(turn) ?? 0) + 1)
+  }
+  return {
+    title: episode.title,
+    stage: currentStageOf(episode.stages),
+    ...(requestedFocus !== '' ? { focus: requestedFocus } : {}),
+    scope,
+    totalNodes: nodeEntries.length,
+    totalEdges: edgeList.length,
+    nodes: ids.map(id => canvasNodeRowOf(id, byId.get(id))),
+    edges: keptEdges.map(edge => ({
+      from: edge.from,
+      to: edge.to,
+      ...(typeof edge.note === 'string' && edge.note.trim() !== '' ? { note: edge.note } : {}),
+    })),
+    // 产物谱系：derivedFrom 有才带（AI 据此走上游链）
+    artifacts: (Array.isArray(episode.artifacts) ? episode.artifacts : [])
+      .filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '')
+      .map(item => ({
+        id: item.id,
+        title: item.title,
+        rel: item.rel,
+        turn: item.turn,
+        ...(typeof item.derivedFrom === 'string' && item.derivedFrom !== '' ? { derivedFrom: item.derivedFrom } : {}),
+      })),
+    annotations: {
+      total: annotations.length,
+      pending: pendingTotal,
+      pendingByArtifact: [...pendingByArtifact.entries()].map(([artifactId, pending]) => ({ artifactId, pending })),
+    },
+    turns: [...turnCounts.entries()].map(([turn, artifacts]) => ({ turn, artifacts })),
+    ...(scope === 'budget'
+      ? { hint: `画布节点超过 ${CANVAS_BUDGET_NODE_LIMIT} 个，已按 token 预算只回计数；传 focus=<节点 id> 拉取该节点邻域` }
+      : {}),
+  }
+}
+
 function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
   // cwd 显式传入（prompt 尾部「项目目录：」行）优先；缺省回退会话工作区。
   const cwdFor = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
@@ -105,9 +236,30 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
             rel: item.rel,
             turn: item.turn,
             ...(typeof item.derivedFrom === 'string' && item.derivedFrom !== '' ? { derivedFrom: item.derivedFrom } : {}),
+            // S13-T3 晋升标记：成品目录副本带 promotedFrom（02 原件保留，AI 据此识别成品副本）
+            ...(typeof item.promotedFrom === 'string' && item.promotedFrom !== '' ? { promotedFrom: item.promotedFrom } : {}),
             createdAt: item.createdAt,
           })),
         }
+      },
+    },
+    {
+      name: 'studio_get_canvas',
+      description: '按需深查画布结构：节点清单（id/类型/标题/坐标）、连线（from/to/note）、产物谱系（id/title/rel/turn/derivedFrom）、批注统计（每产物未决数）、轮次历史（turn 列表）。需要了解画布全貌、某产物/节点的上下游链、之前轮次做过什么时调用，不要凭记忆猜。画布节点超过 50 个时按 token 预算只回邻域+计数，用 focus 参数指定要深查的中心节点 id。一期内容现状（镜头/脚本卡/批注明细）用 studio_get_episode，本工具补画布结构视角。',
+      parameters: plainObject({
+        cwd: cwdSchema,
+        focus: { type: 'string', description: '可选：中心节点 id，只回该节点一跳邻域（上下游直连节点与连线）；画布很大时必传' },
+      }, []),
+      output: objectOutput((_args, value) => [{
+        type: 'text',
+        text: value.scope === 'budget'
+          ? `${JSON.stringify(value)}\n提示：${value.hint}`
+          : JSON.stringify(value),
+      }]),
+      execute: async (args, exec) => {
+        exec?.signal?.throwIfAborted?.()
+        const store = storeFor(await cwdFor(args?.cwd))
+        return canvasGraphSummary(store, typeof args?.focus === 'string' ? args.focus.trim() : '')
       },
     },
     {
@@ -201,7 +353,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
     },
     {
       name: 'studio_write_artifact',
-      description: '把产物回写进工作台画布：text/transcript 直写 .md；image/video/audio/file 传本地源文件路径（外部路径可），host 复制归档进项目 02_AI产出/<轮次>/。登记只追加，画布自动生成产物节点并从发起元素连线；坐标由引擎计算，不要传坐标。改写/换说法/扩写既有产物时传 sourceArtifactId（来自 studio_get_episode 的 artifacts 清单），新产物挂到该谱系并只保留到 AI 的最新一条连线。',
+      description: '把产物回写进工作台画布：text/transcript 直写 .md；image/video/audio/file 传本地源文件路径（外部路径可），host 复制归档进项目 02_AI产出/<轮次>/。kind 只作声明用途：登记时 host 按实际文件扩展名硬推断真实类型，AI 传错会静默纠正并在返回体标 corrected:true。登记只追加，画布自动生成产物节点并从发起元素连线；坐标由引擎计算，不要传坐标。改写/换说法/扩写既有产物时传 sourceArtifactId（来自 studio_get_episode 的 artifacts 清单），新产物挂到该谱系并只保留到 AI 的最新一条连线。',
       parameters: plainObject({
         cwd: cwdSchema,
         artifacts: {
@@ -245,22 +397,29 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
           if (!safeId.test(id)) throw new InputError(`artifacts[${index}].id 只允许字母数字下划线连字符（≤64 位）：${id}`)
           const mime = typeof item?.mime === 'string' ? item.mime : ''
           let rel = ''
+          let ext = ''
           if (kind === 'text' || kind === 'transcript') {
             const text = typeof item?.text === 'string' ? item.text : ''
             if (text.trim() === '') throw new InputError(`artifacts[${index}] ${kind} 类型需要 text 全文`)
-            rel = `${ARTIFACTS_ROOT}/${turn}/${id}.md`
+            ext = '.md'
+            rel = `${ARTIFACTS_ROOT}/${turn}/${id}${ext}`
           } else {
             const src = typeof item?.path === 'string' ? item.path.trim() : ''
             if (src === '') throw new InputError(`artifacts[${index}] ${kind} 类型需要 path 源文件路径`)
-            const ext = (extname(src) !== '' ? extname(src) : mimeExts[mime] ?? kindExts[kind] ?? '.bin').toLowerCase()
+            ext = (extname(src) !== '' ? extname(src) : mimeExts[mime] ?? kindExts[kind] ?? '.bin').toLowerCase()
             rel = `${ARTIFACTS_ROOT}/${turn}/${id}${ext}`
           }
-          prepared.push({ id, kind, title, rel, mime, text: typeof item?.text === 'string' ? item.text : '', src: typeof item?.path === 'string' ? item.path.trim() : '' })
+          // S13-T1 kind 纠正：登记/显示一律按实际文件扩展名硬推断（AI 传错以实际文件为准，
+          // 冲突时静默纠正并在返回体标 corrected:true；落盘分支仍按 AI 声明的语义类走）。
+          const realKind = displayKindOf(ext, kind)
+          prepared.push({ id, kind: realKind, aiKind: kind, title, rel, mime, text: typeof item?.text === 'string' ? item.text : '', src: typeof item?.path === 'string' ? item.path.trim() : '' })
         }
         await mkdir(join(dir, ARTIFACTS_ROOT, turn), { recursive: true })
         for (const item of prepared) {
           const target = join(dir, item.rel)
-          if (item.kind === 'text' || item.kind === 'transcript') {
+          // 落盘分支按 AI 声明的语义类走（text/transcript=直写全文，其余=复制归档）；
+          // item.kind 是纠正后的显示类——.md 源文件传 file 会被纠正成 text，但落盘仍是 copyFile。
+          if (item.aiKind === 'text' || item.aiKind === 'transcript') {
             await writeFile(target, item.text, 'utf8')
           } else {
             try {
@@ -348,7 +507,14 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
           ok: true,
           turn,
           count: prepared.length,
-          artifacts: prepared.map(item => ({ id: item.id, kind: item.kind, title: item.title, rel: item.rel })),
+          // corrected:true = AI 传的 kind 与实际文件不符，host 已按扩展名纠正登记（S13-T1）
+          artifacts: prepared.map(item => ({
+            id: item.id,
+            kind: item.kind,
+            title: item.title,
+            rel: item.rel,
+            ...(item.kind !== item.aiKind ? { corrected: true } : {}),
+          })),
           nodes: placed,
           episodeRev: episode.rev,
         }
@@ -514,13 +680,11 @@ export function apply(ctx) {
     ? assertProjectDir(explicit)
     : resolveCwd())
 
-  // S11/M3 open-path 登记校验：绝对路径必须来自三类登记之一——
-  // ① episode.artifacts[].rel ② 画布 artifact 节点 rel ③ 画布 asset 节点 path（素材可存项目外绝对路径）。
-  // 未登记一律 403（shell 只开登记过的文件，防任意路径探测）。
-  const registeredAbsPathOf = async (dir, requested) => {
-    if (typeof requested !== 'string' || requested.trim() === '') {
-      throw new InputError('缺少 path 参数（已登记文件的绝对路径）')
-    }
+  // S11/M3 open-path 登记校验 → S13-T2 抽公共件：登记表三来源清单——
+  // ① episode.artifacts[].rel ② 画布 artifact 节点 rel ③ 画布 asset 节点 path
+  // （素材可存项目外绝对路径；项目内相对路径的老素材按项目根折算）。
+  // /studio/api/open-path 与 /studio/api/file 的绝对路径围栏共用本清单。
+  const registeredAllowlistOf = async dir => {
     const store = storeFor(dir)
     const episode = await store.read()
     const canvas = await store.readCanvas()
@@ -531,9 +695,19 @@ export function apply(ctx) {
     for (const node of Object.values(canvas.nodes ?? {})) {
       if (node === null || typeof node !== 'object') continue
       if (node.kind === 'artifact' && typeof node.rel === 'string' && node.rel !== '') allowed.push(join(dir, node.rel))
-      if (node.kind === 'asset' && typeof node.path === 'string' && node.path !== '') allowed.push(node.path)
+      if (node.kind === 'asset' && typeof node.path === 'string' && node.path !== '') {
+        allowed.push(isAbsolute(node.path) ? node.path : join(dir, node.path))
+      }
     }
-    const hit = allowed.find(path => samePath(path, requested.trim()))
+    return allowed
+  }
+
+  // 登记精确匹配：命中回解析后的绝对路径；未登记一律 403（只开登记过的文件，防任意路径探测）。
+  const registeredAbsPathOf = async (dir, requested) => {
+    if (typeof requested !== 'string' || requested.trim() === '') {
+      throw new InputError('缺少 path 参数（已登记文件的绝对路径）')
+    }
+    const hit = (await registeredAllowlistOf(dir)).find(path => samePath(path, requested.trim()))
     if (hit === undefined) {
       const forbidden = new InputError('路径未登记（只允许打开产物/素材登记过的文件），已拒绝')
       forbidden.status = 403
@@ -749,6 +923,12 @@ export function apply(ctx) {
         await storeFor(await cwdFrom(body?.cwd)).saveCanvas(body)
         return sendJson(res, 200, { ok: true })
       }
+      // ── S12-N2 画布图结构摘要：AI 查询工具 studio_get_canvas 的数据源（与工具共用 canvasGraphSummary）──
+      if (path === '/studio/api/canvas-graph' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const summary = await canvasGraphSummary(storeFor(dir), url.searchParams.get('focus') ?? '')
+        return sendJson(res, 200, summary)
+      }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
       }
@@ -878,20 +1058,186 @@ export function apply(ctx) {
           episode,
         })
       }
-      if (path === '/studio/api/file' && req.method === 'GET') {
-        const dir = await cwdFrom(url.searchParams.get('cwd'))
-        const rel = url.searchParams.get('path') ?? ''
-        if (rel.trim() === '') throw new InputError('缺少 path 参数（项目内相对路径）')
-        if (isAbsolute(rel)) throw new InputError('path 必须是项目内相对路径')
-        const baseReal = await realpath(dir)
-        const targetReal = await realpath(join(dir, rel)).catch(error => {
-          if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${rel}`)
-          throw error
-        })
-        if (targetReal !== baseReal && !targetReal.startsWith(baseReal + sep)) {
-          const forbidden = new InputError('路径越出项目目录，已拒绝')
+      // ── S13-T3 素材整理（登记感知）：moveFile + 画布素材节点登记一体跟随（M2 断链课：挪文件必同步登记） ──
+      // from 必须是画布已登记素材（asset 节点 path，绝对/项目内相对均可）且在项目内；
+      // to 只允许 01_素材/<单级类别>/（原始素材层只进不改，AI 只能归类）；
+      // 成品目录（03_草稿/04_成片）只允许晋升写入 → 403。目标重名自动加序号 -2/-3，绝不覆盖。
+      if (path === '/studio/api/organize-asset' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const from = typeof body?.from === 'string' ? body.from.trim() : ''
+        const to = typeof body?.to === 'string' ? body.to.trim() : ''
+        if (from === '') throw new InputError('缺少 from 参数（已登记素材的路径）')
+        if (to === '') throw new InputError('缺少 to 参数（目标目录，如 01_素材/口播）')
+        const category = organizeTargetCategoryOf(to)
+        if (category === null) {
+          // 403 分两种文案：写成品目录（越层禁令）与目标不在原始素材层（归类口径）
+          const forbidden = new InputError(assetLayerOf(to) === 'deliverable'
+            ? '成品目录（03_草稿/04_成片）只允许晋升写入，整理工具不得写入'
+            : `整理目标只允许 ${RAW_ASSETS_ROOT}/<类别>/（原始素材层归类）`)
           forbidden.status = 403
           throw forbidden
+        }
+        const store = storeFor(dir)
+        const canvas = await store.readCanvas()
+        // from 登记校验：精确匹配画布素材节点登记（samePath 同判口径：Windows 不分大小写）
+        const fromAbs = resolve(isAbsolute(from) ? from : join(dir, from))
+        const hitNodeIds = Object.entries(canvas.nodes ?? {})
+          .filter(([, node]) => node !== null && typeof node === 'object'
+            && node.kind === 'asset' && typeof node.path === 'string' && node.path !== ''
+            && samePath(isAbsolute(node.path) ? node.path : join(dir, node.path), fromAbs))
+          .map(([id]) => id)
+        if (hitNodeIds.length === 0) {
+          const forbidden = new InputError('from 未登记为画布素材（只允许整理画布登记过的素材），已拒绝')
+          forbidden.status = 403
+          throw forbidden
+        }
+        const baseReal = await realpath(dir)
+        const fromReal = await realpath(fromAbs).catch(error => {
+          if (error?.code === 'ENOENT') throw new NotFoundError(`素材文件不存在：${fromAbs}`)
+          throw error
+        })
+        // 项目外素材不支持整理（挪走会丢用户原文件；外部素材走「+素材」的复制归档通道）
+        if (fromReal !== baseReal && !fromReal.startsWith(baseReal + sep)) {
+          const forbidden = new InputError('项目外素材不支持整理（用「+素材」导入会复制归档进项目）')
+          forbidden.status = 403
+          throw forbidden
+        }
+        const targetDir = join(dir, RAW_ASSETS_ROOT, category)
+        await mkdir(targetDir, { recursive: true })
+        const targetDirReal = await realpath(targetDir)
+        if (targetDirReal !== baseReal && !targetDirReal.startsWith(baseReal + sep)) {
+          const forbidden = new InputError('归类目标越出项目目录，已拒绝')
+          forbidden.status = 403
+          throw forbidden
+        }
+        const base = basename(fromReal)
+        const dot = base.lastIndexOf('.')
+        const stem = dot > 0 ? base.slice(0, dot) : base
+        const ext = dot > 0 ? base.slice(dot) : ''
+        let target = join(targetDirReal, base)
+        for (let n = 2; n < 1000; n += 1) {
+          const exists = await stat(target).then(() => true).catch(error => {
+            if (error?.code === 'ENOENT') return false
+            throw error
+          })
+          if (!exists) break
+          target = join(targetDirReal, `${stem}-${n}${ext}`)
+        }
+        await rename(fromReal, target)
+        // 登记跟随：所有指向旧路径的素材节点一体改存新绝对路径（rel/path 一体，防素材卡断链）
+        const nextNodes = { ...canvas.nodes }
+        for (const id of hitNodeIds) nextNodes[id] = { ...nextNodes[id], path: target }
+        await store.saveCanvas({ nodes: nextNodes })
+        return sendJson(res, 200, {
+          ok: true,
+          from: fromReal,
+          abs: target,
+          rel: `${RAW_ASSETS_ROOT}/${category}/${basename(target)}`,
+          category,
+          nodes: hitNodeIds,
+        })
+      }
+      // ── S13-T3 晋升一等动作：02_AI产出 产物 → 成品目录（copyFile，02 原件不动——素材回收.py 的
+      // Rxx 文件名匹配以 02 原件为准，链路不断）；dest 白名单按类型：text/transcript → 03_草稿（定稿），
+      // 媒体/文件 → 04_成片；白名单外 403。episode 追加 promotedFrom 标记条目（append-only，不动原条目）。
+      if (path === '/studio/api/promote-artifact' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const store = storeFor(dir)
+        const current = await store.read()
+        const artifactId = typeof body?.artifactId === 'string' ? body.artifactId.trim() : ''
+        const entry = (Array.isArray(current.artifacts) ? current.artifacts : []).find(item => item?.id === artifactId)
+        if (entry === undefined) throw new NotFoundError(`产物不存在：${artifactId}`)
+        const whitelist = promoteDestWhitelist(entry.kind)
+        let dest = typeof body?.dest === 'string' ? body.dest.trim().replace(/\\/g, '/').replace(/\/+$/, '') : ''
+        if (dest === '') dest = whitelist[0] // 缺省按类型取首选成品目录
+        if (whitelist.includes(dest) === false) {
+          const forbidden = new InputError(`dest 不在晋升白名单：${entry.kind} 类型只允许 ${whitelist.join(' / ')}`)
+          forbidden.status = 403
+          throw forbidden
+        }
+        const srcReal = await readArtifactFileReal(dir, entry, artifactId)
+        const baseReal = await realpath(dir)
+        const destDir = join(dir, dest)
+        await mkdir(destDir, { recursive: true })
+        const destDirReal = await realpath(destDir)
+        if (destDirReal !== baseReal && !destDirReal.startsWith(baseReal + sep)) {
+          const forbidden = new InputError('晋升目标越出项目目录，已拒绝')
+          forbidden.status = 403
+          throw forbidden
+        }
+        // 目标重名自动加序号 -2/-3（import-asset 同款），绝不覆盖既有成品
+        const base = basename(srcReal)
+        const dot = base.lastIndexOf('.')
+        const stem = dot > 0 ? base.slice(0, dot) : base
+        const ext = dot > 0 ? base.slice(dot) : ''
+        let target = join(destDirReal, base)
+        for (let n = 2; n < 1000; n += 1) {
+          const exists = await stat(target).then(() => true).catch(error => {
+            if (error?.code === 'ENOENT') return false
+            throw error
+          })
+          if (!exists) break
+          target = join(destDirReal, `${stem}-${n}${ext}`)
+        }
+        await copyFile(srcReal, target)
+        const episode = await store.write(current.rev, ep => {
+          const taken = new Set((Array.isArray(ep.artifacts) ? ep.artifacts : []).map(item => item?.id))
+          let newId = `pm${Date.now().toString(36)}`
+          while (taken.has(newId)) newId = `pm${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`
+          ep.artifacts.push({
+            id: newId,
+            kind: entry.kind,
+            title: entry.title,
+            rel: `${dest}/${basename(target)}`,
+            turn: entry.turn,
+            promotedFrom: entry.id,
+            origin: { nodeId: '', session: '' },
+            createdAt: new Date().toISOString(),
+          })
+        })
+        const promoted = episode.artifacts[episode.artifacts.length - 1]
+        return sendJson(res, 200, {
+          ok: true,
+          artifact: {
+            id: promoted.id,
+            kind: promoted.kind,
+            title: promoted.title,
+            rel: promoted.rel,
+            promotedFrom: promoted.promotedFrom,
+          },
+          abs: target,
+          episode,
+        })
+      }
+      // ── S13-T2 登记表围栏：项目内相对路径照旧（realpath 项目围栏）；绝对路径只放行
+      // 画布登记过的素材/产物（registeredAllowlistOf 三来源精确匹配），表外绝对路径照旧 403——
+      // 路径穿越口子不开，MIME 白名单保持不动。 ──
+      if (path === '/studio/api/file' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const requested = url.searchParams.get('path') ?? ''
+        if (requested.trim() === '') throw new InputError('缺少 path 参数（项目内相对路径，或画布已登记素材/产物的绝对路径）')
+        const baseReal = await realpath(dir)
+        let targetReal
+        if (isAbsolute(requested)) {
+          // 绝对路径：登记表精确匹配放行（未登记 403），再复核文件存在
+          const hit = await registeredAbsPathOf(dir, requested)
+          targetReal = await realpath(hit).catch(error => {
+            if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${requested}`)
+            throw error
+          })
+        } else {
+          // 项目内相对路径：照旧走 realpath 项目围栏
+          targetReal = await realpath(join(dir, requested)).catch(error => {
+            if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${requested}`)
+            throw error
+          })
+          if (targetReal !== baseReal && !targetReal.startsWith(baseReal + sep)) {
+            const forbidden = new InputError('路径越出项目目录，已拒绝')
+            forbidden.status = 403
+            throw forbidden
+          }
         }
         const mime = MIME_BY_EXT[extname(targetReal).toLowerCase()]
         if (mime === undefined) {

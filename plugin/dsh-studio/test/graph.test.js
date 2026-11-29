@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable } from '../client/src/graph.js'
+import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable, dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds } from '../client/src/graph.js'
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
 
@@ -411,4 +411,139 @@ test('selectDeletable：锁定卡挡回（S11/M3 锁定=不可拖不可删）', 
     { id: 'ai2', type: 'ai', data: {} },
   ]
   assert.deepEqual(selectDeletable(nodes).map(node => node.id), ['s2', 'ai2'])
+})
+
+// ── N1 ① 脏标记：画布变更 → 受影响 AI 卡 ──
+
+const DIRTY_NODES = [
+  { id: 'ai1', type: 'ai', data: {} },
+  { id: 'ai2', type: 'ai', data: {} },
+  { id: 's1', type: 'sticky', data: {} },
+  { id: 't1', type: 'text', data: {} },
+  { id: 'n1', type: 'artifact', data: { rel: 'r1' } },
+  { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
+]
+const DIRTY_EDGES = [
+  { id: 'e1', source: 's1', target: 'ai1' }, // 便签→ai1（入边）
+  { id: 'e2', source: 'ai1', target: 'n1' }, // ai1→产物（出边）
+  { id: 'e3', source: 'n1', target: 'ai2' }, // 产物→ai2（ai2 的入边）
+  { id: 'e4', source: 't1', target: 'n1' },  // 文本→产物（不关联任何 AI）
+]
+
+test('dirtyAiIdsOf：出入边都算——改便签点亮下游 AI，改产物点亮两端 AI', () => {
+  assert.deepEqual([...dirtyAiIdsOf(['s1'], DIRTY_NODES, DIRTY_EDGES)].sort(), ['ai1'], '改便签 → 它喂的 ai1 亮')
+  assert.deepEqual([...dirtyAiIdsOf(['n1'], DIRTY_NODES, DIRTY_EDGES)].sort(), ['ai1', 'ai2'], '改产物 → 上游 ai1（出边）与下游 ai2（入边）都亮')
+  assert.deepEqual([...dirtyAiIdsOf(['t1'], DIRTY_NODES, DIRTY_EDGES)], [], '变更元素没连任何 AI → 不亮')
+  assert.deepEqual([...dirtyAiIdsOf(['ai1'], DIRTY_NODES, DIRTY_EDGES)], [], '变更元素是 AI 卡自己 → 不点亮自己')
+  assert.deepEqual([...dirtyAiIdsOf([], DIRTY_NODES, DIRTY_EDGES)], [], '空变更集合 → 空集')
+})
+
+test('dirtyAiIdsOf：边变更传两端 id；删除要配「删除前」的图', () => {
+  // 边注改/连线增删：两端都进 changedIds → 两端 AI 卡都亮
+  assert.deepEqual([...dirtyAiIdsOf(['s1', 'ai1'], DIRTY_NODES, DIRTY_EDGES)].sort(), ['ai1'])
+  // 删除场景：删除前的图还带着 s1→ai1 边 → 算得出关联
+  assert.deepEqual([...dirtyAiIdsOf(['s1'], DIRTY_NODES, DIRTY_EDGES)], ['ai1'])
+  // 删除落地后的图：边已不在 → 算不出（所以 UI 挂点要在删除前调）
+  const afterEdges = DIRTY_EDGES.filter(edge => edge.id !== 'e1')
+  assert.deepEqual([...dirtyAiIdsOf(['s1'], DIRTY_NODES, afterEdges)], [])
+  // 非 AI 端点过滤：产物/镜头卡不进脏集合
+  assert.deepEqual([...dirtyAiIdsOf(['R01'], DIRTY_NODES, [{ id: 'e', source: 'R01', target: 'ai2' }])], ['ai2'])
+})
+
+test('canvasDiffOf：节点增删/内容改/边增删/边注改都算变更，位置与选中态不算', () => {
+  const prevNodes = [
+    { id: 'ai1', type: 'ai', position: { x: 0, y: 0 }, data: { instruction: 'a' } },
+    { id: 's1', type: 'sticky', position: { x: 1, y: 1 }, data: { text: '旧' } },
+    { id: 'gone', type: 'sticky', position: { x: 2, y: 2 }, data: { text: '将被删' } },
+  ]
+  const prevEdges = [
+    { id: 'e1', source: 's1', target: 'ai1', data: { note: '' } },
+    { id: 'e2', source: 'ai1', target: 'n1' },
+  ]
+  const nextNodes = [
+    { id: 'ai1', type: 'ai', position: { x: 99, y: 99 }, selected: true, data: { instruction: 'a' } }, // 只挪位置+选中：不算
+    { id: 's1', type: 'sticky', position: { x: 1, y: 1 }, data: { text: '新' } }, // 内容改：算
+    { id: 'fresh', type: 'artifact', position: { x: 3, y: 3 }, data: { rel: 'r2' } }, // 新产物：算且归入 addedArtifactIds
+  ]
+  const nextEdges = [
+    { id: 'e1', source: 's1', target: 'ai1', data: { note: '只要前五秒' } }, // 边注改：两端算
+    // e2 被删：两端进 removedIds
+    { id: 'e3', source: 'ai1', target: 's2' }, // 新增边：两端算
+  ]
+  const diff = canvasDiffOf(prevNodes, prevEdges, nextNodes, nextEdges)
+  assert.equal(diff.changedIds.has('s1'), true, '内容改节点')
+  assert.equal(diff.changedIds.has('ai1'), true, 'ai1 位置挪动不算，但边注改/新增边两端把它带进变更')
+  assert.equal(diff.changedIds.has('fresh'), true, '新增节点')
+  assert.deepEqual([...diff.addedArtifactIds], ['fresh'], '新增产物节点单独归类')
+  assert.equal(diff.removedIds.has('gone'), true, '消失节点')
+  assert.equal(diff.removedIds.has('n1'), true, '被删边端点进 removedIds')
+  assert.equal(diff.removedIds.has('ai1'), true)
+  // 纯位置/选中态变化：无任何变更
+  const quiet = canvasDiffOf(
+    [{ id: 'ai1', type: 'ai', position: { x: 0, y: 0 }, data: { instruction: 'a' } }],
+    [],
+    [{ id: 'ai1', type: 'ai', position: { x: 5, y: 5 }, selected: true, data: { instruction: 'a' } }],
+    [],
+  )
+  assert.equal(quiet.changedIds.size, 0)
+  assert.equal(quiet.removedIds.size, 0)
+  assert.equal(quiet.addedArtifactIds.size, 0)
+})
+
+test('artifactAuthorIdsOf：origin.nodeId 优先，回退连入边 AI source；空集直通', () => {
+  const artifacts = [
+    { id: 'v1', rel: 'r1', origin: { nodeId: 'ai1', session: '' } },
+    { id: 'v2', rel: 'r2' }, // 无 origin 登记
+  ]
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'ai2', type: 'ai', data: {} },
+    { id: 'fresh1', type: 'artifact', data: { rel: 'r1' } },
+    { id: 'fresh2', type: 'artifact', data: { rel: 'r2' } },
+  ]
+  const edges = [
+    { id: 'e1', source: 'ai1', target: 'fresh1' },
+    { id: 'e2', source: 'ai2', target: 'fresh2' },
+  ]
+  const authors = artifactAuthorIdsOf(new Set(['fresh1', 'fresh2']), nodes, artifacts, edges)
+  assert.equal(authors.has('ai1'), true, 'origin.nodeId 命中')
+  assert.equal(authors.has('ai2'), true, '无 origin 回退连入边 AI source')
+  assert.equal(artifactAuthorIdsOf([], nodes, artifacts, edges).size, 0, '空新增集 → 空作者集')
+  assert.equal(
+    artifactAuthorIdsOf(new Set(['fresh1']), nodes, [{ id: 'v1', rel: 'r1', origin: { nodeId: 'ai9', session: '' } }], edges).has('ai1'),
+    true,
+    'origin 指向已删 AI → 回退连入边',
+  )
+})
+
+test('annotationChangedNodeIds：产物批注映射产物卡、逐字稿批注映射镜头卡，删/解决也算', () => {
+  const anno = (id, artifactId, start, value, resolved = false) => ({
+    id,
+    target: { artifactId, selector: { start, exact: '', prefix: '', suffix: '' } },
+    body: { type: '评', value, created: 'x', creator: 'human' },
+    resolved,
+  })
+  const episode = {
+    script: { rows: [{ no: 'R01' }, { no: 'R02' }] },
+    artifacts: [{ id: 'v1', rel: 'r1' }],
+  }
+  const nodes = [
+    { id: 'n1', type: 'artifact', data: { rel: 'r1' } },
+    { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
+  ]
+  const prev = [anno('a1', 'v1', 1, '旧文案'), anno('a2', '', 1, '镜头批注')]
+  // 新增产物批注 + 逐字稿批注换句号
+  const next = [anno('a1', 'v1', 2, '旧文案'), anno('a2', '', 1, '镜头批注'), anno('a3', 'v1', 3, '新批注')]
+  const ids = annotationChangedNodeIds(prev, next, episode, nodes)
+  assert.equal(ids.has('n1'), true, '产物批注增/改 → 产物卡')
+  // 解决翻转：旧态消失 + 新态出现 → 同一节点
+  const resolved = annotationChangedNodeIds([anno('a1', 'v1', 1, 'x')], [anno('a1', 'v1', 1, 'x', true)], episode, nodes)
+  assert.deepEqual([...resolved], ['n1'])
+  // 删除批注：旧态指纹消失 → 节点亮
+  const removed = annotationChangedNodeIds([anno('a2', '', 1, '镜头批注')], [], episode, nodes)
+  assert.deepEqual([...removed], ['R01'], '逐字稿批注删 → 镜头卡 R01')
+  // 无变化 → 空集；越界句号/未登记产物 → 过滤
+  assert.equal(annotationChangedNodeIds(prev, prev, episode, nodes).size, 0)
+  const filtered = annotationChangedNodeIds([], [anno('a9', '', 99, '越界'), anno('a8', 'ghost', 1, '未登记产物')], episode, nodes)
+  assert.equal(filtered.size, 0)
 })

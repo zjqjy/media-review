@@ -47,7 +47,7 @@ test('注册表：AI 卡全量分组（会话/重跑/全貌/切预设/通用）�
   assert.equal(bound.find(item => item.id === 'switch-preset').title.includes('宿主限制'), true)
 })
 
-test('注册表：产物分组——批注/挂回/对比/回滚/容器按状态出没与置灰', () => {
+test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按状态出没与置灰', () => {
   const env = {
     kind: 'node',
     type: 'artifact',
@@ -61,29 +61,36 @@ test('注册表：产物分组——批注/挂回/对比/回滚/容器按状态�
     hangBackSourceId: 'ai1',
     inContainer: false,
     hasPath: true,
+    promotable: true,
   }
   const ids = buildMenu(env).map(item => item.id)
-  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'pack-container', 'open-path', 'copy-path']) {
+  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'promote', 'pack-container', 'open-path', 'copy-path']) {
     assert.equal(ids.includes(expected), true, `产物菜单应包含 ${expected}`)
   }
   assert.equal(ids.includes('unpack-container'), false, '不在容器不给「移出容器」')
   assert.equal(ids.includes('delete'), false, '产物卡不给删除（行为不变：产物非 DELETABLE）')
+  const promote = buildMenu(env).find(item => item.id === 'promote')
+  assert.match(promote.label, /晋升到成品目录/, 'S13-T3 晋升一等动作进 artifact 组')
 
   // 首版：diff/回滚置灰并给中文提示
   const first = buildMenu({ ...env, hasPreviousVersion: false })
   assert.equal(first.find(item => item.id === 'diff-previous').disabled, true)
   assert.equal(first.find(item => item.id === 'rollback').disabled, true)
 
+  // 未在 episode 登记（promotable 缺省）：晋升项不出现
+  assert.equal(buildMenu({ ...env, promotable: undefined }).some(item => item.id === 'promote'), false)
+
   // 原 AI 找不到：挂回复制副本置灰，挂到新 AI 仍可用
   const gray = buildMenu({ ...env, hangBackSourceId: '' })
   assert.equal(gray.find(item => item.id === 'hangback-copy').disabled, true)
   assert.equal(gray.find(item => item.id === 'hangback-new').disabled, undefined)
 
-  // 媒体产物：无逐句批注、无 diff（文本类专属），但回滚保留
+  // 媒体产物：无逐句批注、无 diff（文本类专属），但回滚/晋升保留
   const media = buildMenu({ ...env, annotatable: false, isTextArt: false })
   assert.equal(media.some(item => item.id === 'annotate'), false)
   assert.equal(media.some(item => item.id === 'diff-previous'), false)
   assert.equal(media.some(item => item.id === 'rollback'), true)
+  assert.equal(media.some(item => item.id === 'promote'), true)
 
   // 容器内：移出容器出现，打包隐藏
   const inside = buildMenu({ ...env, inContainer: true })
@@ -125,6 +132,23 @@ test('注册表：素材无登记路径不给系统打开/复制路径', () => {
   })
   assert.equal(noPath.some(item => item.id === 'open-path'), false)
   assert.equal(noPath.some(item => item.id === 'copy-path'), false)
+})
+
+test('注册表：素材「整理到…」子菜单（口播/参考/外部导入+取消）；无登记路径不出现', () => {
+  const withPath = buildMenu({
+    kind: 'node', type: 'asset', node: { id: 'a1', type: 'asset', data: { path: 'D:\\x.png' } },
+    locked: false, deletable: true, hasPath: true,
+  })
+  const organize = withPath.find(item => item.id === 'organize')
+  assert.ok(organize, '有登记路径给「整理到…」子菜单')
+  assert.deepEqual(organize.children.map(child => child.label), ['口播', '参考', '外部导入', '取消'])
+  assert.equal(organize.children[0].id, 'organize-to')
+  assert.equal(organize.children[0].value, '01_素材/口播', '子项携带原始素材层归类目标')
+  const noPath = buildMenu({
+    kind: 'node', type: 'asset', node: { id: 'a1', type: 'asset', data: {} },
+    locked: false, deletable: true, hasPath: false,
+  })
+  assert.equal(noPath.some(item => item.id === 'organize'), false, '无登记路径不给整理')
 })
 
 test('注册表：便签专属两动作；text 不带便签动作（任务口径）', () => {

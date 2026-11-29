@@ -259,3 +259,31 @@ export async function postRollbackArtifact({ cwd, artifactId, title }) {
   if (!res.ok) throw new Error(body.error ?? `回滚失败（HTTP ${res.status}）`)
   return body
 }
+
+// ── S13-T3 素材整理与晋升 host 端点封装 ──
+
+// 素材整理（登记感知）：from=画布登记素材路径，to=01_素材/<类别>；host moveFile 并同步素材节点登记，
+// 返回 { ok, from, abs, rel, category, nodes }（abs=新绝对路径，本地节点要同步改防旧路径回写）。
+export async function postOrganizeAsset({ cwd, from, to }) {
+  const res = await fetch('/studio/api/organize-asset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, from, to }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `素材整理失败（HTTP ${res.status}）`)
+  return body
+}
+
+// 晋升一等动作：02_AI产出 产物 copyFile 进成品目录（原件不动，素材回收 Rxx 匹配不断），
+// dest 缺省由 host 按类型定（text/transcript→03_草稿，其余→04_成片）；返回 { ok, artifact, abs, episode }。
+export async function postPromoteArtifact({ cwd, artifactId, dest }) {
+  const res = await fetch('/studio/api/promote-artifact', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, artifactId, ...(dest ? { dest } : {}) }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `晋升失败（HTTP ${res.status}）`)
+  return body
+}

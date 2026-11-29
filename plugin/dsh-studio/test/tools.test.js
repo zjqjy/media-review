@@ -56,6 +56,17 @@ test('工具注册：经 ctx.inject 的 tools 服务捕获两个 studio_* 定义
   assert.deepEqual(captured['studio_write_card'].parameters.required, ['no', 'design'])
 })
 
+test('工具注册：studio_get_canvas 同款双保险（何时该用写在描述里）', async t => {
+  const { captured } = await setup(t)
+  const definition = captured['studio_get_canvas']
+  assert.ok(definition, '应注册 studio_get_canvas')
+  assert.match(definition.description, /画布全貌|上游链|之前轮次/, '描述写清何时该用')
+  assert.match(definition.description, /不要凭记忆猜/)
+  assert.match(definition.description, /focus/, '描述写明超 50 节点预算的 focus 用法')
+  assert.deepEqual(definition.parameters.required, [], 'cwd/focus 均可缺省')
+  assert.match(definition.parameters.properties.focus.description, /邻域/)
+})
+
 test('工具注册降级：无 ctx.inject 时走 ctx.tools 直注', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-fb-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -64,6 +75,36 @@ test('工具注册降级：无 ctx.inject 时走 ctx.tools 直注', async t => {
   ctx.tools = { register: definition => { captured[definition.name] = definition } }
   apply(ctx)
   assert.ok(captured['studio_get_episode'] && captured['studio_write_card'], '降级路径应注册两个工具')
+  assert.ok(captured['studio_get_canvas'], '降级路径同样注册查询工具')
+})
+
+test('studio_get_canvas：工具执行与端点同源（全图关键行+渲染提示行）', async t => {
+  const { dir, captured } = await setup(t)
+  const canvas = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
+  canvas.nodes.n1 = { kind: 'sticky', text: '记一笔', x: 0, y: 0 }
+  canvas.edges = [{ from: 'n1', to: 'ai1', seq: 0, note: '只要前五秒' }]
+  await writeFile(canvasFileOf(dir), JSON.stringify(canvas), 'utf8')
+  const value = await captured['studio_get_canvas'].execute({}, { signal: signal() })
+  assert.equal(value.scope, 'full')
+  assert.equal(value.totalNodes, 2)
+  assert.deepEqual(value.edges, [{ from: 'n1', to: 'ai1', note: '只要前五秒' }])
+  const [block] = captured['studio_get_canvas'].output.render({}, value)
+  assert.equal(block.type, 'text')
+  assert.match(block.text, /^\{.*\}$/m, '渲染文本首行是紧凑 JSON')
+  assert.ok(!block.text.includes('\n提示：'), '非预算态无提示行')
+  // cwd 显式指向另一项目仍走 cwdFor 口径
+  const other = await mkdtemp(join(tmpdir(), 'dsh-studio-canvas-cwd-'))
+  t.after(() => rm(other, { recursive: true, force: true }))
+  const episodeB = {
+    version: 1, rev: 1, title: 'B 项目',
+    script: { mdPath: '', sha256: '', rows: [] },
+    cards: {}, annotations: [], artifacts: [], stages: {}, promptTemplate: 't',
+  }
+  await mkdir(dirname(episodeFileOf(other)), { recursive: true })
+  await writeFile(episodeFileOf(other), JSON.stringify(episodeB), 'utf8')
+  const gotB = await captured['studio_get_canvas'].execute({ cwd: other }, { signal: signal() })
+  assert.equal(gotB.title, 'B 项目')
+  assert.equal(gotB.totalNodes, 0, '空画布回 0 节点（不报错）')
 })
 
 test('studio_get_episode：返回结构与渲染文本含关键字段', async t => {

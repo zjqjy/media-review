@@ -211,6 +211,44 @@
 .canvas-toolbar button:hover { background: #232428; }
 .canvas-hint { color: #6f747d; font-size: 11px; }
 
+/* ── N3 快捷键说明浮层：? 键/工具条按钮弹出，键位表=canvas_keys.js 单一来源 ── */
+.canvas-shortcuts {
+  position: absolute;
+  z-index: 11;
+  top: 52px;
+  right: 12px;
+  width: 320px;
+  padding: 12px 14px;
+  background: #1a1b1f;
+  border: 1px solid #2f3033;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+}
+.canvas-shortcuts-title { color: #dfe3ea; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.canvas-shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  color: #9aa0a6;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.canvas-shortcut-row kbd {
+  flex: none;
+  min-width: 118px;
+  padding: 2px 8px;
+  background: #141518;
+  border: 1px solid #2f3033;
+  border-radius: 4px;
+  color: #dfe3ea;
+  font-family: inherit;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+.canvas-shortcut-row span { flex: 1; min-width: 0; }
+
 .canvas-guide {
   position: absolute;
   z-index: 10;
@@ -276,7 +314,13 @@
   /* 相对定位承接 hover 工具条；overflow 放开（原 hidden 会裁掉悬在卡外的 node-bar） */
   position: relative;
   font-size: 12px;
+  /* N3 拖拽把手暗示：卡头/卡身空白区可拖（输入框/按钮/批注区各自 cursor 优先不受影响） */
+  cursor: grab;
 }
+.node-card:active { cursor: grabbing; }
+/* N3 死区修复（P18-5）：sticky/text 卡头把手——此前整卡被输入区铺满只剩 8px 边缘能拖 */
+.sticky-title { color: #6b5410; font-size: 11px; letter-spacing: .5px; }
+.text-title { color: #9aa0a6; font-size: 11px; letter-spacing: .5px; }
 .node-head {
   display: flex;
   align-items: center;
@@ -980,6 +1024,20 @@
   font-size: 11px;
   text-align: center;
 }
+/* N1 图卡段：左栏只读展示 AI 将收到的画布邻域快照（发送前现拉） */
+.ipg-graphcard {
+  margin: 0;
+  padding: 6px 8px;
+  background: #141518;
+  border: 1px solid #2f3033;
+  border-radius: 6px;
+  color: #c6cad2;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .react-flow__node.selected .node-card { border-color: #5b8dff; box-shadow: 0 0 0 1px rgba(91, 141, 255, .45); }
 .react-flow__handle {
@@ -1180,6 +1238,17 @@
   font-weight: 500;
   white-space: nowrap;
 }
+/* N1 脏点 badge：AI 卡头「● 图已变化」（amber，同 C4 卡头徽章形态——对齐 ai-clone-from/ipg-badge 系） */
+.ai-dirty {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(245, 200, 90, .5);
+  border-radius: 4px;
+  color: #f5c85a;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 
 .group-node {
   width: 100%;
@@ -1194,6 +1263,8 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: .5px;
+  /* N3 死区修复：容器头=拖动把手（标题行可拖走整个容器） */
+  cursor: grab;
 }
 
 .stage-skipped .stage-name { text-decoration: line-through; color: #6f747d; }

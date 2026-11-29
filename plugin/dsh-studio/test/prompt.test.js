@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { annotationsNoteOf, buildAiNodePrompt, buildCardPrompt, mergeWireNote, MAX_PROMPT } from '../client/src/bridge.js'
+import { STAGE_PACKS, GENERIC_STAGE_PACK } from '../lib/stage_packs.js'
 
 test('buildCardPrompt：{cwd} token 与尾部项目目录行', () => {
   const episode = {
@@ -167,4 +168,124 @@ test('buildAiNodePrompt：挂回批注清单走本路要求块头（自动带批
     projectCwd: 'F:\\emedai',
   })
   assert.ok(text.includes('【输入1 · 上轮输出 · 逐字稿 v1 · 本路要求:批注×3：S1✨钩子保留；S2🗑已过；S3💬表格停留加长到9s】\n[上轮输出] 逐字稿 v1'))
+})
+
+// ── N1 ② 图卡段注入：发送前现拉的画布邻域快照 ──
+
+const GRAPH_CARD_SNIPPET = '【图卡】链上位置：ai2 → ai1 → n1·宣传语\n1. 便签 · 记一笔 — 记一笔\n画布其余节点：（无）'
+
+test('buildAiNodePrompt：图卡段在【总要求】前（结构化路径）', () => {
+  const text = buildAiNodePrompt({
+    instruction: '剪成 15s',
+    materials: [],
+    wires: [{ kind: '便签', title: '记一笔', body: '记一笔', note: '' }],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    graphCard: GRAPH_CARD_SNIPPET,
+  })
+  const graphIndex = text.indexOf('【图卡】链上位置')
+  const totalIndex = text.indexOf('【总要求】剪成 15s')
+  assert.ok(graphIndex >= 0, '图卡段应存在')
+  assert.ok(totalIndex > graphIndex, '图卡段应在【总要求】之前')
+  assert.ok(text.includes('【输入1 · 便签 · 记一笔】\n记一笔'), '输入块不受图卡段影响')
+  assert.ok(text.endsWith('\n项目目录：F:\\emedai'), '尾部项目目录行不吞')
+})
+
+test('buildAiNodePrompt：graphCard 缺省不注入【图卡】（既有行为不变）', () => {
+  const text = buildAiNodePrompt({
+    instruction: 'x',
+    materials: [],
+    wires: [{ kind: '便签', title: 'a', body: 'b', note: '' }],
+    skipped: 0,
+  })
+  assert.ok(!text.includes('【图卡】'), '未传图卡段不生成')
+})
+
+test('buildAiNodePrompt：扁平路径图卡段置于指令文本之前', () => {
+  const text = buildAiNodePrompt({
+    instruction: '按素材出三版钩子',
+    materials: ['[素材] a.mp4 · F:\\a.mp4'],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    graphCard: GRAPH_CARD_SNIPPET,
+  })
+  const graphIndex = text.indexOf('【图卡】链上位置')
+  assert.ok(graphIndex === 0, '扁平路径图卡段领头')
+  assert.ok(text.indexOf('按素材出三版钩子') > graphIndex, '指令在图卡段之后')
+  assert.ok(text.includes('引用素材（按连线顺序）：'), '扁平行清单保留')
+})
+
+// ── S12-N2 ② 阶段资产包注入（替代 stageMode 二判断硬编码尾部）──
+
+test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头设计）】，五件套+意图优先齐全', () => {
+  const text = buildAiNodePrompt({
+    instruction: '',
+    materials: [],
+    wires: [{ kind: '镜头', title: 'R01', body: '口播+设计', note: '' }],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    stagePack: STAGE_PACKS.cards,
+  })
+  assert.ok(text.includes('【阶段资产包 · 分镜（镜头设计）】'))
+  assert.ok(text.includes('阶段说明：'), '五件套字段标签逐行注入')
+  assert.ok(text.includes('术语表：'))
+  assert.ok(text.includes('产物规范：'))
+  assert.ok(text.includes('该连的图：'))
+  assert.ok(text.includes('常见歧义：'))
+  assert.ok(text.includes('意图优先：用户指令或本路要求已明确任务时，以用户意图为准'), '意图优先原则文案保留')
+  assert.ok(text.includes('studio_get_canvas'), '段尾指路查询工具（S12-R0-2）')
+  const packIndex = text.indexOf('【阶段资产包')
+  const inputIndex = text.indexOf('【输入1')
+  assert.ok(packIndex > inputIndex, '资产包段在输入块之后（阶段指令尾部位置）')
+  assert.ok(text.endsWith('\n项目目录：F:\\emedai'), '尾部项目目录行不吞')
+})
+
+test('buildAiNodePrompt：资产包段位于【回写定位】与既有产物清单之前', () => {
+  const text = buildAiNodePrompt({
+    instruction: '改写',
+    materials: [],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    stagePack: STAGE_PACKS.script,
+    sourceNodeId: 'ai1',
+    artifacts: [{ id: 'v1', title: '大纲 v1', turn: 't1' }],
+  })
+  const packIndex = text.indexOf('【阶段资产包 · 逐字稿】')
+  const locateIndex = text.indexOf('【回写定位】')
+  const listIndex = text.indexOf('既有产物清单')
+  assert.ok(packIndex > 0 && locateIndex > packIndex && listIndex > locateIndex, '顺序：资产包 → 回写定位 → 既有产物清单')
+})
+
+test('buildAiNodePrompt：无 stagePack 不生成资产包段；通用包扁平路径同样注入', () => {
+  const none = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
+  assert.ok(!none.includes('【阶段资产包'), '未传包不生成该段（旧行为兼容）')
+  const flat = buildAiNodePrompt({
+    instruction: '按素材出三版钩子',
+    materials: ['[素材] a.mp4 · F:\\a.mp4'],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    stagePack: GENERIC_STAGE_PACK,
+  })
+  assert.ok(flat.includes('【阶段资产包 · 通用】'), '扁平路径（无结构化连线）同样注入')
+  assert.ok(flat.includes('产物规范：'), '通用包带产物规范通用款')
+  assert.ok(!flat.includes('术语表：'), '通用包不带术语表（只含回写定位与产物规范通用款）')
+})
+
+test('buildAiNodePrompt：stageMode 旧二判断文案不再出现（S12-R0-3 删硬编码尾部）', () => {
+  for (const stagePack of [STAGE_PACKS.cards, STAGE_PACKS.research, GENERIC_STAGE_PACK, null]) {
+    const structured = buildAiNodePrompt({
+      instruction: '',
+      materials: [],
+      wires: [{ kind: '便签', title: 'a', body: 'b', note: '' }],
+      skipped: 0,
+      stagePack,
+    })
+    const flat = buildAiNodePrompt({ instruction: '', materials: [], skipped: 0, stagePack })
+    for (const text of [structured, flat]) {
+      assert.ok(!text.includes('这是调研/创作任务'), '旧调研/创作任务文案已删')
+      assert.ok(!text.includes('这是镜头设计任务'), '旧镜头设计任务文案已删')
+      assert.ok(!text.includes('当前处于镜头设计期'), '旧镜头设计期文案已删')
+      assert.ok(!text.includes('不要用 studio_write_card 造镜头卡'), '旧禁用文案已删（回写规矩归资产包产物规范管）')
+    }
+  }
 })
