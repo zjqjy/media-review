@@ -9,6 +9,7 @@
 """
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -331,7 +332,8 @@ class TestValidatorCli(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(VALIDATE_SCRIPT), str(self.md),
              "--root", str(self.root), *extra],
-            capture_output=True, text=True)
+            capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
     def test_v2_full_check_passes(self):
         d = json.loads(self.side.read_text(encoding="utf-8"))

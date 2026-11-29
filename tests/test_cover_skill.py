@@ -82,10 +82,19 @@ def _frames(tmp):
 def _subprocess_env():
     env = {**os.environ, "COVER_CONFIG": str(_TMP / "nonexistent-config.json")}
     env.pop("ARK_API_KEY", None)
+    # 子进程 stdio 钉 UTF-8（管道缺省跟机器 locale=GBK 走），与 _run_cli 的 utf-8 解码成对
+    env["PYTHONIOENCODING"] = "utf-8"
     if _FFMPEG:
         # imageio_ffmpeg 只带 ffmpeg 不进 PATH——喂给子进程让 shutil.which 找得到
         env["PATH"] = f"{Path(_FFMPEG).parent}{os.pathsep}{env.get('PATH', '')}"
     return env
+
+
+def _run_cli(args, **kwargs):
+    """capture 子进程统一 UTF-8 解码——node/脚本输出 UTF-8，父进程 GBK 缺省解码会崩 reader 线程。"""
+    kwargs.setdefault("text", True)
+    kwargs.setdefault("encoding", "utf-8")
+    return subprocess.run(args, **kwargs)
 
 
 # ---------------------------------------------------------------- key
@@ -316,10 +325,10 @@ class TestRealLinks(unittest.TestCase):
         cls.mp4 = _make_mp4(cls.work)
 
     def test_prescan_zero_api(self):
-        proc = subprocess.run(
+        proc = _run_cli(
             [sys.executable, str(SCRIPT), "--video", str(self.mp4), "--prescan",
              "--candidate-seconds", "0.5,1.5,2.5", "--max-frame-width", "320"],
-            capture_output=True, text=True, env=_subprocess_env(), cwd=str(self.work), timeout=120,
+            capture_output=True, env=_subprocess_env(), cwd=str(self.work), timeout=120,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         manifest = json.loads(proc.stdout)
@@ -331,19 +340,19 @@ class TestRealLinks(unittest.TestCase):
         self.assertIn("--prompt-file", manifest["next_step"])
 
     def test_agent_mode_guard_human(self):
-        proc = subprocess.run(
+        proc = _run_cli(
             [sys.executable, str(SCRIPT), "--video", str(self.mp4),
              "--candidate-seconds", "0.5,1.5,2.5", "--max-frame-width", "320"],
-            capture_output=True, text=True, env=_subprocess_env(), cwd=str(self.work), timeout=120,
+            capture_output=True, env=_subprocess_env(), cwd=str(self.work), timeout=120,
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("--mode api", proc.stderr)
         self.assertIn("--prompt-file", proc.stderr)
 
     def test_help_smoke(self):
-        proc = subprocess.run(
+        proc = _run_cli(
             [sys.executable, str(SCRIPT), "--help"],
-            capture_output=True, text=True, env=_subprocess_env(), timeout=60,
+            capture_output=True, env=_subprocess_env(), timeout=60,
         )
         self.assertEqual(proc.returncode, 0)
         self.assertIn("--prompt-file", proc.stdout)
