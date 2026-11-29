@@ -20,7 +20,7 @@ const EPISODE = {
 }
 
 function fakeReq(method, url, body) {
-  const req = { method, url }
+  const req = { method, url, headers: {} }
   if (body !== undefined) {
     const chunks = [Buffer.from(JSON.stringify(body), 'utf8')]
     req[Symbol.asyncIterator] = () => (async function* () {
@@ -192,6 +192,48 @@ test('GET /studio/api/file：md/png 服务、mime 白名单、穿越拒绝', asy
   assert.equal(badExt.status, 400)
   const noPath = await call(api, 'GET', `/studio/api/file?${qs}`)
   assert.equal(noPath.status, 400)
+})
+
+// ── P22 Range 支持：浏览器 <video> seek 与音轨初始化依赖 206/Content-Range/Accept-Ranges ──
+
+test('GET /studio/api/file：Range 请求返回 206+Content-Range+区间流', async t => {
+  const { dir, api } = await setup(t)
+  const qs = `cwd=${encodeURIComponent(dir)}`
+  const body = Buffer.from('0123456789', 'utf8')
+  await writeFile(join(dir, 'v.mp4'), body, 'utf8')
+
+  const rangeRes = fakeStreamRes()
+  const req = fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
+  req.headers.range = 'bytes=2-5'
+  await api(req, rangeRes)
+  await waitStream(rangeRes)
+  assert.equal(rangeRes.statusCode, 206)
+  assert.equal(rangeRes.headers['content-range'], 'bytes 2-5/10')
+  assert.equal(rangeRes.headers['accept-ranges'], 'bytes')
+  assert.equal(rangeRes.headers['content-length'], '4')
+  assert.equal(Buffer.concat(rangeRes.chunks).toString('utf8'), '2345')
+
+  const tailRes = fakeStreamRes()
+  const tailReq = fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
+  tailReq.headers.range = 'bytes=8-'   // 开区间到文件尾
+  await api(tailReq, tailRes)
+  await waitStream(tailRes)
+  assert.equal(tailRes.statusCode, 206)
+  assert.equal(tailRes.headers['content-range'], 'bytes 8-9/10')
+  assert.equal(Buffer.concat(tailRes.chunks).toString('utf8'), '89')
+})
+
+test('GET /studio/api/file：无 Range 时补 Accept-Ranges+Content-Length（全量 200）', async t => {
+  const { dir, api } = await setup(t)
+  const qs = `cwd=${encodeURIComponent(dir)}`
+  await writeFile(join(dir, 'a.md'), '# 内容', 'utf8')
+  const fullRes = fakeStreamRes()
+  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('a.md')}`), fullRes)
+  await waitStream(fullRes)
+  assert.equal(fullRes.statusCode, 200)
+  assert.equal(fullRes.headers['accept-ranges'], 'bytes')
+  assert.equal(fullRes.headers['content-length'], String(Buffer.byteLength('# 内容', 'utf8')))
+  assert.equal(Buffer.concat(fullRes.chunks).toString('utf8'), '# 内容')
 })
 
 // ── S13-T2 登记表围栏：相对路径照旧；画布登记过的绝对路径放行；表外绝对路径 403 ──

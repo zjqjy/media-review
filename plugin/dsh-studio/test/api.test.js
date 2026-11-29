@@ -350,13 +350,13 @@ test('open-path：缺参 400、未登记路径 403（登记校验围栏）', asy
   assert.match(forbidden.body.error, /未登记/)
 })
 
-test('open-path：登记过的产物路径放行到 shell 环节（测试环境无 electron → 503 而非 403）', async t => {
+test('open-path：登记过的产物路径放行（P24 降级后 node 环境走 explorer /select，200）', async t => {
   const { api, dir } = await setupArtifacts(t)
   const abs = join(dir, '02_AI产出', 't2', 'v2.md')
   const allowed = await call(api, 'POST', '/studio/api/open-path', { cwd: dir, path: abs })
-  // 登记校验已过（未 403）；node --test 无 electron shell → 503「宿主不支持」，证明围栏放行正确
-  assert.equal(allowed.status, 503)
-  assert.match(allowed.body.error, /宿主不支持/)
+  // 登记校验已过（未 403）；node --test 无 electron shell → P24 降级 explorer /select（spawn 脱钩不阻塞）→ 200
+  assert.equal(allowed.status, 200)
+  assert.equal(allowed.body.ok, true)
 })
 
 test('rollback-artifact：以上一版内容追加回滚副本（append-only）+ 首版 400 + 未知 404', async t => {

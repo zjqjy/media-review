@@ -12,6 +12,7 @@ test('canvas_keys：空格临时平移 + 仅中键平移 + 滚轮缩放 + Delete
   assert.equal(CANVAS_INTERACTION.panOnDragButtons.includes(MOUSE.right), false, '右键不进平移数组：数组含 2 会被 xyflow Pane 吞掉空白处右键菜单')
   assert.equal(CANVAS_INTERACTION.zoomOnScroll, true, '滚轮=缩放（显式声明锁死语义）')
   assert.deepEqual([...CANVAS_INTERACTION.deleteKeyCodes].sort(), ['Backspace', 'Delete'], '删除选中=Delete/Backspace 双键')
+  assert.equal(CANVAS_INTERACTION.reconnectRadius, 24, 'P29 重连抓取半径=24（缺省 10 在 52% 缩放下屏显 ~5px 抓不住）')
 })
 
 test('canvas_keys：键位表覆盖四种目标交互且每行文案非空', () => {

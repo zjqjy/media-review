@@ -188,6 +188,8 @@ export function StageViewPanel({ source, episode, cwd, notify, onSync, onClose }
   return createPortal(
     <div className={`stage-view${translucent ? ' stage-view-dim' : ''}`}>
       <div className="stage-view-head">
+        {/* P20：控制簇全部收在左侧——右侧留给 DSH 顶右胶囊（对话|工作台）与侧边栏开关，✕ 放右侧会被盖住 */}
+        <button type="button" className="stage-view-close" aria-label="关闭逐句批注" onClick={onClose}>✕</button>
         <span className="stage-view-title">逐句批注 · {title}</span>
         <span className="stage-view-progress">已过 {loading ? '…' : annotatedCount}/{loading ? '…' : blocks.length}</span>
         <button
@@ -196,7 +198,6 @@ export function StageViewPanel({ source, episode, cwd, notify, onSync, onClose }
           title="半透明对照：按住 Alt 临时透视画布，点此锁定/解锁"
           onClick={() => setDimmed(value => !value)}
         >半透明对照</button>
-        <button type="button" className="stage-view-close" aria-label="关闭逐句批注" onClick={onClose}>✕</button>
       </div>
       {error !== null ? (
         <div className="stage-view-note">句块读取失败：{error}</div>

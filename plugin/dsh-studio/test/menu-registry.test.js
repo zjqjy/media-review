@@ -53,8 +53,9 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
     type: 'artifact',
     node: { id: 'n1', type: 'artifact', data: { art: 'text' } },
     locked: false,
-    deletable: false,
+    deletable: true,
     annotatable: true,
+    hangable: true,
     isArtifact: true,
     isTextArt: true,
     hasPreviousVersion: true,
@@ -64,11 +65,11 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
     promotable: true,
   }
   const ids = buildMenu(env).map(item => item.id)
-  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'promote', 'pack-container', 'open-path', 'copy-path']) {
+  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'promote', 'pack-container', 'open-path', 'copy-path', 'delete']) {
     assert.equal(ids.includes(expected), true, `产物菜单应包含 ${expected}`)
   }
   assert.equal(ids.includes('unpack-container'), false, '不在容器不给「移出容器」')
-  assert.equal(ids.includes('delete'), false, '产物卡不给删除（行为不变：产物非 DELETABLE）')
+  assert.equal(ids.includes('duplicate'), false, '产物卡不给复制（副本卡无意义：同 rel 两张卡）')
   const promote = buildMenu(env).find(item => item.id === 'promote')
   assert.match(promote.label, /晋升到成品目录/, 'S13-T3 晋升一等动作进 artifact 组')
 
@@ -85,10 +86,12 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
   assert.equal(gray.find(item => item.id === 'hangback-copy').disabled, true)
   assert.equal(gray.find(item => item.id === 'hangback-new').disabled, undefined)
 
-  // 媒体产物：无逐句批注、无 diff（文本类专属），但回滚/晋升保留
+  // 媒体产物：无逐句批注、无 diff（文本类专属），但挂回/挂到照有（P31：挂回不再绑批注口径）、回滚/晋升保留
   const media = buildMenu({ ...env, annotatable: false, isTextArt: false })
   assert.equal(media.some(item => item.id === 'annotate'), false)
   assert.equal(media.some(item => item.id === 'diff-previous'), false)
+  assert.equal(media.some(item => item.id === 'hangback-copy'), true, '媒体产物也能挂回原 AI（P31）')
+  assert.equal(media.some(item => item.id === 'hangback-new'), true, '媒体产物也能挂到新 AI（P31）')
   assert.equal(media.some(item => item.id === 'rollback'), true)
   assert.equal(media.some(item => item.id === 'promote'), true)
 
@@ -98,20 +101,20 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
   assert.equal(inside.some(item => item.id === 'pack-container'), false)
 })
 
-test('注册表：镜头卡无删除复制、带禁用提示项与挂回置灰链路', () => {
+test('注册表：镜头卡可删不给复制、批注挂回在位（P32 摘卡不动画稿）', () => {
   const shot = buildMenu({
     kind: 'node',
     type: 'shot',
     node: { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
     locked: false,
-    deletable: false,
+    deletable: true,
     annotatable: true,
+    hangable: true,
     hangBackSourceId: '',
   })
-  assert.equal(shot.some(item => item.id === 'delete'), false)
-  assert.equal(shot.some(item => item.id === 'duplicate'), false)
-  const managed = shot.find(item => item.id === 'script-managed')
-  assert.equal(managed.disabled, true, '「镜头卡由脚本管理」禁用提示项保留')
+  assert.equal(shot.some(item => item.id === 'delete'), true, 'P32：镜头卡右键有删除（摘卡不动画稿）')
+  assert.equal(shot.some(item => item.id === 'duplicate'), false, '镜头卡不给复制（同 rxx 两张卡无意义）')
+  assert.equal(shot.some(item => item.id === 'script-managed'), false, '「镜头卡由脚本管理」禁用提示项退役')
   assert.equal(shot.find(item => item.id === 'hangback-copy').disabled, true, '原 AI 缺失挂回置灰')
   // 通用动作仍齐：锁定/颜色/折叠
   for (const expected of ['toggle-lock', 'tint', 'toggle-collapse']) {

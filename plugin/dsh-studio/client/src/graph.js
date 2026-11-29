@@ -2,9 +2,14 @@
 // S11/M2 挂回落位复用 host 落位引擎的同一套口径常量（列距/估高/碰撞步长/节点宽）。
 import { COLUMN_GAP, COLLIDE_STEP, EST_HEIGHT, NODE_WIDTHS } from '../../lib/artifacts.js'
 const GROUP_KINDS = new Set(['voice', 'script_card'])
-// 可删除元素：随手记与 AI 处理器；镜头组/成品段保护。
+// 可删除元素：随手记、文本、素材、AI 处理器、产物登记卡与镜头卡；成品段（deliverable）保护。
 // S11/M3：锁定（data.locked）的卡同样挡回（锁定=不可拖不可删）。
-const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai'])
+// P30：artifact 放行——产物卡 hover 🗑 一直在删（deleteNodeById 无 artifact 挡），Delete 键
+// 却被这里挡住 → 框选产物+Delete 全无反应（xyflow getElementsToRemove 以 onBeforeDelete
+// 返回集为准）。容器（group）不走本表：删除选中容器=解散语义，canvas.jsx onBeforeDelete 特判。
+// P32：shot 放行——镜头卡是逐字稿在画布上的「映射卡」，删除只摘画布卡不动画稿本体
+//（episode 逐字稿/设计卡档案都在），换稿或工具写卡时按需重建；墓碑防 5 分钟内回流。
+export const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai', 'artifact', 'shot'])
 
 export function selectDeletable(nodes) {
   return (nodes ?? []).filter(node => DELETABLE_TYPES.has(node.type) && node?.data?.locked !== true)
@@ -19,6 +24,8 @@ function cardFlagsOf(entry) {
     ...(entry?.locked === true ? { locked: true } : {}),
     ...(typeof entry?.tint === 'string' && entry.tint !== '' ? { tint: entry.tint } : {}),
     ...(entry?.collapsed === true ? { collapsed: true } : {}),
+    // P23 卡片缩放：用户拉宽后的卡宽覆盖（number 才写，落盘不残留）
+    ...(Number.isFinite(entry?.cardWidth) && entry.cardWidth > 0 ? { cardWidth: entry.cardWidth } : {}),
   }
 }
 
@@ -227,6 +234,8 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
     if (node.data?.locked === true) entry.locked = true
     if (typeof node.data?.tint === 'string' && node.data.tint !== '') entry.tint = node.data.tint
     if (node.data?.collapsed === true) entry.collapsed = true
+    // P23 卡片缩放：用户拉宽落盘（非默认才写）
+    if (Number.isFinite(node.data?.cardWidth) && node.data.cardWidth > 0) entry.cardWidth = node.data.cardWidth
     if (node.type === 'ai' && typeof node.data?.agentPreset === 'string' && node.data.agentPreset !== '') {
       entry.agentPreset = node.data.agentPreset
     }
