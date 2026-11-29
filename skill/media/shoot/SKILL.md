@@ -6,7 +6,10 @@ description: media 子技能：工作台 3.0——三区闭环（S5）。口播�
 # shoot · 工作台 3.0（三区闭环：素材区 → 暂存区 → 成果区）
 
 ```
-定稿 md ──draft 呈现批注──▶ shoot.json（R01…，Rxx=主轴段槽位）
+episode（.studio/episode.json：逐字稿 rows+批注 删/换/评/亮+定稿产物谱系）
+    │  S11/M4 起 episode 是唯一真源（draft 旁车退役，零兼容层）
+    ▼
+shoot 工作态 .studio/shoot.json（footage/editNotes/tasks/cutQueue/deliverables，Rxx=主轴段槽位）
                                 │
 ① 口播出段（人主导，工作台流转）
    面板勾原始素材 ──🎥粗剪指令──▶ 对话 AI 跑 cut 规程粗剪 ──▶ 产物登记回面板（stage=粗剪）
@@ -31,7 +34,7 @@ description: media 子技能：工作台 3.0——三区闭环（S5）。口播�
 
 | 用 | 不用（换方案） |
 | --- | --- |
-| 素材回来了，要跟呈现批注（R01…）对上号 | 还没定稿 → 先走 draft 批注定稿 |
+| 素材回来了，要跟呈现批注（R01…，episode 删/换/评/亮）对上号 | episode 还没批注定稿 → 先在 DSH studio 画布逐句批注消化 |
 | 主轴段就位，要 AI 加工出成品段（强化/插卡/配画面） | 从原始素材里剪出主轴段 → cut 粗剪+剪映精简（**人出主轴，AI 不抢**） |
 | 剪映里剪完要回工作台继续改（返工/再加工） | 只要整期 mp4 不进剪映 → 直接对成果区逐条验收 |
 | 不知道缺拍了没有，要补拍/补制清单 | 素材生产编排 → 各自技能（cards/aigen/vibe-motion） |
@@ -41,27 +44,42 @@ description: media 子技能：工作台 3.0——三区闭环（S5）。口播�
 
 | 文件 | 谁写 | 谁读 |
 | --- | --- | --- |
-| 定稿 md | draft 定稿流程（**本技能只读，一个字不改**） | 匹配器、面板、AI |
-| `<定稿md>.shoot.json` 旁车 | draft（annotations）；素材回收.py（footage）；面板（footage 状态/三维标注/cutQueue/**deliverables zone 认可退回**）；粗拼小样.py·剪辑加工.py·读回草稿.py（deliverables 追加+队列消化）；agent 白名单回写（footage[].state/note、tasks[].state/output、deliverables 追加） | 全链路 |
+| `.studio/episode.json`（episode） | DSH studio 插件（画布/浮层批注、逐字稿导入、定稿产物谱系；**本技能只读**） | 素材回收.py、剪辑交接.py、AI |
+| `.studio/shoot.json`（shoot 工作态 v1，五节） | 素材回收.py（footage）；剪辑交接.py（只读）；agent 白名单回写（footage[].state/note、tasks[].state/output、deliverables 追加） | 全链路 |
+| `.studio/` 外的逐字稿 md（episode.script.mdPath 指向） | studio 导入流程（**本技能只读**；指纹经 episode.script.sha256 核对） | 素材回收.py、剪辑交接.py |
+| `<定稿md>.shoot.json` 旧旁车 | 素材面板（shoot_server）与剪映草稿.py·粗拼小样.py·剪辑加工.py·读回草稿.py 仍在读写（**S11/M4 起待迁移，S10 收官批退役**；素材回收/剪辑交接 CLI 已不再读它） | 旧面板链路 |
 | 加工单 JSON | **对话 AI 出单**（临时目录或项目内皆可） | 剪辑加工.py |
 | 剪映草稿 | 🎬剪映草稿.py 生成，**用户在剪映里改** | 读回草稿.py（只读解析） |
 | 素材本体 | 人拍摄/制作，**绝不移动/重命名** | 只记相对路径 |
 
-schema v4（S5 三区增量，v1/v2/v3 全兼容）：旁车分 `annotations / plan / footage /
-editNotes / tasks / cutQueue / deliverables` 七节；footage 条目三维可选字段
-`mtype: voiceover|silent|screen`、`stage: raw|rough|fine|final`、`role: spine|visual`
-——**自动猜只活面板展示层，人工点徽标改标才落盘**；
-`cutQueue` = AI 加工队列（**面板专属写，AI 只读**）；
-`deliverables` = 成果登记（kind：`rough_preview` 盘点小样 / `segment` **AI 加工成品段** /
-`rough_cut` 粗剪 / `final` 成片 / `asset` 素材；**只许追加**，删/改既有条目拒收）；
-条目新增可选 `zone: staged|approved`（**暂存区/成果区；缺省=staged——agent 追加不许
-带此字段，认可/退回是面板专属写**；同 ann 同时最多一条 approved，认可新条目时面板
-自动把旧条目退回暂存；读回产物、AI 产物、口播段认可统一进成果区口径）。
+**数据源口径（S11/M4 起，零兼容层）**：episode 是批注与定稿的唯一真源——
+批注 W3C 形状（target.artifactId+selector.start 句号 / exact 句锚 hash 双 selector，
+锚不上走引文回落），`body.type` 删/换/评/亮 映射成 shoot 链路的呈现批注语义：
+
+| episode 批注 | shoot 语义 | 落点 |
+| --- | --- | --- |
+| 删 | **注意事项「已删不拍」**：该句不要素材 | 缺口/缺拍排除；剪辑交接归「已删不拍」段；已回收素材标注去留请人工确认 |
+| 换 | **拍什么（换稿）**：body.value 是替换后的口播/文案 | 按新内容重拍该句画面 |
+| 评 | **怎么拍**：body.value 是导演评语/执行意见 | 拍摄注意事项（旧链路 shoot_hint 同位） |
+| 亮 | **拍什么（强调）**：高亮重点句 | 画面给足给强 |
+| 无批注 | **拍什么（默认）** | 该句 voice/visual（口播/画面列）是拍摄基本盘 |
+
+`resolved` = 批注消化状态：段上批注全 resolved → 「已消化」；有未消化 → 剪辑说明
+标「未消化 N 条」供 cut/拍摄参考。素材回收.py 按文件名 Rxx（script.rows[].no）
+匹配挂进 `.studio/shoot.json` 的 footage；剪辑交接.py 从 episode（批注+定稿谱系
+最新版）+ 工作态（选用素材/剪辑批注/任务）编译 `05_剪辑交接/`。
+
+shoot 工作态 v1 五节：`footage / editNotes / tasks / cutQueue / deliverables`
+（条目形状沿用 shoot 链路词汇；**批注与定稿指纹不落工作态——episode 是唯一真源**）。
+旧旁车 v4 的三维标注（mtype/stage/role）、cutQueue 面板专属写、deliverables zone
+暂存/成果两区等约定**继续适用于工作态的同名节**（随面板迁移 S10 收官批统一落文档）。
 
 ## 命令
 
 ```bash
-python scripts/素材回收.py <项目根> [--footage-dir 相对目录] [--dry-run] [--md 定稿md路径]
+python scripts/素材回收.py <项目根> [--footage-dir 相对目录] [--dry-run] [--episode 期目录或episode.json]
+python scripts/剪辑交接.py <项目根> [--episode 期目录或episode.json] [--dry-run]
+                                                          # 编译 05_剪辑交接/（episode 口径）
 python scripts/剪辑加工.py <项目根> --ann R01 --plan 加工单.json   # 加工核：照单渲成品段
                         [--out 06_小样] [--no-mount] [--dry-run] [--font 字体]
 python scripts/粗拼小样.py <项目根> --queue          # 盘点预览（选用素材硬拼，
@@ -87,9 +105,12 @@ python scripts/shoot_server.py [端口] [--project 项目根]   # 默认 8790，
 
 ## AI 生产剧本 A：素材回来了（回收与挂接）
 
-1. **定位项目**：项目根 + 定稿 md（或按 `*.shoot.json` 旁车认）。读旁车五节+三维标注。
-2. **跑精确匹配**：`python 素材回收.py <项目根>`——文件名含批注 id 自动挂候选，
-   产出 `素材回收报告.md`。**素材没按命名约定就不必跑**——面板「＋添加素材」是平等一等路径。
+1. **定位项目**：一期工作目录（含 `.studio/episode.json`）。读 episode 的
+   script.rows（Rxx 段槽位）+ 批注（删/换/评/亮 → 拍什么/怎么拍/注意事项，见上表）
+   + `.studio/shoot.json` 工作态五节。
+2. **跑精确匹配**：`python 素材回收.py <项目根>`——文件名含 Rxx 自动挂候选进
+   工作态，产出 `素材回收报告.md`（含未锚定批注清单）。**素材没按命名约定就不必跑**
+   ——面板「＋添加素材」是平等一等路径。
 3. **挂接一律手动**（AI 兜底扫描已按用户要求摘除）：unmatched 只进报告，请用户面板登记/挂接。
 4. **起面板**：后台 `shoot_server.py --project <项目根>`，把网址给用户；类型/阶段徽标
    是自动猜的（虚线），请用户点一下变人工标注。
@@ -169,7 +190,9 @@ aigen/cards 素材），除回填 `tasks[].output` 外，往 `deliverables` **�
 - **不碰 workbench**——不 import 它的任何代码，不读它的 state；
 - **annotation id（R01…）定稿后永不变**；
 - **素材本体绝不移动/重命名**；
-- **定稿 md 只读**——写回前 sha 拦截，被外部动过即 409 拒写；
+- **episode 与逐字稿 md 只读**——episode 是批注/定稿唯一真源（S11/M4 起）；写回前
+  以 episode.script.sha256 核对逐字稿指纹，被外部动过即拒写（旧面板旁车链路仍是
+  source_sha256 拦截口径，随迁移统一）；
 - **AI 不出段**——从原始素材找口播出段是人+cut 工具的活（剧本 C），加工只吃已成形的段；
 - **AI 不认成果**——`deliverables[].zone` 是用户验收权，追加条目一律不带 zone；
 - **成品段文件名带 Rxx 前缀**（读回识别点，见「识别点约定」）；

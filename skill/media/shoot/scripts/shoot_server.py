@@ -39,7 +39,7 @@ from 素材回收 import (  # noqa: E402 —— 复用同目录的旁车定位/�
     find_sidecar, probe_duration, has_audio, FOOTAGE_EXTS, VIDEO_EXTS)
 from shoot_validate import (  # noqa: E402 —— 工作台 2.0 素材三维枚举单一源
     MATERIAL_TYPES, MATERIAL_STAGES, MATERIAL_ROLES)
-import 剪辑交接  # noqa: E402 —— S2-D：补制任务生成 + cut 输入编译（05_剪辑交接）
+import 剪辑交接  # noqa: E402 —— 补制任务生成 + e 编号顺延（编译已切 episode 口径，面板 compile 端点退役）
 import 剪映草稿  # noqa: E402 —— 选用素材粗拼直出剪映草稿（jy_draft 家底懒加载）
 import 读回草稿  # noqa: E402 —— S5：剪映删减结构按源路径拼回暂存区
 from 粗拼小样 import next_deliverable_id  # noqa: E402 —— d 编号顺延复用
@@ -1139,27 +1139,17 @@ class ShootHandler(BaseHTTPRequestHandler):
             return self._json({**r, "state": load_state()})
 
     def _api_handoff_compile(self):
-        """cut 输入编译（实跑）：写 <项目根>/05_剪辑交接/（素材复制副本 +
-        剪辑说明.md），返回说明 md 内容 + 素材清单 + 缺口数。
-        编译产物全部来自批注/素材状态，指纹不对不编译（同样 409 拦下）。
-        持 LOCK 跑完——大文件复制期间挡住其他写请求，换状态一致。"""
+        """cut 输入编译——S11/M4 起退役端点：剪辑交接编译已切换 episode 口径
+        （剪辑交接.py 原生读 .studio/episode.json + .studio/shoot.json 工作态，
+        素材面板的旁车状态不再参与编译），本端点不再代编译，避免拿旧数据源
+        静默出错；请改用 CLI：python 剪辑交接.py <项目根>。
+        面板自身的迁移另行处理（S10 收官批）。未设项目仍按 400 先拦（语义不变）。"""
         with LOCK:
             if not CTX["project_root"]:
                 return self._json({"error": "未设置项目"}, 400)
-            state = load_state()
-            blocked = self._sha_guard(state)
-            if blocked:
-                return blocked
-            try:
-                r = 剪辑交接.compile_handoff(CTX["project_root"],
-                                             CTX["md_path"])
-            except ValueError as e:
-                return self._json({"error": str(e)}, 400)
-            return self._json({"ok": True, "dir": r["dir"],
-                               "copied": [c["copy_name"] for c in r["copied"]],
-                               "missing": r["missing"],
-                               "missing_count": r["missing_count"],
-                               "md": r["md"]})
+            return self._json({
+                "error": "剪辑交接编译已切换 episode 口径（S11/M4），面板端点退役"
+                         "——请改用 CLI：python 剪辑交接.py <项目根>"}, 410)
 
 
 # ---------------------------------------------------------------- 入口
