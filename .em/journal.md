@@ -608,3 +608,8 @@
 - 根因排查:CORS 头实测有（Access-Control-Allow-Origin: *）/engines 三版完好→排除;真凶=**页面安全策略（CSP/协议源）拦 client 跨域 fetch 私有源**——fetch 抛错被 update-check 静默吞掉返回 null→checkUpdateNow 把 null 当「无更新」回「已是最新」
 - 修复:host 加 GET /studio/api/latest-version 同源代理端点（fetch packument 只回 latest,10s 超时）;client checkForUpdate 走同源端点;失败返回 {failed:true} 且按钮明确回话不再装「已是最新」;5 单测（成功/端点报错/相等/纯函数）
 - 发布:0.3.4（266 测试绿→门禁→公网）;教训:静默失败是 UX 大敌——「查不到」必须和「没有」区分回话
+
+## [2026-11-30 00:45] 会话续: P40 本机 profile 直升 0.3.4（绕过面板误报）+ 好友 0.0.1 占位剔除
+- 好友机器装到 0.0.1（公共占位包）实锤:pnpm add 无版本号解析受客户端 metadata 缓存/边路影响——服务端怎么钉都管不到;已从源元数据物理剔除 0.0.1（versions 只剩真七版,latest 0.3.4）,任何客户端解析不再见占位包;好友保底=对话框输 dsh-studio@0.3.4 带版本直取
+- 本机面板误报「已是最新」绕过:DSH 运行时自带 pnpm（load_workspace_dependencies 给路径,与宿主同版本同 store）在 profile 目录 pnpm add dsh-studio@0.3.4 → 3.5s 装成（系统 PATH 的 pnpm v11 store 不匹配会拒,要用运行时 pnpm）;profile 依赖行=0.3.4
+- 待用户:重启 DSH → 画布 0.3.4（工具条「⟳ 检查更新」按钮出现）→ 点它应回「已是最新版本 v0.3.4」→ 三项粘贴实测
