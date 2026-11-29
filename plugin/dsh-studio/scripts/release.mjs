@@ -57,6 +57,17 @@ if (skipStale === false && fs.existsSync(distFile) === true && fs.existsSync(src
   }
 }
 
+// ── 0.5 更新日志门：docs/DETAIL.zh.md 必须含本版本条目（每个版本都要给用户说明更新内容）──
+const detailPath = path.join(dir, 'docs', 'DETAIL.zh.md')
+const manifest0 = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+if (fs.existsSync(detailPath) === true) {
+  const changelog = fs.readFileSync(detailPath, 'utf8')
+  const versionHead = new RegExp(`^#{2,3}\\s+v?${manifest0.version.replace(/\./g, '\\.')}(\\s|（|$)`, 'm')
+  if (versionHead.test(changelog) === false) {
+    fail(1, `docs/DETAIL.zh.md 缺少 v${manifest0.version} 的更新说明——每个版本都要写「### v${manifest0.version}（日期）+ 更新内容」，写完再发`)
+  }
+}
+
 // ── 1. npm pack 组包 ──
 const packDir = fs.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'release-pack-'))
 console.log(`① 组包：npm pack（${dir}）`)
