@@ -5,7 +5,7 @@ import {
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import {
-  hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable,
+  hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds,
 } from './graph.js'
 import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
@@ -280,24 +280,56 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const lastPromptByAiRef = useRef(new Map())
 
   const onConnect = useCallback(params => {
+    // P29 同pair防重：抓把手拖线（而不是抓端点重连圈）落在已有连线的卡上，之前会并出第二条平行线
+    // 加重「连不上/连错」的困惑；已有同向连线时轻提示挡回。重连走 onReconnect 不经这里。
+    if (edgesRef.current.some(edge => edge.source === params.source && edge.target === params.target)) {
+      notify('这两张卡之间已经有一条连线了'); return
+    }
     deletedEdgesRef.current.delete(`${params.source}->${params.target}`) // 手动连线=显式意图：边墓碑放行（同 key 重连不被旧墓碑吞）
     const next = addEdge({ ...params, type: 'studio', id: `e:${params.source}->${params.target}:${edgeSeq++}` }, edgesRef.current)
     applyEdges(next)
     markDirty([params.source, params.target]) // N1 连线增 → 两端 AI 卡亮脏点
     persist()
-  }, [applyEdges, markDirty, persist])
+  }, [applyEdges, markDirty, notify, persist])
 
-  // 便利贴/文本/素材/AI 可删（AI 删除不动 conversations，会话可能被共享），镜头组/成品段挡回。
+  // P30 删除选中扩容（P32 修正真删集口径）：产物卡/镜头卡进可删集（与 hover 🗑 同口径，Delete 键
+  // 不再是哑巴）；容器（group）走解散语义。关键口径：**真删集只认显式选中的节点**——xyflow
+  // getElementsToRemove 会把选中容器的未选中成员自动并入传进来（selected=false），不能跟着它的
+  // 扩大集走，否则「只删容器」会把里面的 AI/产物成员全带走；未选中成员走下方解放逻辑保命
+  //（含镜头卡：容器删了不能留悬空 parentId）。返回集=真删集（xyflow 以 onBeforeDelete 返回值为准）；
+  // 边同理：选中边/触到删除点的边照删，两端都活（成员被解放）的边保留——解散不扯断成员的线。
   const onBeforeDelete = useCallback(async ({ nodes, edges }) => {
-    const deletableNodes = selectDeletable(nodes)
-    // N1 节点/连线删 → 受影响 AI 卡亮脏点：此刻边还在（删除未落地），按删除候选先算关联；
-    // 只对真删的元素算（挡回的锁定/受保护卡不算变更）。
+    const deletableNodes = nodes.filter(node => node.selected === true
+      && node.data?.locked !== true
+      && (DELETABLE_TYPES.has(node.type) || node.type === 'group'))
+    const removedIds = new Set(deletableNodes.map(node => node.id))
+    const groups = nodes.filter(node => node.type === 'group' && removedIds.has(node.id))
+    if (groups.length > 0) {
+      const freeIds = new Set(nodes
+        .filter(member => member.selected !== true && groups.some(group => member.parentId === group.id))
+        .map(member => member.id))
+      if (freeIds.size > 0) {
+        const origins = new Map(groups.map(group => [group.id, group.position]))
+        applyNodes(current => current.map(node => (freeIds.has(node.id)
+          ? {
+            ...node,
+            parentId: undefined,
+            extent: undefined,
+            position: { x: node.position.x + (origins.get(node.parentId)?.x ?? 0), y: node.position.y + (origins.get(node.parentId)?.y ?? 0) },
+          }
+          : node)))
+      }
+    }
+    const keepEdges = edges.filter(edge => edge.selected === true
+      || removedIds.has(edge.source) || removedIds.has(edge.target))
+    // N1 节点/连线删 → 受影响 AI 卡亮脏点：此刻边还在（删除未落地），按真删集先算关联；
+    // 解放成员的边不删也不标脏（AI 的输入路还在，图上下文没变）。
     markDirty([
       ...deletableNodes.map(node => node.id),
-      ...edges.flatMap(edge => [edge.source, edge.target]),
+      ...keepEdges.flatMap(edge => [edge.source, edge.target]),
     ])
-    return { nodes: deletableNodes, edges }
-  }, [markDirty])
+    return { nodes: deletableNodes, edges: keepEdges }
+  }, [applyNodes, markDirty])
   // 删除墓碑：mergeCanvas 是并集语义，被删节点/边会从 host 旧态「复活」；
   // persist 与轮询统一剔除墓碑内容（5 分钟过期，放行 AI 工具显式重建同 id 节点）。
   const deletedNodesRef = useRef(new Map())
@@ -317,41 +349,104 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return { ...doc, nodes, edges, positions }
   }, [])
 
+  // ── P26 删除撤销（务实版）：最近 20 步删除类操作 Ctrl+Z 恢复（内存态，刷新即清）。
+  // 栈结构 { nodes, edges }＝被删元素完整快照；恢复=清墓碑+原样加回+persist。
+  // 覆盖入口：deleteNodeById(含关联边)/deleteEdgeById/onNodesDelete/onEdgesDelete。
+  const undoStackRef = useRef([])
+  const snapshotDeletion = useCallback((nodes, edges) => {
+    if (nodes.length === 0 && edges.length === 0) return
+    undoStackRef.current.push({ nodes: nodes.map(n => ({ ...n })), edges: edges.map(e => ({ ...e })) })
+    if (undoStackRef.current.length > 20) undoStackRef.current.shift()
+  }, [])
+  const undoDelete = useCallback(() => {
+    const op = undoStackRef.current.pop()
+    if (op === undefined) { notify('没有可撤销的删除'); return }
+    for (const node of op.nodes) {
+      deletedNodesRef.current.delete(node.id) // 墓碑放行：撤销=显式重建意图
+      applyNodes(current => (current.some(item => item.id === node.id) ? current : [...current, node]))
+    }
+    for (const edge of op.edges) {
+      const key = `${edge.source}->${edge.target}`
+      deletedEdgesRef.current.delete(key) // 撤销后新 key 同款放行（重连/重连回退都吃这条）
+      applyEdges(current => (current.some(item => item.id === edge.id) ? current : [...current, edge]))
+    }
+    persist()
+    notify(`已撤销删除：${op.nodes.length} 卡 / ${op.edges.length} 线`)
+  }, [applyEdges, applyNodes, deletedEdgesRef, deletedNodesRef, notify, persist])
   const onEdgesDelete = useCallback(edges => {
-    for (const edge of Array.isArray(edges) ? edges : []) {
+    const list = Array.isArray(edges) ? edges : []
+    snapshotDeletion([], list) // P26 撤销快照
+    for (const edge of list) {
       deletedEdgesRef.current.add(`${edge.source}->${edge.target}`)
       markDirty([edge.source, edge.target]) // N1 连线删 → 两端 AI 卡亮脏点（重复并入幂等）
     }
     setTimeout(persist, 0)
-  }, [markDirty, persist])
+  }, [markDirty, persist, snapshotDeletion])
   const onNodesDelete = useCallback(nodes => {
-    for (const node of Array.isArray(nodes) ? nodes : []) {
+    const list = Array.isArray(nodes) ? nodes : []
+    // P26 撤销快照：节点+随之移除的关联边（xyflow 删节点会连带删边，快照里补齐）
+    const linked = edgesRef.current.filter(edge =>
+      list.some(node => node.id === edge.source || node.id === edge.target))
+    snapshotDeletion(list, linked)
+    for (const node of list) {
       deletedNodesRef.current.set(node.id, Date.now())
       markDirty([node.id]) // N1 节点删 → 关联 AI 卡亮脏点
     }
     setTimeout(persist, 0)
-  }, [markDirty, persist])
+  }, [markDirty, persist, snapshotDeletion])
   // hover 工具条删节点：与 onNodesDelete 同走节点墓碑；相连边随节点移除（节点墓碑已覆盖 stripDeleted 的边过滤，无需边墓碑）。
+  // P32：镜头卡放行——逐字稿映射卡，删除只摘画布卡不动画稿（episode 逐字稿/设计卡档案都在，
+  // 换稿或工具写卡时按需重建）。
   const deleteNodeById = useCallback(id => {
     const node = nodesRef.current.find(item => item.id === id)
     if (node === undefined) return
-    if (node.type === 'shot') { notify('镜头卡由脚本管理，不在此删除'); return }
     if (node.data?.locked === true) { notify('已锁定：先解锁再删除'); return }
+    const linked = edgesRef.current.filter(edge => edge.source === id || edge.target === id)
+    snapshotDeletion([node], linked) // P26 撤销快照（节点+关联边）
     markDirty([id]) // N1 节点删 → 关联 AI 卡亮脏点（此刻边还在，先算后删）
     deletedNodesRef.current.set(id, Date.now())
     applyNodes(nodesRef.current.filter(item => item.id !== id))
     applyEdges(edgesRef.current.filter(edge => edge.source !== id && edge.target !== id))
     persist()
-  }, [applyEdges, applyNodes, markDirty, notify, persist])
+  }, [applyEdges, applyNodes, markDirty, notify, persist, snapshotDeletion])
   // 边中点 × 删除：与 onEdgesDelete 同走边墓碑（按 from->to 记，id 带不带 seq 都能覆盖）。
   const deleteEdgeById = useCallback(edgeId => {
     const edge = edgesRef.current.find(item => item.id === edgeId)
     if (edge === undefined) return
+    snapshotDeletion([], [edge]) // P26 撤销快照
     markDirty([edge.source, edge.target]) // N1 连线删 → 两端 AI 卡亮脏点（先算后删）
     deletedEdgesRef.current.add(`${edge.source}->${edge.target}`)
     applyEdges(edgesRef.current.filter(item => item.id !== edgeId))
     persist()
-  }, [applyEdges, markDirty, persist])
+  }, [applyEdges, markDirty, persist, snapshotDeletion])
+
+  // P26 撤销：Ctrl+Z（输入框聚焦时不抢键；无可撤销时轻提示）。内存态栈（刷新即清），
+  // 完整 undo（含移动/缩放/重连历史）仍在 plan-v3 后置池。
+  useEffect(() => {
+    const onKey = event => {
+      if ((event.ctrlKey || event.metaKey) === false || event.key.toLowerCase() !== 'z') return
+      if (event.isComposing || event.defaultPrevented) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      event.preventDefault()
+      undoDelete()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undoDelete])
+
+  // ── P26 连线重连：拖动连线端点换目标（xyflow 内建交互，重连=显式意图——旧组合进边墓碑
+  // 防 host 回流复活旧线，新组合清墓碑放行），N1 两端 AI 卡亮脏点，persist。
+  const onReconnect = useCallback((oldEdge, newConnection) => {
+    deletedEdgesRef.current.add(`${oldEdge.source}->${oldEdge.target}`) // 旧组合进墓碑（防回流复活）
+    deletedEdgesRef.current.delete(`${newConnection.source}->${newConnection.target}`) // 新组合放行
+    applyEdges(current => current.map(edge => (edge.id === oldEdge.id
+      ? { ...edge, source: newConnection.source, target: newConnection.target }
+      : edge)))
+    markDirty([oldEdge.source, oldEdge.target, newConnection.source, newConnection.target])
+    persist()
+  }, [applyEdges, deletedEdgesRef, markDirty, persist])
+
 
   // C4 输出 chips 点击定位：画布中心平移到目标节点并选中（复用 selected 描边样式）；容器成员坐标换算回绝对位。
   const locateNode = useCallback(targetId => {
@@ -438,6 +533,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       data: { instruction: '' },
     }])
     persist()
+    bindingAiIdRef.current = id // P21：ref 不写，pickConversation 取不到 nodeId，绑定永远「AI 元素不存在」
     setBindingAiId(id)
   }, [applyNodes, persist, rf])
 
@@ -604,7 +700,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // asset 继承 path+note，AI 卡只继承 instruction（会话绑定不随复制，共享会话区分在后置池）。
   const duplicateNode = useCallback(node => {
     if (node === undefined || node === null) return
-    if (node.type === 'shot') { notify('镜头卡由脚本管理'); return }
+    if (node.type === 'shot') { notify('镜头卡不复制（同 rxx 两张卡无意义）'); return }
     if (['sticky', 'text', 'asset', 'ai'].includes(node.type) === false) { notify('该类型节点不支持复制'); return }
     const id = nextSimpleId(nodesRef.current, node.type)
     deletedNodesRef.current.delete(id) // 显式重建：墓碑放行（复制走既有放行逻辑）
@@ -789,12 +885,28 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyNodes, persist])
 
+  // P23 卡片/容器缩放：拖动中只改本地（60fps 每帧 PUT 不可接受），松手 commitCanvas 一次落盘。
+  // patch: { style?: {width?, height?}, cardWidth?: number }——style 用于容器（RF group 惯例），cardWidth 用于普通卡。
+  const resizeNodeLocal = useCallback((id, patch) => {
+    applyNodes(current => current.map(node => {
+      if (node.id !== id) return node
+      const next = { ...node }
+      if (patch.style !== undefined) next.style = { ...(node.style ?? {}), ...patch.style }
+      if (patch.cardWidth !== undefined) next.data = { ...(node.data ?? {}), cardWidth: patch.cardWidth }
+      return next
+    }))
+  }, [applyNodes])
+  const commitCanvas = useCallback(() => { persist() }, [persist])
+
   // 解散容器：选中组展开，成员换算回绝对坐标。
+  // P27：解散=显式删除容器——容器节点必须进墓碑，否则 2s 轮询 mergeCanvas 并集把 host
+  // 旧态容器并回来「复活」（removeFromContainer 的 lastMember 路径早有墓碑，本路径漏了）。
   const dissolveContainer = useCallback(() => {
     const groups = nodesRef.current.filter(node => node.type === 'group' && node.selected === true)
     if (groups.length === 0) return
     const origins = new Map(groups.map(group => [group.id, group.position]))
     const groupIds = new Set(groups.map(group => group.id))
+    for (const group of groups) deletedNodesRef.current.set(group.id, Date.now())
     applyNodes(current => current
       .filter(node => !groupIds.has(node.id))
       .map(node => {
@@ -809,7 +921,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         }
       }))
     persist()
-  }, [applyNodes, persist])
+  }, [applyNodes, deletedNodesRef, persist])
 
   const addAssetNode = useCallback(async () => {
     try {
@@ -1237,8 +1349,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       tint: typeof menuNode?.data?.tint === 'string' ? menuNode.data.tint : '',
       collapsed: menuNode?.data?.collapsed === true,
       hasPath: absPathOf(menuNode) !== '',
-      deletable: ['sticky', 'text', 'asset', 'ai'].includes(type),
+      // P30/P32：产物卡、镜头卡可删（与 hover 🗑/Delete 键同口径）
+      deletable: ['sticky', 'text', 'asset', 'ai', 'artifact', 'shot'].includes(type),
       annotatable: type === 'shot' || (type === 'artifact' && (art === 'text' || art === 'transcript')),
+      // P31 挂回口径独立于逐句批注：一切产物卡+镜头卡都能挂（视频等媒体产物同样要能续聊/迭代）
+      hangable: type === 'shot' || type === 'artifact',
       isArtifact: type === 'artifact',
       isTextArt: art === 'text' || art === 'transcript',
       hasPreviousVersion: parent !== null,
@@ -1467,13 +1582,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     openStageView,
     // S11/M3 统一右键菜单：注册表动作的数据通道（锁定/颜色/折叠等卡上交互也要写节点）
     patchNodeData,
+    // P23 卡片/容器缩放：拖动中只改本地不 persist（60fps 抖动 HTTP 不可接受），松手 commitCanvas 一次落盘
+    resizeNodeLocal,
+    commitCanvas,
     sendCardToAi,
     processAiNode,
     deleteNodeById,
     deleteEdgeById,
     locateNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -1498,6 +1616,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onNodeContextMenu={onNodeContextMenu}
           onEdgeContextMenu={onEdgeContextMenu}
           onPaneContextMenu={onPaneContextMenu}
+          onReconnect={onReconnect}
           onMoveEnd={onMoveEnd}
           defaultViewport={initial.camera}
           selectionOnDrag
@@ -1508,6 +1627,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           connectionMode={ConnectionMode.Loose}
           defaultEdgeOptions={{ style: { stroke: '#5b8dff', strokeWidth: 2 } }}
           deleteKeyCode={CANVAS_INTERACTION.deleteKeyCodes}
+          reconnectRadius={CANVAS_INTERACTION.reconnectRadius}
           minZoom={0.15}
           maxZoom={2.5}
         >

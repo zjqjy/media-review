@@ -630,13 +630,22 @@ async function readArtifactFileReal(dir, entry, artifactId) {
   return targetReal
 }
 
-// 系统打开（Electron shell）：DSH 主进程内动态 import（pick_file 同款）；宿主不可用给 503。
+// 系统打开（Electron shell）：DSH 主进程内动态 import（pick_file 同款）；宿主不可用降级
+// explorer /select（Windows 原生，定位并选中文件——对标场景比 openPath 更好用）。P24：
+// 之前 electron import 拿不到 shell 时直接 503「宿主不支持」，用户复验卡死在这——
+// pick_file/pick_directory 同款写法一直能用是因为有 PowerShell 降级，open-path 却没有。
 async function openInShell(abs) {
   const electronModule = await import('electron').catch(() => null)
   const shell = (electronModule?.default ?? electronModule)?.shell
-  if (shell?.openPath === undefined) throw new UnavailableError('当前宿主不支持在系统中打开文件')
-  const message = await shell.openPath(abs)
-  if (typeof message === 'string' && message !== '') throw new NotFoundError(`系统打开失败：${message}`)
+  if (shell?.openPath !== undefined) {
+    const message = await shell.openPath(abs)
+    if (typeof message === 'string' && message !== '') throw new NotFoundError(`系统打开失败：${message}`)
+    return
+  }
+  // 降级：explorer /select 打开所在目录并选中文件（spawn 脱钩，错误不阻塞响应）
+  const { spawn } = await import('node:child_process')
+  const child = spawn('explorer.exe', [`/select,${abs}`], { detached: true, stdio: 'ignore' })
+  child.unref()
 }
 
 export function apply(ctx) {
@@ -1245,7 +1254,33 @@ export function apply(ctx) {
           bad.status = 400
           throw bad
         }
-        res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store' })
+        // P22：支持 HTTP Range（206/Content-Range/Accept-Ranges）——没有它浏览器 <video> 无法 seek，
+        // moov 在文件尾/多音轨封装的 MP4（B 站下载常例）会「画面能播没声音」。
+        const stat = await import('node:fs/promises').then(fs => fs.stat(targetReal))
+        const fileSize = stat.size
+        const rangeHeader = req.headers.range
+        if (typeof rangeHeader === 'string' && /^bytes=/.test(rangeHeader)) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
+          let start = match && match[1] !== '' ? Number(match[1]) : 0
+          let end = match && match[2] !== '' && match[2] !== '' ? Number(match[2]) : fileSize - 1
+          if (!Number.isSafeInteger(start) || start < 0 || start >= fileSize) start = 0
+          if (!Number.isSafeInteger(end) || end >= fileSize || end < start) end = fileSize - 1
+          res.writeHead(206, {
+            'content-type': mime,
+            'content-length': String(end - start + 1),
+            'content-range': `bytes ${start}-${end}/${fileSize}`,
+            'accept-ranges': 'bytes',
+            'cache-control': 'no-store',
+          })
+          createReadStream(targetReal, { start, end }).on('error', () => res.end()).pipe(res)
+          return
+        }
+        res.writeHead(200, {
+          'content-type': mime,
+          'content-length': String(fileSize),
+          'accept-ranges': 'bytes',
+          'cache-control': 'no-store',
+        })
         const stream = createReadStream(targetReal)
         stream.on('error', () => res.end())
         stream.pipe(res)

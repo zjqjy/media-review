@@ -4,7 +4,7 @@ import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, merg
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
 
-test('selectDeletable：便签/文本/素材/AI 放行，镜头组与成品段保护', () => {
+test('selectDeletable：便签/文本/素材/AI/产物/镜头放行，成品段保护（P30 产物/P32 镜头进可删集）', () => {
   const nodes = [
     { id: 'R01', type: 'shot', data: {} },
     { id: 'd1', type: 'deliverable', data: {} },
@@ -12,8 +12,10 @@ test('selectDeletable：便签/文本/素材/AI 放行，镜头组与成品段�
     { id: 's1', type: 'sticky', data: {} },
     { id: 't1', type: 'text', data: {} },
     { id: 'a1', type: 'asset', data: {} },
+    { id: 'ar1', type: 'artifact', data: {} },
+    { id: 'g1', type: 'group', data: {} },
   ]
-  assert.deepEqual(selectDeletable(nodes).map(node => node.id), ['ai1', 's1', 't1', 'a1'])
+  assert.deepEqual(selectDeletable(nodes).map(node => node.id), ['R01', 'ai1', 's1', 't1', 'a1', 'ar1'])
   assert.deepEqual(selectDeletable(undefined), [])
 })
 
@@ -401,6 +403,32 @@ test('graph：锁定/颜色标签/折叠 round-trip（S11/M3）——锁定不�
   assert.equal(back.nodes.ai1.agentPreset, 'ptc')
   assert.equal('locked' in back.nodes.s2, false, '清空/无标记落盘不残留')
   assert.equal('agentPreset' in back.nodes.s2, false)
+})
+
+test('graph：cardWidth round-trip（P23 卡片缩放）——拉宽落盘、缺省不残留、容器尺寸走 style', () => {
+  const canvas = {
+    nodes: {
+      s1: { kind: 'sticky', text: '拉宽', x: 1, y: 2, cardWidth: 480 },
+      s2: { kind: 'sticky', text: '默认', x: 3, y: 4 },
+      g1: { kind: 'group', title: '容器', x: 5, y: 6, width: 700, height: 420 },
+    },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const widened = nodes.find(node => node.id === 's1')
+  assert.equal(widened.data.cardWidth, 480, '拉宽卡宽上卡')
+  const plain = nodes.find(node => node.id === 's2')
+  assert.equal('cardWidth' in plain.data, false, '缺省不写字段')
+  const group = nodes.find(node => node.id === 'g1')
+  assert.equal(group.style.width, 700, '容器尺寸走 style（RF group 惯例）')
+  assert.equal(group.style.height, 420)
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(back.nodes.s1.cardWidth, 480, '拉宽落盘')
+  assert.equal('cardWidth' in back.nodes.s2, false, '缺省落盘不残留')
+  assert.equal(back.nodes.g1.width, 700, '容器宽往返')
+  assert.equal(back.nodes.g1.height, 420, '容器高往返')
 })
 
 test('selectDeletable：锁定卡挡回（S11/M3 锁定=不可拖不可删）', () => {

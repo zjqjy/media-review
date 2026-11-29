@@ -2,33 +2,50 @@
 .dsh-studio-host,
 .dsh-studio-host * { box-sizing: border-box; }
 
-/* 视图切换胶囊固定右上角：原居中位悬在画布 toolbar 行上方，会压住「解散容器」与 hint */
+/* 视图切换胶囊：P31 用户定调——保留「对话|工作台」双词（语义直观），精修视觉 + 居中。
+   居中口径（P31-b 修正）：以**内容面板/窗口中心**为基准 left: 50%（此前 60% 按「tab 右端↔图标簇」
+   几何中点算，视觉上偏右）；垂直与 tab 行同基线（chrome-top+46px → y≈86-110）。
+   视觉：磨砂分段控件——半透明深底+细边+柔影，选中块=浅色实底+深字，未选灰字 hover 提亮。 */
 .studio-switch {
   position: fixed;
   z-index: 200;
-  top: calc(var(--dsh-frame-chrome-top, 0px) + 12px);
-  right: 14px;
+  top: calc(var(--dsh-frame-chrome-top, 0px) + 46px);
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   gap: 2px;
-  padding: 3px;
-  border: 1px solid #2f3033;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, .09);
   border-radius: 999px;
-  background: rgba(26, 27, 31, .92);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  background: rgba(22, 23, 28, .82);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .04);
   -webkit-app-region: no-drag;
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 .studio-switch button {
-  height: 28px;
+  height: 22px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  padding: 0 16px;
   color: #9aa0a6;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1;
   font-weight: 600;
+  letter-spacing: .2px;
   cursor: pointer;
   white-space: nowrap;
+  transition: color .15s ease, background .15s ease;
+}
+.studio-switch button:hover { color: #dfe3ea; background: rgba(255, 255, 255, .07); }
+.studio-switch button.active {
+  color: #16171a;
+  background: linear-gradient(180deg, #f7f8fa, #e6e8ec);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .7);
 }
 .studio-switch button:hover { color: #e8e9ec; }
 .studio-switch button.active { background: #f2f3f5; color: #16171a; }
@@ -318,6 +335,25 @@
   cursor: grab;
 }
 .node-card:active { cursor: grabbing; }
+
+/* ── P23 卡片/容器缩放：右下角把手（.nodrag 不触发卡拖拽；hover 显形） ── */
+.resize-handle {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px 0 8px 0;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity .12s ease;
+  background: linear-gradient(135deg, transparent 42%, rgba(139, 141, 255, .65) 50%, transparent 58%, transparent 68%, rgba(139, 141, 255, .65) 76%, transparent 84%);
+}
+.node-card:hover > .resize-handle,
+.group-node:hover > .resize-handle,
+.resize-handle:active { opacity: 1; }
+.resize-handle.resize-group { width: 20px; height: 20px; }
+
 /* N3 死区修复（P18-5）：sticky/text 卡头把手——此前整卡被输入区铺满只剩 8px 边缘能拖 */
 .sticky-title { color: #6b5410; font-size: 11px; letter-spacing: .5px; }
 .text-title { color: #9aa0a6; font-size: 11px; letter-spacing: .5px; }
@@ -384,10 +420,11 @@
 }
 .design-empty {
   margin-top: 6px;
-  padding: 14px 8px;
-  border: 1px dashed rgba(91, 141, 255, .55);
+  padding: 4px 8px;
+  border: 1px dashed rgba(91, 141, 255, .45);
   border-radius: 6px;
   color: #5b8dff;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -1054,6 +1091,11 @@
 .react-flow__handle.port-any { border-color: #5b8dff; }
 
 .react-flow__edge.selected .react-flow__edge-path { stroke: #f59e0b !important; }
+/* P29 重连锚点显形：端点抓取圈平时隐形（fill/stroke 全透明），hover 浮现橙色圆环提示「这里能抓」。
+   之前抓取圈在低倍率下只有 ~5px 且无任何视觉暗示，用户无从发现可以拖端点重连。
+   锚点在边层（节点层之下），圆环放大不挡卡片，只影响线层空白区。 */
+.react-flow__edgeupdater { cursor: move; }
+.react-flow__edgeupdater:hover { stroke: rgba(245, 158, 11, .85); stroke-width: 1.5; fill: rgba(245, 158, 11, .12); }
 
 .react-flow__controls { box-shadow: none; margin: 0 0 12px 12px; }
 .react-flow__controls button {
@@ -1727,7 +1769,8 @@
   border-bottom: 1px solid #2f3033;
 }
 .stage-view-title {
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 44%;
   min-width: 0;
   color: #dfe3ea;
   font-weight: 600;
@@ -1745,6 +1788,7 @@
 }
 .stage-view-dim-btn {
   flex: none;
+  margin-right: auto; /* P20：控制簇左聚，行尾整段留空给 DSH 顶右胶囊/侧边栏开关 */
   padding: 4px 12px;
   background: transparent;
   border: 1px solid #2f3033;

@@ -17,6 +17,15 @@ function Ports({ hub = false }) {
   )
 }
 
+// P33 镜头卡分节降噪：逐字稿分节名（如「第 1 拍·冷开场(0:00–0:31)」）逐卡重复整串太吵——
+// 卡头只留骨架（剥离尾部时间区间 + 超长截断），完整分节名进 header tooltip。
+const SECTION_TIME_RE = /[（(]\s*\d{1,2}:[0-5]\d\s*[–—~−-]\s*\d{1,2}:[0-5]\d\s*[)）]\s*$/
+function sectionShort(section) {
+  const base = typeof section === 'string' ? section.replace(SECTION_TIME_RE, '').trim() : ''
+  if (base === '') return ''
+  return base.length > 12 ? `${base.slice(0, 11)}…` : base
+}
+
 // hover 工具条：卡右上角删除按钮，走 deleteNodeById 节点墓碑（shot 卡受脚本管理，不挂也不可删；
 // S11/M3 锁定卡不挂删除入口——与菜单注册表的「锁定卡不出现删除」同口径）。
 function NodeBar({ id, locked = false }) {
@@ -36,6 +45,55 @@ function NodeBar({ id, locked = false }) {
 
 // S11/M3 颜色标签：染卡边（覆盖各类型默认边色），无标签不注入样式
 const tintStyle = tint => (typeof tint === 'string' && tint !== '' ? { borderColor: tint } : undefined)
+
+// ── P23 卡片/容器缩放 ──
+// 卡宽覆盖样式：data.cardWidth（用户拉宽落盘的卡宽）优先，缺省走 CSS 类型默认宽
+const cardWidthStyle = data => (Number.isFinite(data?.cardWidth) && data.cardWidth > 0
+  ? { width: `${data.cardWidth}px` }
+  : undefined)
+
+// 缩放把手：右下角 .nodrag 拖拽。自省式——mousedown 时从最近节点 wrapper 取 id 与实测宽高，
+// 调用点零参数。mode='card'：横向写 data.cardWidth（普通卡，高度随内容自适应）；
+// mode='group'：横纵向写 node.style.width/height（RF group 尺寸走 style）。
+// 拖动中 resizeNodeLocal 只改本地（每帧 PUT 不可接受），松手 commitCanvas 一次落盘。
+function ResizeHandle({ mode = 'card' }) {
+  const canvas = useContext(CanvasContext)
+  const onMouseDown = event => {
+    event.preventDefault()
+    event.stopPropagation()
+    const nodeEl = event.target.closest('.react-flow__node')
+    if (nodeEl === null) return
+    const id = nodeEl.getAttribute('data-id')
+    if (typeof id !== 'string' || id === '') return
+    const startWidth = nodeEl.offsetWidth
+    const startHeight = nodeEl.offsetHeight
+    const startX = event.clientX
+    const startY = event.clientY
+    const onMove = moveEvent => {
+      const width = Math.max(160, Math.round(startWidth + (moveEvent.clientX - startX)))
+      if (mode === 'group') {
+        const height = Math.max(90, Math.round(startHeight + (moveEvent.clientY - startY)))
+        canvas?.resizeNodeLocal?.(id, { style: { width, height } })
+      } else {
+        canvas?.resizeNodeLocal?.(id, { cardWidth: width })
+      }
+    }
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      canvas?.commitCanvas?.()
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+  return (
+    <div
+      className={`resize-handle nodrag${mode === 'group' ? ' resize-group' : ''}`}
+      title="拖动调整大小"
+      onMouseDown={onMouseDown}
+    />
+  )
+}
 
 // S11/M3 折叠态小条：卡片收成一行标题，点击展开（走 patchNodeData，随画布持久化）。
 // 端口保留，折叠卡仍可连线。N3 死区修复：整条可拖（标签不再挂 nodrag）——按下不动=点击展开，
@@ -123,11 +181,11 @@ export function ShotNode({ id, data }) {
   }
 
   return (
-    <div className="node-card shot-node">
-      <div className="node-head">
+    <div className="node-card shot-node" style={cardWidthStyle(data)}>
+      <div className="node-head" title={typeof row?.section === 'string' && row.section !== '' ? row.section : undefined}>
         <span className={`status-dot ${card === null ? 'no-card' : 'has-card'}`} />
         <span className="shot-no">{row?.no ?? data.rxx}</span>
-        <span className="shot-section">{row?.section || '镜头'}</span>
+        <span className="shot-section">{sectionShort(row?.section) || '镜头'}</span>
         <span className="anno-chips">
           {CHIP_ORDER.filter(kind => (counts[kind] ?? 0) > 0).map(kind => (
             <button
@@ -159,7 +217,10 @@ export function ShotNode({ id, data }) {
       >
         {sendState === 'sent' ? '已发送 ✓': sendState === 'sending' ? '发送中…' : '发给 AI »'}
       </button>
+      {/* P32 镜头卡可删：逐字稿映射卡，摘卡不动画稿（锁定卡不挂入口） */}
+      <NodeBar id={id} locked={data.locked === true} />
       <Ports />
+      <ResizeHandle mode="card" />
       {composer !== null
         ? <AnnotationComposer anchor={composer} onClose={() => setComposer(null)} onSubmit={submitComposer} />
         : null}
@@ -211,7 +272,7 @@ export function AiNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开（必须放在全部 hooks 之后，避免折叠切换时 hooks 数量漂移）
   if (data.collapsed === true) return <CollapsedStrip id={id} label="◆ AI 处理器" tint={data.tint} hub />
   return (
-    <div className="node-card ai-node" style={tintStyle(data.tint)}>
+    <div className="node-card ai-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
@@ -304,6 +365,7 @@ export function AiNode({ id, data }) {
         />
       ) : null}
       <Ports hub />
+      <ResizeHandle mode="card" />
     </div>
   )
 }
@@ -340,7 +402,7 @@ export function StickyNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label="便利贴" tint={data.tint} />
   return (
-    <div className="node-card sticky-node" style={tintStyle(data.tint)}>
+    <div className="node-card sticky-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       {/* N3 死区修复（P18-5）：sticky 卡此前整卡被 textarea 铺满，只剩 8px 边缘能拖——补一行可拖卡头 */}
       <div className="node-head">
@@ -354,6 +416,7 @@ export function StickyNode({ id, data }) {
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <Ports />
+      <ResizeHandle mode="card" />
     </div>
   )
 }
@@ -364,7 +427,7 @@ export function TextNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label="文本" tint={data.tint} />
   return (
-    <div className="node-card text-node" style={tintStyle(data.tint)}>
+    <div className="node-card text-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       {/* N3 死区修复（P18-5）：text 卡同 sticky——补一行可拖卡头，输入区不再铺满整卡 */}
       <div className="node-head">
@@ -378,6 +441,7 @@ export function TextNode({ id, data }) {
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <Ports />
+      <ResizeHandle mode="card" />
     </div>
   )
 }
@@ -408,7 +472,7 @@ export function AssetNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={`▤ 素材 · ${base || '未选择'}`} tint={data.tint} />
   return (
-    <div className="node-card asset-node" style={tintStyle(data.tint)}>
+    <div className="node-card asset-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="asset-title">▤ 素材</span>
@@ -449,6 +513,7 @@ export function AssetNode({ id, data }) {
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <Ports />
+      <ResizeHandle mode="card" />
     </div>
   )
 }
@@ -634,7 +699,7 @@ export function ArtifactNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={title} tint={data.tint} />
   return (
-    <div className="node-card artifact-node" style={tintStyle(data.tint)}>
+    <div className="node-card artifact-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="artifact-tag">{ART_LABEL[art] ?? '产物'}</span>
@@ -682,6 +747,7 @@ export function ArtifactNode({ id, data }) {
         />
       ) : null}
       <Ports />
+      <ResizeHandle mode="card" />
     </div>
   )
 }
@@ -691,6 +757,8 @@ export function GroupNode({ data }) {
     <div className="group-node">
       {/* N3 死区修复：容器头不再挂 nodrag/nowheel——标题行可拖走整个容器，滚轮缩放不失效 */}
       <div className="group-node-title">{typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'}</div>
+      {/* P23 容器缩放把手：右下角横纵向拖拽改容器尺寸（style.width/height，随画布持久化） */}
+      <ResizeHandle mode="group" />
     </div>
   )
 }

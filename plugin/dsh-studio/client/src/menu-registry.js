@@ -40,7 +40,8 @@ const collapseItem = {
 // 在系统中打开 / 复制绝对路径：只有登记了文件路径的元素（素材/产物）才有意义
 const openPathItem = { id: 'open-path', label: '在系统中打开', when: env => env.hasPath === true, title: '用系统默认程序打开登记的文件' }
 const copyPathItem = { id: 'copy-path', label: '复制绝对路径', when: env => env.hasPath === true, title: '复制登记文件的绝对路径到剪贴板' }
-// 删除/复制：镜头卡由脚本管理不给；锁定卡「不出现删除」（权限收敛在注册表一处）
+// 删除/复制：锁定卡「不出现删除」（权限收敛在注册表一处）。
+// P32：镜头卡也给删除（逐字稿映射卡，摘卡不动画稿）；复制仍不给（shot 组不挂复制项，同 rxx 两张卡无意义）
 const deleteItem = { id: 'delete', label: '删除', when: env => env.deletable === true && env.locked !== true }
 const duplicateItem = { id: 'duplicate', label: '复制', when: env => env.deletable === true }
 
@@ -54,10 +55,13 @@ const runWithSkillItem = {
 }
 // 逐句批注 + 挂回双挂法（S11/M1/M2 既有动作迁入注册表，行为不变）
 const annotateItem = { id: 'annotate', label: '逐句批注', when: env => env.annotatable === true }
+// P31：挂回不再绑「逐句批注」口径（annotatable 只认文本/逐字稿/镜头）——视频等媒体产物同样是
+// AI 产出，也要能挂回原 AI 续聊 / 挂到新 AI 迭代（用户复验反馈：媒体产物右键没有挂到 AI）。
+// 单独 hangable 口径=一切产物卡+镜头卡；挂回原 AI 找不到时置灰给提示，挂到新 AI 恒可用。
 const hangbackCopyItem = {
   id: 'hangback-copy',
   label: '挂回原 AI（复制副本）',
-  when: env => env.annotatable === true,
+  when: env => env.hangable === true,
   disabled: env => env.hangBackSourceId === '',
   title: env => (env.hangBackSourceId === ''
     ? '原 AI 已删除（或未找到），无法复制挂回；可改用「挂到新 AI」'
@@ -66,7 +70,7 @@ const hangbackCopyItem = {
 const hangbackNewItem = {
   id: 'hangback-new',
   label: '挂到新 AI（新会话）',
-  when: env => env.annotatable === true,
+  when: env => env.hangable === true,
   title: '全新 AI 结点+新会话（可带 Agent 预设），同样自动连线本产物作输入',
 }
 // 与上一版对比：文本类产物专属，有上一版（derivedFrom）才可用
@@ -141,7 +145,7 @@ const switchPresetItem = {
     })) : []),
   ],
 }
-// 镜头卡提示项（原菜单禁用项迁入）
+// 镜头卡提示项：P32 起镜头卡可删，本禁用提示项退役（保留常量防旧引用，注册表不再挂）
 const scriptManagedItem = { id: 'script-managed', label: '镜头卡由脚本管理', disabled: true }
 
 // ── 连线（edge） ──
@@ -160,8 +164,8 @@ const PANE_MENU = [
 // 按元素类型的动作清单（顺序=菜单展示序：类型专属在前，通用在后）
 const NODE_MENUS = {
   asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem],
-  shot: [annotateItem, hangbackCopyItem, hangbackNewItem, scriptManagedItem, lockItem, tintItem, collapseItem],
+  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem],
+  shot: [annotateItem, hangbackCopyItem, hangbackNewItem, lockItem, tintItem, collapseItem, deleteItem],
   sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   ai: [bindItem, openSessionItem, rerunItem, viewOverviewItem, switchPresetItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],

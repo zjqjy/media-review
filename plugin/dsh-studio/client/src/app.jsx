@@ -21,6 +21,7 @@ export function StudioApp({ ctx }) {
 
   return (
     <>
+      {/* P31 用户定调：恢复「对话|工作台」双词胶囊（语义直观），但样式精修+水平居中于 header 空白带 */}
       <div className="studio-switch" role="group" aria-label="视图切换">
         <button
           type="button"
