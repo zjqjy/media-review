@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>plan-v3 交互 contract 视觉稿 — dsh-studio</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0d0e11; color: #c6cad2; font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; padding: 40px; }
+  h1 { color: #dfe3ea; font-size: 20px; margin-bottom: 6px; }
+  .sub { color: #6f747d; font-size: 12px; margin-bottom: 28px; }
+  h2 { color: #dfe3ea; font-size: 15px; margin: 40px 0 12px; padding-top: 20px; border-top: 1px solid #2f3033; }
+  .stage {
+    position: relative; width: 1480px; height: 620px;
+    background: #101114 radial-gradient(circle, #1c1d21 1px, transparent 1px);
+    background-size: 22px 22px; border: 1px solid #2f3033; border-radius: 12px; overflow: hidden;
+  }
+  .wire { position: absolute; height: 2px; background: #3d5a8a; border-radius: 1px; transform-origin: 0 0; }
+  .wire.in { background: linear-gradient(90deg, #3aa96d66, #3aa96d); }
+  .wire.out { background: linear-gradient(90deg, #8a5be066, #a97fff); }
+  .node {
+    position: absolute; width: 220px; background: #1a1b1f; border: 1px solid #2f3033;
+    border-radius: 10px; padding: 10px 12px; font-size: 12px; z-index: 3;
+  }
+  .node .head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .tag { padding: 1px 8px; border: 1px solid #3aa96d55; color: #3aa96d; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .tag.sticky { border-color: #e0a83a55; color: #e0a83a; }
+  .tag.text { border-color: #3aa96d55; color: #3aa96d; }
+  .title { flex: 1; color: #dfe3ea; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .body-box { background: #121316; border: 1px solid #232428; border-radius: 6px; padding: 8px; color: #9aa0a6; font-size: 11px; line-height: 1.6; }
+  .port { position: absolute; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #3aa96d; background: #101114; z-index: 4; }
+  .port.out-p { border-color: #a97fff; }
+  /* AI hub 卡 */
+  .ai {
+    width: 340px; border-color: #5b8dff66; padding: 0;
+  }
+  .ai .ai-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
+  .ai .diamond { color: #a97fff; font-size: 13px; }
+  .ai .ai-name { color: #a97fff; font-weight: 700; font-size: 13px; flex: 1; }
+  .io-count { font-size: 11px; color: #9aa0a6; }
+  .io-count b.in-c { color: #3aa96d; }
+  .io-count b.out-c { color: #a97fff; }
+  .ai .bind { display: flex; align-items: center; gap: 8px; padding: 2px 12px 8px; font-size: 11px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #4a4d55; }
+  .dot.running { background: #3aa96d; box-shadow: 0 0 0 3px #3aa96d33; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px #3aa96d22; } }
+  .bind .sess { color: #dfe3ea; }
+  .bind .st { color: #6f747d; }
+  .mini-flow { margin: 0 12px 8px; background: #121316; border: 1px solid #232428; border-radius: 6px; padding: 8px; }
+  .mini-flow .line1 { font-size: 11px; color: #c6cad2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-flow .line1 .cursor { color: #3aa96d; }
+  .mini-flow .open-drawer { margin-top: 6px; font-size: 10px; color: #5b8dff; cursor: pointer; }
+  .ai textarea-mock { display: block; margin: 0 12px 8px; background: #121316; border: 1px solid #232428; border-radius: 6px; color: #6f747d; font-size: 11px; padding: 8px; height: 46px; }
+  .ai .foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 12px 10px; font-size: 10px; color: #6f747d; }
+  .run-btn { background: #5b8dff22; border: 1px solid #5b8dff66; color: #5b8dff; border-radius: 6px; padding: 4px 12px; font-size: 11px; font-weight: 600; }
+  .out-chips { display: flex; gap: 6px; margin: 0 12px 10px; flex-wrap: wrap; }
+  .chip { font-size: 10px; color: #a97fff; border: 1px solid #a97fff44; border-radius: 999px; padding: 2px 8px; }
+  /* hover 工具条 */
+  .hover-bar { position: absolute; display: flex; gap: 4px; z-index: 5; }
+  .hover-bar button { background: #1a1b1f; border: 1px solid #2f3033; color: #9aa0a6; border-radius: 6px; width: 26px; height: 24px; cursor: pointer; font-size: 11px; }
+  .edge-x { position: absolute; z-index: 6; width: 18px; height: 18px; border-radius: 50%; background: #1a1b1f; border: 1px solid #e05a5a66; color: #e05a5a; font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .note { position: absolute; z-index: 7; background: #16171acc; border: 1px solid #2f3033; color: #8fd0ff; font-size: 11px; padding: 4px 10px; border-radius: 6px; }
+  /* 预览浮层 */
+  .modal { width: 1180px; margin: 0 auto; background: #1a1b1f; border: 1px solid #2f3033; border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .modal .m-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #2f3033; }
+  .m-title { color: #dfe3ea; font-weight: 700; font-size: 13px; flex: 1; }
+  .m-cols { display: flex; gap: 0; }
+  .m-left { width: 340px; border-right: 1px solid #2f3033; padding: 14px 16px; }
+  .m-right { flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .m-label { font-size: 10px; color: #6f747d; letter-spacing: 1px; margin-bottom: 6px; }
+  .m-box { background: #121316; border: 1px solid #232428; border-radius: 6px; padding: 10px; font-size: 11px; line-height: 1.7; color: #c6cad2; white-space: pre-wrap; }
+  .input-card { border: 1px solid #232428; border-radius: 8px; overflow: hidden; }
+  .input-card .ic-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #121316; font-size: 11px; }
+  .badge { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid #3aa96d55; color: #3aa96d; }
+  .badge.b2 { border-color: #e0a83a55; color: #e0a83a; }
+  .badge.b3 { border-color: #a97fff55; color: #a97fff; }
+  .ic-src { color: #9aa0a6; }
+  .ic-n { color: #6f747d; margin-left: auto; }
+  .input-card .ic-body { padding: 10px; font-size: 11px; line-height: 1.7; color: #c6cad2; white-space: pre-wrap; border-top: 1px solid #232428; }
+  .wire-hint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #6f747d; margin-bottom: 10px; }
+  .wire-hint .w { width: 40px; height: 2px; background: #3aa96d; }
+  .legend { display: flex; gap: 18px; margin-top: 10px; font-size: 11px; color: #6f747d; }
+  .legend i { display: inline-block; width: 22px; height: 2px; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<h1>plan-v3 交互 contract 视觉稿</h1>
+<div class="sub">dsh-studio · 四向交互重设计 · 深色对齐插件现配色 · 绿=输入线 紫=输出线</div>
+
+<h2>① 画布全貌:AI 节点是 hub,输出自动落右侧并连线(C3/C4)</h2>
+<div class="stage">
+  <!-- 输入线(绿) -->
+  <div class="wire in" style="left:236px; top:218px; width:120px; transform:rotate(18deg);"></div>
+  <div class="wire in" style="left:490px; top:250px; width:250px; transform:rotate(10deg);"></div>
+  <!-- 输出线(紫) -->
+  <div class="wire out" style="left:1145px; top:290px; width:110px; transform:rotate(24deg);"></div>
+  <div class="wire out" style="left:1145px; top:300px; width:180px; transform:rotate(38deg);"></div>
+
+  <!-- 输入:素材卡 -->
+  <div class="node" style="left:36px; top:150px;">
+    <div class="head"><span class="tag">素材</span><span class="title">逐字稿_v1.6草案.md</span></div>
+    <div class="body-box">D:\DeskTop\WorkSpace\embedai\视频\…\逐字稿_v1.6草案.md</div>
+  </div>
+  <div class="port" style="left:230px; top:212px;"></div>
+
+  <!-- 输入:便签 -->
+  <div class="node" style="left:290px; top:198px; width:200px;">
+    <div class="head"><span class="tag sticky">便签</span><span class="title">要求</span></div>
+    <div class="body-box">上一期视频我不是介绍了那款远程插件吗,我想讲解背后的原理,做一个 p2p 原理动画调研,找参考资料…</div>
+  </div>
+  <div class="port" style="left:484px; top:244px;"></div>
+
+  <!-- hover 工具条演示(悬在便签上) -->
+  <div class="hover-bar" style="left:312px; top:172px;">
+    <button title="删除">🗑</button><button title="复制">⧉</button>
+  </div>
+  <div class="note" style="left:312px; top:142px;">C5:节点 hover 工具条(删除/复制)</div>
+
+  <!-- AI hub 卡 -->
+  <div class="node ai" style="left:745px; top:150px;">
+    <div class="ai-head"><span class="diamond">◆</span><span class="ai-name">AI 处理器</span>
+      <span class="io-count"><b class="in-c">2</b> 路输入 · <b class="out-c">2</b> 路输出</span></div>
+    <div class="bind"><span class="dot running"></span><span class="sess">Studio · 20261128_p2p 原理</span><span class="st">运行中</span></div>
+    <div class="mini-flow">
+      <div class="line1">正在检索 P2P/NAT 穿透资料,已读 3 篇… <span class="cursor">▊</span></div>
+      <div class="open-drawer">▸ 展开本轮对话(C2 抽屉,不跳会话)</div>
+    </div>
+    <div class="ai textarea-mock">写一句话要求,连线后可一键处理</div>
+    <div class="out-chips"><span class="chip">📄 回复</span><span class="chip">📄 调研笔记.md</span></div>
+    <div class="foot"><span>模型跟随会话</span><span class="run-btn">» 处理</span></div>
+  </div>
+  <div class="port" style="left:739px; top:255px;"></div>
+  <div class="port out-p" style="left:1139px; top:255px;"></div>
+  <div class="port out-p" style="left:1139px; top:290px;"></div>
+  <div class="note" style="left:745px; top:118px;">C4:输入绿/输出紫两翼 + 计数;C2:迷你流+运行脉冲</div>
+
+  <!-- 输出:回复产物(自动生成) -->
+  <div class="node" style="left:1155px; top:250px; width:250px;">
+    <div class="head"><span class="tag text">文本</span><span class="title">会话 · 本轮回复</span></div>
+    <div class="body-box">AI 回答正文自动落画布(C3),点开可预览全文…</div>
+  </div>
+  <!-- 输出:调研笔记 md -->
+  <div class="node" style="left:1155px; top:420px; width:250px;">
+    <div class="head"><span class="tag text">文本</span><span class="title">P2P 原理 · 调研笔记</span></div>
+    <div class="body-box">📄 文本 · 02_AI产出/tmx0eci9o/a1.md</div>
+  </div>
+  <div class="port" style="left:1149px; top:505px;"></div>
+  <div class="note" style="left:1155px; top:395px;">C3:有输入必有输出,自动连回 hub 右翼</div>
+
+  <!-- 边中点删除 -->
+  <div class="edge-x" style="left:600px; top:262px;">✕</div>
+  <div class="note" style="left:565px; top:292px;">C5:hover 边中点 × 删除;选中+Delete 同效</div>
+
+  <div class="legend" style="position:absolute; left:16px; bottom:14px;">
+    <span><i style="background:#3aa96d;"></i>输入线(素材→AI)</span>
+    <span><i style="background:#a97fff;"></i>输出线(AI→产物)</span>
+    <span>全程不跳会话</span>
+  </div>
+</div>
+
+<h2>② 处理前的「输入全貌」浮层(C1:所见即 AI 所得)</h2>
+<div class="modal">
+  <div class="m-head">
+    <span class="m-title">发送前预览 · 输入全貌</span>
+    <span style="font-size:11px; color:#6f747d;">素材全文内联,不再是路径行</span>
+  </div>
+  <div class="m-cols">
+    <div class="m-left">
+      <div class="m-label">指令(你写的)</div>
+      <div class="m-box">按照要求处理</div>
+      <div style="height:12px;"></div>
+      <div class="m-label">技能 / 预设</div>
+      <div class="m-box">不指定技能(默认)
+Agent 预设:宿主默认(含权限+模型)</div>
+      <div style="height:12px;"></div>
+      <div class="m-label">连线清单(发给 AI 的开头段)</div>
+      <div class="m-box">1. [素材] 逐字稿_v1.6草案.md → AI
+2. [便签] 要求 → AI</div>
+    </div>
+    <div class="m-right">
+      <div class="wire-hint"><span class="w"></span>每路连线一张卡,完整内容摊开</div>
+      <div class="input-card">
+        <div class="ic-head"><span class="badge">素材</span><span class="ic-src">逐字稿_v1.6草案.md</span><span class="ic-n">1 路 · 边注:仅作背景参考</span></div>
+        <div class="ic-body">本路要求:(空=沿用总要求) —— 可在此给每路输入单独下指令
+# 逐字稿 v1.6(草案):把 Agent 装进口袋
+## 第 1 拍 · 冷开场(0:00–0:31)
+这是 DeepSeek Harness,一个跑在电脑上的 AI agent…
+(全文内联——AI 不用再自己 Read 文件)</div>
+      </div>
+      <div class="input-card">
+        <div class="ic-head"><span class="badge b2">便签</span><span class="ic-src">要求</span><span class="ic-n">2 路 · 边注:✎已填</span></div>
+        <div class="ic-body">本路要求:提炼 p2p/NAT 穿透的核心原理,输出可动画化的要点清单
+上一期视频我不是介绍了那款远程插件吗,我想讲解背后的原理,我想做一个动画调研,就是 p2p 原理,需要找参考资料,参考视频提炼核心点</div>
+      </div>
+      <div class="input-card">
+        <div class="ic-head"><span class="badge b3">上轮输出</span><span class="ic-src">调研笔记(可选连回)</span><span class="ic-n">3 路</span></div>
+        <div class="ic-body">AI 产物也可以再连回作为输入——hub 模式下输入输出都挂在 AI 节点上。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<h2>③ 链式级联:步骤1 AI1 → 成果 → AI2(C6,各站独立会话/mini-flow,连线各归各主)</h2>
+<div class="stage">
+  <!-- AI1 输出线(紫) -->
+  <div class="wire out" style="left:565px; top:250px; width:105px; transform:rotate(10deg);"></div>
+  <!-- 产物连 AI2 输入线(绿) -->
+  <div class="wire in" style="left:810px; top:270px; width:105px; transform:rotate(-8deg);"></div>
+  <!-- AI2 输出线(紫) -->
+  <div class="wire out" style="left:1300px; top:250px; width:105px; transform:rotate(16deg);"></div>
+
+  <!-- AI1 -->
+  <div class="node ai" style="left:230px; top:140px;">
+    <div class="ai-head"><span class="diamond">◆</span><span class="ai-name">AI1 · 步骤 1</span>
+      <span class="io-count"><b class="in-c">2</b> 入 · <b class="out-c">1</b> 出</span></div>
+    <div class="bind"><span class="dot"></span><span class="sess">会话 A(空闲)</span><span class="st">已完成 ✓</span></div>
+    <div class="mini-flow">
+      <div class="line1">调研完成,产物已回写 ▸ 本轮对话</div>
+    </div>
+    <div class="out-chips"><span class="chip">📄 调研笔记.md</span></div>
+    <div class="foot"><span>模型跟随会话</span><span class="run-btn">» 处理</span></div>
+  </div>
+  <div class="port out-p" style="left:559px; top:244px;"></div>
+
+  <!-- 链上产物:AI1 的成果 = AI2 的输入 -->
+  <div class="node" style="left:680px; top:200px; width:230px;">
+    <div class="head"><span class="tag text">文本</span><span class="title">P2P 原理 · 调研笔记</span></div>
+    <div class="body-box">📄 02_AI产出/t1/a1.md —— 左连 AI1 输出(紫),右连 AI2 输入(绿):一块成果两段线,各归各主</div>
+  </div>
+  <div class="port" style="left:674px; top:275px;"></div>
+  <div class="port" style="left:904px; top:265px;"></div>
+  <div class="note" style="left:680px; top:168px;">C6:上轮输出徽章=「上轮输出」,全文内联进 AI2 的输入全貌</div>
+
+  <!-- AI2 -->
+  <div class="node ai" style="left:1020px; top:140px;">
+    <div class="ai-head"><span class="diamond">◆</span><span class="ai-name">AI2 · 步骤 2</span>
+      <span class="io-count"><b class="in-c">1</b> 入 · <b class="out-c">1</b> 出</span></div>
+    <div class="bind"><span class="dot running"></span><span class="sess">会话 B</span><span class="st">运行中</span></div>
+    <div class="mini-flow">
+      <div class="line1">基于调研笔记撰写脚本分镜… <span class="cursor">▊</span></div>
+      <div class="open-drawer">▸ 展开本轮对话</div>
+    </div>
+    <div class="ai textarea-mock">把调研笔记写成 9 拍分镜脚本</div>
+    <div class="out-chips"><span class="chip">📄 分镜脚本.md</span></div>
+    <div class="foot"><span>模型跟随会话</span><span class="run-btn">» 处理</span></div>
+  </div>
+  <div class="port" style="left:1014px; top:260px;"></div>
+  <div class="port out-p" style="left:1294px; top:244px;"></div>
+
+  <!-- AI2 的输出 -->
+  <div class="node" style="left:1410px; top:210px; width:200px;">
+    <div class="head"><span class="tag text">文本</span><span class="title">分镜脚本.md</span></div>
+    <div class="body-box">📄 02_AI产出/t2/b1.md</div>
+  </div>
+
+  <div class="note" style="left:230px; top:108px;">人工逐站推进:AI1 完成→确认→点 AI2;自动接力=后置可选项(不进本 contract)</div>
+  <div class="legend" style="position:absolute; left:16px; bottom:14px;">
+    <span><i style="background:#3aa96d;"></i>输入线</span>
+    <span><i style="background:#a97fff;"></i>输出线</span>
+    <span>登记按会话粒度——AI1/链上各站连线不串门</span>
+  </div>
+</div>
+
+<div class="sub" style="margin-top:24px;">批次:A=C3+C5(hover 删除) → B=C1+C4 → C=C2(订阅事件面探明后) · 对应 plan-v3.md</div>
+
+</body>
+</html>

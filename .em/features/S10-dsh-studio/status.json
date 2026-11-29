@@ -4,14 +4,18 @@
   "status": "in_progress",
   "branch": "feature/dsh-studio",
   "discussion": ".em/discussion/20261128-dsh-studio/",
-  "milestone": "M6",
+  "milestone": "P18-fix",
   "milestones": {
     "M1": "done",
     "M2": "done",
     "M3": "done",
     "M4": "done",
     "M5": "partial",
-    "M6": "in_progress"
+    "M6": "done",
+    "contract-v3": "A/B/C 三批落地（146 测试绿 + p2p 90s 成片全流程实做）",
+    "P18": "十项只记不修 → 待逐条 R0 交互设计"
   },
-  "updated": "2026-11-28"
+  "updated": "2026-11-29",
+  "stage": "in_progress",
+  "feature": "S10-dsh-studio"
 }

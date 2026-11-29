@@ -1,0 +1,11 @@
+{
+  "step": "S13",
+  "name": "P18 收尾：产物回挂类型修正（kind 推断）+ 音轨阶段槽位",
+  "status": "planned",
+  "branch": "feature/dsh-studio",
+  "note": "kind 修正允许提前热修，不等本步开工",
+  "updated": "2026-11-29",
+  "stage": "planned",
+  "feature": "S13-p18-cleanup",
+  "parent": "P18 拆分三步（困难→简单）"
+}
