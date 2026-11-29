@@ -88,9 +88,10 @@ test('buildAiNodePrompt：结构化 wires——【总要求】+每路输入块�
   assert.ok(text.endsWith('\n项目目录：F:\emedai'))
 })
 
-test('buildAiNodePrompt：既有产物清单——有产物才生成且列在【回写定位】之后', () => {
+test('buildAiNodePrompt：既有产物——P37 瘦身为最近 5 个+统计+指路，列在【回写定位】之后', () => {
   const without = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
-  assert.ok(!without.includes('既有产物清单'), '清单为空不生成该段')
+  assert.ok(!without.includes('既有产物'), '无产物不生成该段')
+  const older = Array.from({ length: 7 }, (_, index) => ({ id: `old${index + 1}`, title: `旧产物${index + 1}`, turn: `t${index + 1}` }))
   const text = buildAiNodePrompt({
     instruction: '改写',
     materials: [],
@@ -98,12 +99,17 @@ test('buildAiNodePrompt：既有产物清单——有产物才生成且列在【
     sourceNodeId: 'ai1',
     projectCwd: 'F:\emedai',
     artifacts: [
-      { id: 'v1', title: '宣传语', turn: 't1' },
-      { id: 'v2', title: '说人话版', turn: 't2' },
+      ...older,
+      { id: 'v1', title: '宣传语', turn: 't6' },
+      { id: 'v2', title: '说人话版', turn: 't7' },
     ],
   })
-  assert.ok(text.includes('既有产物清单（若本轮是改写/换说法/扩写其中之一，传 sourceArtifactId=<其 id>）：\n1. v1 · 宣传语(t1)\n2. v2 · 说人话版(t2)'))
-  assert.ok(text.indexOf('【回写定位】') < text.indexOf('既有产物清单'), '清单在回写定位段之后')
+  assert.ok(text.includes('既有产物：共 9 个，最近 5 个（改写/换说法/扩写传 sourceArtifactId=<其 id> 关联上游）：'), '统计+指路口径')
+  assert.match(text, /v1 · 宣传语\(t6\)/m)
+  assert.match(text, /v2 · 说人话版\(t7\)$/m)
+  assert.ok(!text.includes('旧产物1'), '超窗的更早产物不逐条列（防包裹膨胀）')
+  assert.match(text, /更早 4 个（id\/标题用 studio_get_episode 或 studio_get_canvas 查询）/m)
+  assert.ok(text.indexOf('【回写定位】') < text.indexOf('既有产物'), '既有产物段在回写定位段之后')
   assert.ok(text.endsWith('\n项目目录：F:\emedai'))
 })
 
@@ -240,7 +246,7 @@ test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头�
   assert.ok(text.endsWith('\n项目目录：F:\\emedai'), '尾部项目目录行不吞')
 })
 
-test('buildAiNodePrompt：资产包段位于【回写定位】与既有产物清单之前', () => {
+test('buildAiNodePrompt：资产包段位于【回写定位】与既有产物之前', () => {
   const text = buildAiNodePrompt({
     instruction: '改写',
     materials: [],
@@ -252,8 +258,8 @@ test('buildAiNodePrompt：资产包段位于【回写定位】与既有产物清
   })
   const packIndex = text.indexOf('【阶段资产包 · 逐字稿】')
   const locateIndex = text.indexOf('【回写定位】')
-  const listIndex = text.indexOf('既有产物清单')
-  assert.ok(packIndex > 0 && locateIndex > packIndex && listIndex > locateIndex, '顺序：资产包 → 回写定位 → 既有产物清单')
+  const listIndex = text.indexOf('既有产物')
+  assert.ok(packIndex > 0 && locateIndex > packIndex && listIndex > locateIndex, '顺序：资产包 → 回写定位 → 既有产物')
 })
 
 test('buildAiNodePrompt：无 stagePack 不生成资产包段；通用包扁平路径同样注入', () => {

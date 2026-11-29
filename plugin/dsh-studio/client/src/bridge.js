@@ -353,13 +353,8 @@ function graphTitleOf(node) {
   }
 }
 
-// 画布其余节点清单的单元格：类型+标题（与 ipg-badge 类型词同一套口径）
-function graphLabelOf(node) {
-  return `${GRAPH_TYPE_LABEL[node?.type] ?? '其它'}·${graphTitleOf(node)}`
-}
-
 // 图卡段：邻域视角——①链上位置（上游 AI → 本卡 → 下游消费者一行）②每路输入 kind+标题+摘要
-// （文本 200 字截断/媒体路径）+ 产物谱系（derivedFrom 链）③画布其余节点一行清单（类型+标题，最多 20 个）。
+// （文本 200 字截断/媒体路径）+ 产物谱系（derivedFrom 链）③画布其余节点一行统计 + 指路 studio_get_canvas。
 // 数据源=当前画布 nodes/edges + perInput（collectAiMaterials 产物，带 sourceId/lineage）；
 // 本卡不在画布（空画布边界）回 ''，组装链跳过该段。
 export function buildGraphCard({ nodeId, nodes, edges, perInput = [], artifacts = [] }) {
@@ -386,13 +381,17 @@ export function buildGraphCard({ nodeId, nodes, edges, perInput = [], artifacts 
   })
   if (inputLines.length === 0) lines.push('连线输入：（无）')
   lines.push(...inputLines)
-  // ③画布其余节点：排除本卡与已提到的输入路/上下游（邻域之外的一行速览，最多 20 个）
+  // ③画布其余节点：P37 瘦身——不再逐个列标题（节点越多包裹越肥），改一行类型统计 + 指路
+  // studio_get_canvas（全貌按需查询，S12-R0-2 工具已可拉全图）。上下游邻域已在①单独列出。
   const mentioned = new Set([nodeId, ...upstreamAis, ...downstream, ...wires.map(wire => wire?.sourceId).filter(Boolean)])
-  const rest = all.filter(node => node?.id !== undefined && mentioned.has(node.id) === false).map(graphLabelOf)
-  const REST_MAX = 20
-  lines.push(`画布其余节点：${rest.length === 0
-    ? '（无）'
-    : `${rest.slice(0, REST_MAX).join('、')}${rest.length > REST_MAX ? ` …等共 ${rest.length} 个` : ''}`}`)
+  const rest = all.filter(node => node?.id !== undefined && mentioned.has(node.id) === false)
+  const byType = new Map()
+  for (const node of rest) {
+    const label = GRAPH_TYPE_LABEL[node?.type] ?? '其它'
+    byType.set(label, (byType.get(label) ?? 0) + 1)
+  }
+  const statText = [...byType.entries()].map(([label, count]) => `${label}×${count}`).join(' · ')
+  lines.push(`画布其余节点：共 ${rest.length} 个（${statText === '' ? '无' : statText}）；全貌用 studio_get_canvas 查询，勿凭记忆猜`)
   return lines.join('\n')
 }
 
@@ -469,12 +468,17 @@ export function buildAiNodePrompt({
   if (sourceNodeId !== '') {
     text += `\n【回写定位】本轮处理发起自画布元素 ${sourceNodeId}：调用 studio_write_card / studio_write_artifact 时传 sourceNodeId="${sourceNodeId}"，产物会自动连线到发起元素。`
   }
-  // C9 谱系：既有产物清单——本轮是改写/换说法/扩写时让 AI 传 sourceArtifactId 关联上游；清单为空不生成该段。
-  const artifactRows = (Array.isArray(artifacts) ? artifacts : [])
+  // C9 谱系：既有产物清单——P37 瘦身：只列最近 5 个（AI 迭代最常改最近产物）+ 统计行 + 指路
+  // （改写/换说法/扩写传 sourceArtifactId 关联上游；更早的 id 用 studio_get_canvas 查询）。
+  const artifactRowsSource = (Array.isArray(artifacts) ? artifacts : [])
     .filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '')
-    .map((item, index) => `${index + 1}. ${item.id} · ${item.title}(${item.turn})`)
-  if (artifactRows.length > 0) {
-    text += `\n\n既有产物清单（若本轮是改写/换说法/扩写其中之一，传 sourceArtifactId=<其 id>）：\n${artifactRows.join('\n')}`
+  if (artifactRowsSource.length > 0) {
+    const RECENT_MAX = 5
+    const recent = artifactRowsSource.slice(-RECENT_MAX)
+    const recentRows = recent.map(item => `${item.id} · ${item.title}(${item.turn})`)
+    const more = artifactRowsSource.length - recent.length
+    const moreLine = more > 0 ? `\n…更早 ${more} 个（id/标题用 studio_get_episode 或 studio_get_canvas 查询）` : ''
+    text += `\n\n既有产物：共 ${artifactRowsSource.length} 个，最近 ${recent.length} 个（改写/换说法/扩写传 sourceArtifactId=<其 id> 关联上游）：\n${recentRows.join('\n')}${moreLine}`
   }
   return withProjectCwd(text, projectCwd)
 }
