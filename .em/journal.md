@@ -620,3 +620,9 @@
 - 处置:让 plugin-manager 走自己的正规流程——面板「卸载」→「添加插件（自定义地址 https://npm.embedai.top/ → dsh-studio）」;源侧已剔除 0.0.1（latest=0.3.4）,添加即得 0.3.4
 - 回退:源码树误改名（@embedai/dsh-studio@0.4.0）已回 dsh-studio@0.3.4（用户裁定名字不改）
 - 教训:profile 的安装/更新必须走 plugin-manager 正规通道（面板或其 CLI）,手动 pnpm add 会造成台账分裂
+
+## [2026-11-30 01:05] 会话续: P39 检查更新 404 修复（0.3.6）——误改名轮的第二处漏网
+- 现象:0.3.5 上点「检查更新」toast「检查失败： HTTP 404」（P38 的失败明确回话生效了,不再装「已是最新」——修复本身工作正常）
+- 根因:私有源日志实锤——请求路径=/@embedai%2fdsh-studio（误改名 scoped 包,上游 npmmirror 无此包→404 透传）。「回退改名」轮只回退了 package.json 的 name/version,漏了 index.js 的 REGISTRY_PACKUMENT_URL
+- 修复:URL 指回 dsh-studio;发 0.3.6
+- 教训:**改名类操作必须全局 grep 旧名**（package.json 一处回退≠回退完成,常量/引用/文档分散多处）
