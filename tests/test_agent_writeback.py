@@ -29,6 +29,11 @@ VALIDATE_SCRIPT = ROOT / "skill" / "media" / "shoot" / "scripts" / "shoot_valida
 EMIT_SCRIPT = ROOT / "skill" / "media" / "shoot" / "scripts" / "emit_protocol.py"
 CARD = ROOT / "skill" / "media" / "shoot" / "AGENT_PROTOCOL.md"
 
+
+def _cli_env():
+    """子进程强制 UTF-8 stdio——管道缺省跟机器 locale（GBK）走，中文断言会看天吃饭。"""
+    return {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
 MD_TEXT = "# 定稿大纲\n\n先抛问题再亮答案。\n\n- 要点甲\n- 要点乙\n"
 
 
@@ -105,7 +110,7 @@ class AgentTestBase(unittest.TestCase):
 
     def run_cli(self, script, *args):
         return subprocess.run([sys.executable, str(script), *args],
-                              capture_output=True)
+                              capture_output=True, env=_cli_env())
 
 
 class TestValidateSchema(AgentTestBase):
@@ -449,16 +454,16 @@ class TestEmitProtocolCli(unittest.TestCase):
 
     def test_首次写入内容一致(self):
         r = subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root],
-                           capture_output=True)
+                           capture_output=True, env=_cli_env())
         self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", errors="replace"))
         with open(CARD, "rb") as f:
             self.assertEqual(open(self._dst(), "rb").read(), f.read())  # 字节级一致
         self.assertIn("已写入", r.stdout.decode("utf-8", errors="replace"))
 
     def test_重复写入已一致退出0(self):
-        subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root], capture_output=True)
+        subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root], capture_output=True, env=_cli_env())
         r = subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root],
-                           capture_output=True)
+                           capture_output=True, env=_cli_env())
         self.assertEqual(r.returncode, 0)
         self.assertIn("已是一致", r.stdout.decode("utf-8", errors="replace"))
 
@@ -466,7 +471,7 @@ class TestEmitProtocolCli(unittest.TestCase):
         with open(self._dst(), "wb") as f:
             f.write("# 旧版规程卡\n只有一行\n".encode("utf-8"))
         r = subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root],
-                           capture_output=True)
+                           capture_output=True, env=_cli_env())
         self.assertEqual(r.returncode, 1)
         out = r.stdout.decode("utf-8", errors="replace")
         self.assertIn("差异摘要", out)
@@ -478,7 +483,7 @@ class TestEmitProtocolCli(unittest.TestCase):
         with open(self._dst(), "wb") as f:
             f.write("# 旧版规程卡\n".encode("utf-8"))
         r = subprocess.run([sys.executable, str(EMIT_SCRIPT), self.root, "--force"],
-                           capture_output=True)
+                           capture_output=True, env=_cli_env())
         self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", errors="replace"))
         with open(CARD, "rb") as f:
             self.assertEqual(open(self._dst(), "rb").read(), f.read())
@@ -487,7 +492,7 @@ class TestEmitProtocolCli(unittest.TestCase):
         for args in ([], [os.path.join(self.tmp.name, "不存在的根")]):
             with self.subTest(args=args):
                 r = subprocess.run([sys.executable, str(EMIT_SCRIPT), *args],
-                                   capture_output=True)
+                                   capture_output=True, env=_cli_env())
                 self.assertEqual(r.returncode, 1)
 
 

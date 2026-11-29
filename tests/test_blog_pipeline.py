@@ -10,6 +10,7 @@
   - vendor 冒烟：html_converter 15 主题可见、ai_score.py --help 依赖闭包可导入。
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -257,8 +258,10 @@ class TestVendorSmoke(unittest.TestCase):
             sys.path.remove(str(VENDOR_SCRIPTS))
 
     def test_ai_score_importable_and_cli_alive(self):
+        # 子进程钉 UTF-8 stdio，父进程配 utf-8 解码——两边不成对会在 GBK 机器上看天吃饭
         r = subprocess.run([sys.executable, str(VENDOR_SCRIPTS / "ai_score.py"), "--help"],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", timeout=60,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(r.returncode, 0)
 
 
