@@ -613,3 +613,10 @@
 - 好友机器装到 0.0.1（公共占位包）实锤:pnpm add 无版本号解析受客户端 metadata 缓存/边路影响——服务端怎么钉都管不到;已从源元数据物理剔除 0.0.1（versions 只剩真七版,latest 0.3.4）,任何客户端解析不再见占位包;好友保底=对话框输 dsh-studio@0.3.4 带版本直取
 - 本机面板误报「已是最新」绕过:DSH 运行时自带 pnpm（load_workspace_dependencies 给路径,与宿主同版本同 store）在 profile 目录 pnpm add dsh-studio@0.3.4 → 3.5s 装成（系统 PATH 的 pnpm v11 store 不匹配会拒,要用运行时 pnpm）;profile 依赖行=0.3.4
 - 待用户:重启 DSH → 画布 0.3.4（工具条「⟳ 检查更新」按钮出现）→ 点它应回「已是最新版本 v0.3.4」→ 三项粘贴实测
+
+## [2026-11-30 00:55] 会话续: 手动安装后遗症（重启后 plugin-manager 报「没有声明组合包」）诊断与处置
+- 现象:重启后 plugin-manager 对 profile 里 0.3.4 报「没有声明组合包」，但包文件实锚完好（name/version/dsh.bundle.patch/cordis.patch.yml/dist 全在,实体目录非链接）
+- 根因:我此前用运行时 pnpm 手动绕过面板装包——plugin-manager 安装台账里没有这次安装,重启后按「未知包收编」路径校验走偏;属我绕过面板的后续,非包问题
+- 处置:让 plugin-manager 走自己的正规流程——面板「卸载」→「添加插件（自定义地址 https://npm.embedai.top/ → dsh-studio）」;源侧已剔除 0.0.1（latest=0.3.4）,添加即得 0.3.4
+- 回退:源码树误改名（@embedai/dsh-studio@0.4.0）已回 dsh-studio@0.3.4（用户裁定名字不改）
+- 教训:profile 的安装/更新必须走 plugin-manager 正规通道（面板或其 CLI）,手动 pnpm add 会造成台账分裂
