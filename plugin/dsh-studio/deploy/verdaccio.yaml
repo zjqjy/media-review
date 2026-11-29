@@ -15,6 +15,11 @@ uplinks:
     timeout: 30s
     maxage: 2m
 packages:
+  # dsh-studio 本源独占、无上游——公共 npm 上有同名占位包（dushaobindoudou 0.0.1），
+  # 挂上游会把别人的版本混进本包列表（未来他人发布更高版本会被误装），必须钉死只答本地。
+  'dsh-studio':
+    access: $all
+    publish: $authenticated
   '@*/*':
     access: $all
     publish: $authenticated
