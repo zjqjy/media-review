@@ -1,16 +1,16 @@
-# state.md — 项目当前状态（rec 默认只读这个）
+﻿# state.md — 项目当前状态（rec 默认只读这个）
 
 > ⚡ ≤50 行单一恢复源；详细历史按需查 features/、decisions.md、problem-log.md
 
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S14 🔄 立项完成（发布管线：R3 已落盘，S14-A 开发中）** ∥ S11 ✅ S12 ✅ S13 ✅ 开发完成，用户真流线复验修 bug 轮（P19~P33 连修 15 项，249 插件测试+504 python 全绿；已入库（f7248de 测试基建/60f77e4 P29~P33/d5ded23 账本/e976394 安装说明））∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S14 ✅ 开发完成（A 门禁命令/B 部署件/C 真发验证/D 接入文档；公共 https 待 DNS npm A 记录=用户一步操作）** ∥ S11 ✅ S12 ✅ S13 ✅ 开发完成，用户真流线复验修 bug 轮（P19~P33 连修 15 项，249 插件测试+504 python 全绿；已入库（f7248de 测试基建/60f77e4 P29~P33/d5ded23 账本/e976394 安装说明））∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-11-29
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S14-A 发布命令**：release.mjs + sensitive-rules.json 敏感规则表 + node --test 单测（夹带假 key 拒发/干净放行）→ 完成后 `/em verify s14-a`
+1. **S14 收尾（用户一步）**：阿里云 DNS 加 A 记录 `npm → 123.56.242.178` → 服务器跑 deploy/部署SOP.md 第 3~4 步（acme 签证+nginx vhost 激活）→ `https://npm.embedai.top/` 200 后，好友按 docs/好友接入.md 三步装
 2. S14-B 部署件（deploy/ compose+Caddyfile+Verdaccio config）可与 A 并行 → 服务器 `docker compose up -d` 验 `https://npm.embedai.top/`
 3. **用户复验中**（P19~P33 修复待确认）：挂回落位/浮层头部布局/右键新建 AI 绑定/视频有声+seek/系统打开/容器与卡片缩放/删除撤销 Ctrl+Z/**连线端点重连可抓（P29 半径 24+hover 显形）**/**框选 Delete 可删产物与容器（P30，删容器=解散）**/**媒体产物右键挂回挂到 AI（P31）**/**镜头卡可删（P32 摘卡不动画稿）+卡头分节名降噪（P33）**/容器解散不复活/插件崩溃已修
 4. **分发**：好友分享包已打好（桌面 dsh-studio-share.zip，418KB 含安装说明）；好友反馈后再定公共 npm
