@@ -4,13 +4,16 @@ import {
   BaseEdge, EdgeLabelRenderer, SelectionMode, addEdge, getBezierPath, getNodesBounds, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
-import { deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, selectDeletable } from './graph.js'
+import { hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable } from './graph.js'
 import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
-import { NodeContextMenu } from './node-menu.jsx'
-import { fetchCanvas, fetchEpisode, fetchSkills, pickAsset, pickFile, postConversation, postImportAsset, postImportScript, postLastSource, putAnnotations, putCanvas, touchConversation } from './api.js'
-import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, pendingAnnotationsOf, sendPrompt, sessionTarget } from './bridge.js'
+import { StudioContextMenu } from './context-menu.jsx'
+import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
+import { buildMenu } from './menu-registry.js'
+import { StageViewPanel } from './stage-view.jsx'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postRollbackArtifact, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, sendPrompt, sessionTarget, TYPE_TO_KIND } from './bridge.js'
 
 const NODE_TYPES = {
   shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
@@ -71,7 +74,6 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const [saveError, setSaveError] = useState(null)
   // 追加5 框选：现有 2s 轮询 tick 透传给 AI 卡迷你流（卡上不另开 2s 定时器，桥拉取自 8s 节流）
   const [pollTick, setPollTick] = useState(0)
-  const [nodeMenu, setNodeMenu] = useState(null) // C5.3 右键菜单状态 {x, y, nodeId}
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
   // C2 本轮对话：画布发起 prompt 的时刻（sessionId -> epoch ms），抽屉按它切「本轮」
@@ -153,12 +155,25 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // v13 回调传入 Changeset 批次，applyTo 返回下一帧数组。
   const onNodesChange = useCallback(changeset => applyNodes(changeset.applyTo(nodesRef.current)), [applyNodes])
   const onEdgesChange = useCallback(changeset => applyEdges(changeset.applyTo(edgesRef.current)), [applyEdges])
-  // C5.3 节点右键菜单：portal 自绘（删除/复制/绑定会话/在会话中打开；shot 卡给禁用项）
+  // S11/M3 统一右键菜单：节点/连线/空白处三路 contextmenu 收敛进一套注册表框架（menu-registry + StudioContextMenu）
+  const [ctxMenu, setCtxMenu] = useState(null) // {kind:'node'|'edge'|'pane', id?, x, y}
   const onNodeContextMenu = useCallback((event, node) => {
     event.preventDefault()
-    setNodeMenu({ x: event.clientX, y: event.clientY, nodeId: node.id })
+    setCtxMenu({ kind: 'node', id: node.id, x: event.clientX, y: event.clientY })
   }, [])
-  const closeNodeMenu = useCallback(() => setNodeMenu(null), [])
+  const onEdgeContextMenu = useCallback((event, edge) => {
+    event.preventDefault()
+    setCtxMenu({ kind: 'edge', id: edge.id, x: event.clientX, y: event.clientY })
+  }, [])
+  const onPaneContextMenu = useCallback(event => {
+    event.preventDefault()
+    setCtxMenu({ kind: 'pane', x: event.clientX, y: event.clientY })
+  }, [])
+  const closeCtxMenu = useCallback(() => setCtxMenu(null), [])
+  // S11/M3 菜单动作弹层：ai-target（发给现有 AI）/ skill（用技能处理）/ diff（行级对比）
+  const [menuDialog, setMenuDialog] = useState(null)
+  // S11/M3 重跑上一轮：本卡最近一次成功发送的 prompt（内存登记，刷新即失——缺失时菜单给提示）
+  const lastPromptByAiRef = useRef(new Map())
 
   const onConnect = useCallback(params => {
     deletedEdgesRef.current.delete(`${params.source}->${params.target}`) // 手动连线=显式意图：边墓碑放行（同 key 重连不被旧墓碑吞）
@@ -190,20 +205,6 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     for (const [id, pos] of Object.entries(doc?.positions ?? {})) if (deletedNodesRef.current.has(id) === false) positions[id] = pos
     return { ...doc, nodes, edges, positions }
   }, [])
-  // 节点复制（C5.3 右键菜单）：同类型新节点落右下 40px 偏移，text/path/instruction 继承。
-  const addNodeCopy = useCallback(id => {
-    const node = nodesRef.current.find(item => item.id === id)
-    if (node === undefined || node.type === 'shot') { notify('镜头卡由脚本管理，不复制'); return }
-    const nid = `${node.type}-${Math.random().toString(36).slice(2, 8)}`
-    deletedNodesRef.current.delete(nid)
-    applyNodes([...nodesRef.current, {
-      ...node,
-      id: nid,
-      position: { x: node.position.x + 40, y: node.position.y + 40 },
-      selected: false,
-    }])
-    persist()
-  }, [applyNodes, deletedNodesRef, notify, persist])
 
   const onEdgesDelete = useCallback(edges => {
     for (const edge of Array.isArray(edges) ? edges : []) deletedEdgesRef.current.add(`${edge.source}->${edge.target}`)
@@ -218,6 +219,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     const node = nodesRef.current.find(item => item.id === id)
     if (node === undefined) return
     if (node.type === 'shot') { notify('镜头卡由脚本管理，不在此删除'); return }
+    if (node.data?.locked === true) { notify('已锁定：先解锁再删除'); return }
     deletedNodesRef.current.set(id, Date.now())
     applyNodes(nodesRef.current.filter(item => item.id !== id))
     applyEdges(edgesRef.current.filter(edge => edge.source !== id && edge.target !== id))
@@ -300,7 +302,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     rf.setViewport({ x: initial.camera.x, y: initial.camera.y, zoom: initial.camera.zoom })
   }, [applyNodes, applyEdges, initial, rf])
 
-  const addAiNode = useCallback(() => {
+  // 新建 AI 卡：flowPosition 传入时落指定画布坐标（右键空白处菜单），缺省落视口中心（工具条按钮）。
+  const addAiNode = useCallback((flowPosition = null) => {
     const rect = wrapperRef.current?.getBoundingClientRect()
     const center = rect
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
@@ -310,7 +313,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     applyNodes([...nodesRef.current, {
       id,
       type: 'ai',
-      position: rf.screenToFlowPosition(center),
+      position: flowPosition ?? rf.screenToFlowPosition(center),
       data: { instruction: '' },
     }])
     persist()
@@ -319,6 +322,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
     const [bindingAiId, setBindingAiId] = useState(null)
   const [promptPreview, setPromptPreview] = useState(null)
+  // S11/M1 阶段视图浮层：{ artifactId(''=本期逐字稿), title, focusStart? } | null
+  const [stageView, setStageView] = useState(null)
   const [skills, setSkills] = useState([])
   useEffect(() => {
     fetchSkills().then(body => setSkills(Array.isArray(body.skills) ? body.skills : [])).catch(() => {})
@@ -371,6 +376,18 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return () => { alive = false }
   }, [active, ctx])
 
+  // S11/M2 挂回兜底：host 内存里的最近一次处理发起元素（镜头卡等无 origin 登记的元素找「原 AI」用；
+  // processAiNode 发起时会刷新）。读失败保持空串=相关菜单项走置灰。
+  const [lastSourceId, setLastSourceId] = useState('')
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    fetchLastSource(cwd ?? undefined).then(body => {
+      if (alive && body?.ok === true && typeof body.nodeId === 'string') setLastSourceId(body.nodeId)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [active, cwd])
+
   const pickConversation = useCallback(async (mode, session, skill, presetId) => {
     const nodeId = bindingAiIdRef.current
     const node = nodesRef.current.find(item => item.id === nodeId)
@@ -384,7 +401,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     let sessionId = session?.id
     let title = session?.displayTitle ?? session?.title ?? ''
     if (mode === 'create') {
-      const preset = typeof presetId === 'string' && presetId.trim() !== '' ? { agentPreset: presetId.trim() } : {}
+      // S11/M3 切换预设：面板未显式选预设时，回退 AI 卡上挂的 agentPreset（右键菜单写入的字段）
+      const presetIdResolved = typeof presetId === 'string' && presetId.trim() !== ''
+        ? presetId.trim()
+        : (typeof node.data?.agentPreset === 'string' && node.data.agentPreset !== '' ? node.data.agentPreset : '')
+      const preset = presetIdResolved !== '' ? { agentPreset: presetIdResolved } : {}
       try {
         sessionId = await ctx.sessions.create(cwd ? { cwd, ...preset } : { ...preset })
       } catch {
@@ -420,7 +441,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   const closeBindPanel = useCallback(() => { bindingAiIdRef.current = null; setBindingAiId(null) }, [])
 
-  const addSimpleNode = useCallback(type => {
+  // 新建便签/文本卡：flowPosition 传入时落指定画布坐标（右键空白处菜单），缺省落视口中心。
+  const addSimpleNode = useCallback((type, flowPosition = null) => {
     const rect = wrapperRef.current?.getBoundingClientRect()
     const center = rect
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
@@ -430,7 +452,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     applyNodes([...nodesRef.current, {
       id,
       type,
-      position: rf.screenToFlowPosition(center),
+      position: flowPosition ?? rf.screenToFlowPosition(center),
       data: { text: '' },
     }])
     persist()
@@ -481,9 +503,104 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyNodes, notify, persist])
 
-  // 打包为容器：选中 ≥1 节点建 group（pad 28），成员换算相对坐标挂 parentId。
-  const packContainer = useCallback(() => {
-    const selected = nodesRef.current.filter(node => node.selected === true)
+  // ── S11/M2 挂回（谱系线性递进链） ──
+  // 「原 AI」三级回查的读取口：产物卡/镜头卡菜单置灰态与挂回动作共用。
+  const hangBackSourceIdOf = useCallback(node => hangBackSourceOf(node, {
+    artifacts: Array.isArray(episodeRef.current?.artifacts) ? episodeRef.current.artifacts : [],
+    nodes: nodesRef.current,
+    edges: edgesRef.current,
+    lastSourceNodeId: lastSourceId,
+  }), [lastSourceId])
+
+  // 挂回双挂法：产物/镜头卡右键发起，副本 AI 落本产物右侧一列（输出列向右生长），自动连线 产物→副本AI 作输入路。
+  // copy=复制来源 AI 结点（继承技能/指令/会话绑定，同一会话续聊）；new=全新 AI（无会话绑定，打开绑定面板走新会话流程，
+  // 预设下拉随面板可带 Agent 预设）。后续产物沿既有 write_artifact 落位链从副本 AI 向右生长（C9 一条线原则不动）。
+  const hangBackAi = useCallback((node, mode) => {
+    const source = nodesRef.current.find(item => item.id === node?.id)
+    if (source === undefined) { notify('该元素已不在画布上'); return }
+    const position = planNodeRightOf(nodesRef.current, source)
+    const id = nextSimpleId(nodesRef.current, 'ai')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    if (mode === 'copy') {
+      const sourceId = hangBackSourceIdOf(source)
+      if (sourceId === '') { notify('原 AI 已删除（或未找到），无法复制挂回；可改用「挂到新 AI」'); return }
+      const origin = nodesRef.current.find(item => item.id === sourceId)
+      const conversation = typeof origin?.data?.conversation === 'string' && origin.data.conversation !== ''
+        ? origin.data.conversation
+        : undefined
+      applyNodes([...nodesRef.current, {
+        id,
+        type: 'ai',
+        position,
+        data: {
+          instruction: typeof origin?.data?.instruction === 'string' ? origin.data.instruction : '',
+          ...(conversation !== undefined ? { conversation } : {}),
+          clonedFrom: sourceId,
+        },
+      }])
+      applyEdges([...edgesRef.current, { id: `e:${source.id}->${id}:${edgeSeq++}`, source: source.id, target: id, type: 'studio' }])
+      persist()
+      notify(conversation !== undefined ? `已复制 ${sourceId} 为 ${id}（继承会话，同一会话续聊）` : `已复制 ${sourceId} 为 ${id}（原卡未绑定会话）`)
+      return
+    }
+    // mode === 'new'：全新 AI 结点（无会话绑定），连线后直接弹绑定面板（新会话/预设下拉）
+    applyNodes([...nodesRef.current, { id, type: 'ai', position, data: { instruction: '' } }])
+    applyEdges([...edgesRef.current, { id: `e:${source.id}->${id}:${edgeSeq++}`, source: source.id, target: id, type: 'studio' }])
+    persist()
+    openBindPanel(id)
+  }, [applyEdges, applyNodes, deletedNodesRef, hangBackSourceIdOf, notify, openBindPanel, persist])
+
+  // ── S11/M3 右键菜单动作的取数小件 ──
+
+  // 绝对路径拼接（系统打开/复制路径用，与 nodes.jsx 同口径）
+  const joinPath = useCallback((cwdValue, relValue) => `${String(cwdValue).replace(/[\\/]+$/, '')}/${String(relValue).replace(/^[\\/]+/, '')}`, [])
+
+  // 元素的已登记绝对路径：产物=cwd+rel（登记于 episode.artifacts/画布节点），素材=节点存的 path；无登记回空串
+  const absPathOf = useCallback(node => {
+    if (node?.type === 'artifact') {
+      const rel = typeof node.data?.rel === 'string' ? node.data.rel : ''
+      return rel !== '' && typeof cwd === 'string' && cwd !== '' ? joinPath(cwd, rel) : ''
+    }
+    if (node?.type === 'asset') return typeof node.data?.path === 'string' ? node.data.path : ''
+    return ''
+  }, [cwd, joinPath])
+
+  // 产物卡 → episode.artifacts 条目（按 rel 回查）；查不到回 null
+  const artifactEntryOf = useCallback(node => {
+    const rel = typeof node?.data?.rel === 'string' ? node.data.rel : ''
+    if (rel === '') return null
+    return (Array.isArray(episodeRef.current?.artifacts) ? episodeRef.current.artifacts : [])
+      .find(item => item?.rel === rel) ?? null
+  }, [])
+
+  // 产物卡的「上一版」条目（derivedFrom 回查）；无派生来源回 null
+  const previousArtifactOf = useCallback(node => {
+    const entry = artifactEntryOf(node)
+    const parentId = typeof entry?.derivedFrom === 'string' ? entry.derivedFrom : ''
+    if (entry === null || parentId === '') return { entry, parent: null }
+    return {
+      entry,
+      parent: (Array.isArray(episodeRef.current?.artifacts) ? episodeRef.current.artifacts : [])
+        .find(item => item?.id === parentId) ?? null,
+    }
+  }, [artifactEntryOf])
+
+  // 发给现有 AI（菜单目标选择器回调）：本元素 → 所选 AI 卡连线作输入路（手动连线=显式意图，边墓碑放行）。
+  const wireToAi = useCallback((sourceId, aiId) => {
+    if (sourceId === aiId) { notify('不能连到 AI 卡自己'); return }
+    if (edgesRef.current.some(edge => edge.source === sourceId && edge.target === aiId)) {
+      notify(`已连过 ${aiId}，无需重复连线`)
+      return
+    }
+    deletedEdgesRef.current.delete(`${sourceId}->${aiId}`)
+    applyEdges([...edgesRef.current, { id: `e:${sourceId}->${aiId}:${edgeSeq++}`, source: sourceId, target: aiId, type: 'studio' }])
+    persist()
+    notify(`已连线到 ${aiId}：在该 AI 卡上点「处理」即可发送`)
+  }, [applyEdges, deletedEdgesRef, notify, persist])
+
+  // 打包为容器：传入节点建 group（pad 28），成员换算相对坐标挂 parentId。
+  // S11/M3 拆出 packNodes 供右键菜单复用（打包本卡=强制并入当前多选）。
+  const packNodes = useCallback(selected => {
     if (selected.length === 0) return
     const bounds = getNodesBounds(selected)
     const pad = 28
@@ -506,6 +623,43 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         style: { width: bounds.width + pad * 2, height: bounds.height + pad * 2 },
       },
     ])
+    persist()
+  }, [applyNodes, persist])
+
+  const packContainer = useCallback(() => {
+    packNodes(nodesRef.current.filter(node => node.selected === true))
+  }, [packNodes])
+
+  // S11/M3 移出容器（右键菜单）：单成员脱离并换算回绝对坐标；容器因此空了就一并移除（走节点墓碑）。
+  const removeFromContainer = useCallback(nodeId => {
+    const node = nodesRef.current.find(item => item.id === nodeId)
+    const groupId = typeof node?.parentId === 'string' ? node.parentId : ''
+    const group = groupId !== '' ? nodesRef.current.find(item => item.id === groupId) : undefined
+    if (node === undefined || group === undefined) { notify('该元素不在容器里'); return }
+    const origin = group.position
+    const lastMember = nodesRef.current.filter(item => item.parentId === groupId && item.id !== nodeId).length === 0
+    applyNodes(current => [
+      ...current
+        .filter(item => !(lastMember && item.id === groupId))
+        .map(item => (item.id === nodeId
+          ? { ...item, parentId: undefined, extent: undefined, position: { x: item.position.x + origin.x, y: item.position.y + origin.y } }
+          : item)),
+    ])
+    if (lastMember) deletedNodesRef.current.set(groupId, Date.now())
+    persist()
+  }, [applyNodes, deletedNodesRef, notify, persist])
+
+  // S11/M3 菜单通用数据通道：合并 data 补丁（locked/tint/collapsed/agentPreset…）并持久化。
+  // locked 同步改 draggable（锁定=不可拖）；清空值（''）删键，落盘不残留。
+  const patchNodeData = useCallback((id, patch) => {
+    applyNodes(current => current.map(node => {
+      if (node.id !== id) return node
+      const data = { ...node.data, ...patch }
+      for (const key of Object.keys(patch)) {
+        if (patch[key] === '' || patch[key] === undefined) delete data[key]
+      }
+      return { ...node, data, ...('locked' in patch ? { draggable: patch.locked !== true } : {}) }
+    }))
     persist()
   }, [applyNodes, persist])
 
@@ -597,28 +751,77 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const showGuide = !generatedRef.current && rows.length > 0 && nodes.length === 0
 
 
+  // S11/M1 批注写回后同步 episode（annotations/rev），镜头卡 chips 与工具侧同源刷新
+  const syncAnnotations = useCallback(next => {
+    const base = episodeRef.current
+    if (base === null) return
+    onEpisodeSync({
+      ...base,
+      annotations: Array.isArray(next?.annotations) ? next.annotations : base.annotations,
+      rev: Number.isSafeInteger(next?.rev) ? next.rev : base.rev,
+    })
+  }, [onEpisodeSync])
+
+  // 批注冲突回读（409）：取最新列表后提示重试，与画布其余 409 提示口径一致
+  const onAnnotationConflict = useCallback(async () => {
+    try {
+      syncAnnotations(await fetchAnnotations(cwd ?? undefined))
+    } catch { /* 轮询会兜底重取 */ }
+    notify('刚才有人改了，请重试')
+  }, [cwd, notify, syncAnnotations])
+
+  // 增：走 POST 单条端点（host 按句号补锚定三件套）；改/解决走 PUT 全量（commitAnnotations）
+  const submitAnnotation = useCallback(async annotation => {
+    if (episode === null) { notify('episode 还没加载好，稍后再试'); return }
+    try {
+      const body = await postAnnotation(episode.rev, annotation, cwd)
+      syncAnnotations(body)
+    } catch (error) {
+      if (error?.conflict === true) await onAnnotationConflict()
+      else notify(`批注保存失败：${error?.message ?? error}`)
+    }
+  }, [cwd, episode, notify, onAnnotationConflict, syncAnnotations])
+
   const commitAnnotations = useCallback(async mutate => {
     if (episode === null) { notify('episode 还没加载好，稍后再试'); return }
     try {
       const next = await putAnnotations(episode.rev, mutate([...(episode.annotations ?? [])]), cwd)
-      onEpisodeSync(next)
+      syncAnnotations(next)
     } catch (error) {
-      if (error?.conflict === true) {
-        try { onEpisodeSync(await fetchEpisode(cwd ?? undefined)) } catch { /* 轮询会兜底重取 */ }
-        notify('刚才有人改了，请重试')
-      } else {
-        notify(`批注保存失败：${error?.message ?? error}`)
-      }
+      if (error?.conflict === true) await onAnnotationConflict()
+      else notify(`批注保存失败：${error?.message ?? error}`)
     }
-  }, [cwd, episode, notify, onEpisodeSync])
-
-  const submitAnnotation = useCallback(annotation => {
-    commitAnnotations(list => [...list, annotation])
-  }, [commitAnnotations])
+  }, [cwd, episode, notify, onAnnotationConflict, syncAnnotations])
 
   const resolveAnnotation = useCallback(id => {
-    commitAnnotations(list => list.map(item => (item.id === id ? { ...item, resolved: true } : item)))
+    commitAnnotations(list => list.map(item => (item?.id === id ? { ...item, resolved: true } : item)))
   }, [commitAnnotations])
+
+  // S11/M1 阶段视图浮层：镜头卡=本期逐字稿（focusStart 定位该句）；产物卡=按 rel 回查产物 id
+  const openStageView = useCallback(node => {
+    if (node?.type === 'shot') {
+      const rxx = typeof node.data?.rxx === 'string' ? node.data.rxx : ''
+      const start = Number.parseInt(rxx.replace(/^R/i, ''), 10)
+      setStageView({
+        artifactId: '',
+        title: rxx !== '' ? `本期逐字稿 · ${rxx}` : '本期逐字稿',
+        focusStart: Number.isSafeInteger(start) && start > 0 ? start : null,
+      })
+      return
+    }
+    if (node?.type === 'artifact') {
+      const rel = typeof node.data?.rel === 'string' ? node.data.rel : ''
+      const entry = (Array.isArray(episodeRef.current?.artifacts) ? episodeRef.current.artifacts : [])
+        .find(item => item?.rel === rel)
+      if (entry === undefined || typeof entry.id !== 'string' || entry.id === '') {
+        notify('产物档案缺失，无法逐句批注')
+        return
+      }
+      setStageView({ artifactId: entry.id, title: entry.title ?? '产物', focusStart: null })
+      return
+    }
+    notify('该元素不支持逐句批注')
+  }, [notify])
 
   // C2 本轮口径：画布发起的 prompt 在发送瞬间记录时刻（按实际目标会话记，含回退目标），
   // 抽屉按 time >= 该时刻切「本轮」；页面刷新后无记录，回退最后一个 turn。
@@ -634,11 +837,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
   // overview（C1 输入全貌）非空时浮层走双栏可视化：左=指令/技能/连线清单，右=每路连线一张卡；发送仍走 buildAiNodePrompt 产物。
+  // S11/M3 只看不发：send 缺省（非函数）=只读预览态，动作区只剩「关闭」，关闭视为正常 resolve。
   const openPromptPreview = useCallback(({ text, send, overview = null }) => new Promise((resolve, reject) => {
+    const viewOnly = typeof send !== 'function'
     setPromptPreview({
       text,
       overview,
-      onSend: async finalText => {
+      onSend: viewOnly ? null : async finalText => {
         try {
           await send(finalText)
           resolve(true)
@@ -648,7 +853,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           throw error
         }
       },
-      onCancel: () => { reject(new Error('已取消')); setPromptPreview(null) },
+      onCancel: () => {
+        setPromptPreview(null)
+        if (viewOnly) resolve(true)
+        else reject(new Error('已取消'))
+      },
     })
   }), [])
 
@@ -684,8 +893,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return openPromptPreview({ text: promptText, send: finalText => sendViaBridge(finalText, episode?.session?.id) })
   }, [cwd, episode, openPromptPreview, rows, sendViaBridge])
 
-  const processAiNode = useCallback(async id => {
-    if (episode === null) throw new Error('episode 还没加载好')
+  // S11/M3 拆分：组装 AI 卡输入（processAiNode 发送 / 查看输入全貌只读 共用）。
+  // 统一读 episodeRef.current（技能快建等场景 conversation 刚落库、episode prop 还没流回来的兜底）；
+  // conversationOverride：技能快建刚建好的会话对象直达，不等轮询。
+  const assembleAiNode = useCallback(async (id, { conversationOverride = null } = {}) => {
+    if (episodeRef.current === null) throw new Error('episode 还没加载好')
+    const episode = episodeRef.current
     const node = nodesRef.current.find(item => item.id === id)
     const instruction = (node?.data?.instruction ?? '').trim()
     const incoming = edgesRef.current.filter(edge => edge.target === id)
@@ -700,14 +913,15 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify('还不能处理：上游没有可用素材，请补一句要求')
       throw new Error('上游没有可用素材')
     }
-    const conversation = typeof node.data?.conversation === 'string'
+    const conversation = conversationOverride ?? (typeof node.data?.conversation === 'string'
       ? (episode.conversations ?? []).find(item => item.id === node.data.conversation) ?? null
-      : null
+      : null)
     const boundSessionId = conversation?.sessionId ?? episode?.session?.id
     const skillHint = conversation?.skill ? skills.find(item => item.id === conversation.skill)?.hint ?? '' : null
     const skillArg = conversation?.skill ? { id: conversation.skill, hint: skillHint } : null
     const stageMode = episode?.stages?.cards === 'active' || episode?.stages?.script === 'active' ? 'script' : 'research'
     // C1.4 结构化组装：每路输入块带「本路要求」（实时读边上的 note，重组时取最新编辑）。
+    // S11/M2 挂回自动带批注：边注为空时用该路产物的批注摘要兜底（mergeWireNote，边注编辑优先）。
     const noteOfEdge = edgeId => {
       const edge = edgesRef.current.find(item => item.id === edgeId)
       return typeof edge?.data?.note === 'string' ? edge.data.note : ''
@@ -716,7 +930,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       kind: entry.kind,
       title: entry.title,
       body: entry.body,
-      note: noteOfEdge(entry.edgeId),
+      note: mergeWireNote(noteOfEdge(entry.edgeId), entry.annoNote),
     }))
     const artifactList = Array.isArray(episode.artifacts) ? episode.artifacts : []
     const promptText = buildAiNodePrompt({
@@ -742,23 +956,83 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       sourceNodeId: id,
       artifacts: artifactList,
     })
-    // 发起处理前登记来源元素（fire-and-forget）：host 记 sessionId->nodeId，AI 产物回写时自动连线兜底。
-    postLastSource({ cwd, sessionId: boundSessionId, nodeId: id })
-    return openPromptPreview({
-      text: promptText,
+    return {
+      promptText,
       overview: {
         instruction,
         skillLabel: conversation?.skill ?? '',
-        // perInput 附带当前边注初值：浮层「本路要求」编辑框以此为初始显示
-        perInput: perInput.map(entry => ({ ...entry, note: noteOfEdge(entry.edgeId) })),
+        // perInput 附带当前边注初值（空边注时含批注摘要）：浮层「本路要求」编辑框以此为初始显示
+        perInput: perInput.map(entry => ({ ...entry, note: mergeWireNote(noteOfEdge(entry.edgeId), entry.annoNote) })),
         rebuild,
       },
+      boundSessionId,
+      conversation,
+    }
+  }, [cwd, notify, skills])
+
+  const processAiNode = useCallback(async (id, options = {}) => {
+    const { promptText, overview, boundSessionId, conversation } = await assembleAiNode(id, options)
+    // 发起处理前登记来源元素（fire-and-forget）：host 记 sessionId->nodeId，AI 产物回写时自动连线兜底。
+    postLastSource({ cwd, sessionId: boundSessionId, nodeId: id })
+    setLastSourceId(id) // 挂回兜底同步：本卡即最近发起元素
+    return openPromptPreview({
+      text: promptText,
+      overview,
       send: async finalText => {
         await sendViaBridge(finalText, boundSessionId)
+        lastPromptByAiRef.current.set(id, finalText) // S11/M3 重跑上一轮的数据源（发送成功才记）
         if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
       },
     })
-  }, [cwd, episode, notify, openPromptPreview, sendViaBridge, skills])
+  }, [assembleAiNode, cwd, openPromptPreview, sendViaBridge])
+
+  // S11/M3 查看输入全貌（只看不发）：同一套组装，浮层切只读态；不可组装时 assembleAiNode 已 notify 过原因。
+  const viewAiOverview = useCallback(async id => {
+    try {
+      const { promptText, overview } = await assembleAiNode(id)
+      await openPromptPreview({ text: promptText, overview: { ...overview, viewOnly: true }, send: null })
+    } catch { /* 只读查看：组装失败的提示已在 assembleAiNode 给出 */ }
+  }, [assembleAiNode, openPromptPreview])
+
+  // 🔨 用技能处理（菜单技能选择器回调）：自动建 AI 卡 + 新会话绑定该技能 + 连线本元素 + 打开输入全貌预览（可编辑后发送）。
+  const runWithSkill = useCallback(async (sourceId, skillId) => {
+    const source = nodesRef.current.find(item => item.id === sourceId)
+    if (source === undefined) { notify('该元素已不在画布上'); return }
+    const position = planNodeRightOf(nodesRef.current, source)
+    const id = nextSimpleId(nodesRef.current, 'ai')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, { id, type: 'ai', position, data: { instruction: '' } }])
+    deletedEdgesRef.current.delete(`${sourceId}->${id}`)
+    applyEdges([...edgesRef.current, { id: `e:${sourceId}->${id}:${edgeSeq++}`, source: sourceId, target: id, type: 'studio' }])
+    persist()
+    // 新会话（Agent 预设暂不指定，走宿主默认）+ 技能绑定：与绑定向导「新建会话」同一通道
+    let conversation = null
+    try {
+      const sessionId = await ctx.sessions.create(cwd ? { cwd } : {})
+      const convId = `conv${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+      conversation = {
+        id: convId,
+        sessionId,
+        title: `Studio · ${episodeRef.current?.title ?? '一期'}`,
+        role: '画面设计',
+        skill: skillId,
+      }
+      const body = await postConversation({ cwd: cwd ?? undefined, conversation })
+      if (episodeRef.current !== null) {
+        onEpisodeSync({ ...episodeRef.current, conversations: body.conversations ?? [conversation], rev: body.episodeRev })
+      }
+      applyNodes(current => current.map(item => (item.id === id ? { ...item, data: { ...item.data, conversation: convId } } : item)))
+      persist()
+    } catch {
+      conversation = null
+      notify('新建会话失败：已创建未绑定的 AI 卡，可手动「绑定会话」后再处理')
+    }
+    notify(`已建 ${id}（技能 ${skillId.split(':').pop()}）并连线本元素，请在预览中补一句要求`)
+    try {
+      // conversationOverride 直达刚建的会话：不等 episode prop 流回，技能指令必进 prompt
+      await processAiNode(id, { conversationOverride: conversation })
+    } catch { /* 用户取消预览 */ }
+  }, [applyEdges, applyNodes, ctx, cwd, deletedEdgesRef, deletedNodesRef, notify, onEpisodeSync, persist, processAiNode])
 
   const aiInputs = useMemo(() => {
     const counts = {}
@@ -782,18 +1056,220 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return outs
   }, [edges, nodes])
 
+  // 镜头卡批注计数 chips：只统计本期逐字稿（artifactId=''）的未决批注，句号经 rows 映射回 Rxx；
+  // 类目键回英文 kind（复用 anno-* 配色 class），产物批注（artifactId 非空）不挂镜头卡。
   const annoCounts = useMemo(() => {
     const counts = {}
+    const rowsList = episode?.script?.rows ?? []
     for (const item of episode?.annotations ?? []) {
-      if (item.resolved === true) continue
-      const perRxx = counts[item.rxx] ?? (counts[item.rxx] = {})
-      perRxx[item.kind] = (perRxx[item.kind] ?? 0) + 1
+      if (item?.target?.artifactId !== '' || item?.resolved === true) continue
+      const start = item?.target?.selector?.start
+      const no = Number.isSafeInteger(start) && start >= 1 && start <= rowsList.length ? rowsList[start - 1]?.no : undefined
+      if (typeof no !== 'string') continue
+      const kind = TYPE_TO_KIND[item?.body?.type] ?? 'comment'
+      const perRxx = counts[no] ?? (counts[no] = {})
+      perRxx[kind] = (perRxx[kind] ?? 0) + 1
     }
     return counts
-  }, [episode?.annotations])
+  }, [episode?.annotations, episode?.script?.rows])
 
   const selectedCount = useMemo(() => nodes.reduce((sum, node) => sum + (node.selected === true ? 1 : 0), 0), [nodes])
   const hasSelectedGroup = useMemo(() => nodes.some(node => node.selected === true && node.type === 'group'), [nodes])
+
+  // ── S11/M3 注册表菜单：env 组装 + 动作派发 ──
+
+  // 菜单目标元素（渲染期按 ctxMenu 解析；actions 内一律读 nodesRef/edgesRef 兜最新态）
+  const menuNode = ctxMenu?.kind === 'node' ? nodes.find(item => item.id === ctxMenu.id) ?? null : null
+  const menuEdge = ctxMenu?.kind === 'edge' ? edges.find(item => item.id === ctxMenu.id) ?? null : null
+
+  // 注册表 env：元素状态快照（buildMenu 纯函数消费，单测同构）
+  const menuEnv = useMemo(() => {
+    if (ctxMenu === null) return null
+    if (ctxMenu.kind === 'edge') return { kind: 'edge' }
+    if (ctxMenu.kind === 'pane') return { kind: 'pane' }
+    const type = menuNode?.type ?? ''
+    const art = typeof menuNode?.data?.art === 'string' ? menuNode.data.art : ''
+    const entry = type === 'artifact' ? artifactEntryOf(menuNode) : null
+    const parentId = typeof entry?.derivedFrom === 'string' ? entry.derivedFrom : ''
+    const parent = entry !== null && parentId !== ''
+      ? (Array.isArray(episodeRef.current?.artifacts) ? episodeRef.current.artifacts : []).find(item => item?.id === parentId) ?? null
+      : null
+    return {
+      kind: 'node',
+      type,
+      node: menuNode,
+      locked: menuNode?.data?.locked === true,
+      tint: typeof menuNode?.data?.tint === 'string' ? menuNode.data.tint : '',
+      collapsed: menuNode?.data?.collapsed === true,
+      hasPath: absPathOf(menuNode) !== '',
+      deletable: ['sticky', 'text', 'asset', 'ai'].includes(type),
+      annotatable: type === 'shot' || (type === 'artifact' && (art === 'text' || art === 'transcript')),
+      isArtifact: type === 'artifact',
+      isTextArt: art === 'text' || art === 'transcript',
+      hasPreviousVersion: parent !== null,
+      inContainer: typeof menuNode?.parentId === 'string' && menuNode.parentId !== '',
+      hangBackSourceId: menuNode !== null ? hangBackSourceIdOf(menuNode) : '',
+      bound: typeof menuNode?.data?.conversation === 'string' && menuNode.data.conversation !== '',
+      presets: agentPresets,
+    }
+  }, [absPathOf, agentPresets, artifactEntryOf, ctxMenu, hangBackSourceIdOf, menuNode])
+  const menuItems = useMemo(() => (menuEnv === null ? [] : buildMenu(menuEnv)), [menuEnv])
+
+  // 菜单动作派发：item.id → 动作（children 项带 swatch/value）。异步动作 fire-and-forget，失败 notify。
+  const runMenuAction = useCallback(item => {
+    const node = ctxMenu?.kind === 'node' ? nodesRef.current.find(n => n.id === ctxMenu.id) ?? null : null
+    const edge = ctxMenu?.kind === 'edge' ? edgesRef.current.find(e => e.id === ctxMenu.id) ?? null : null
+    switch (item.id) {
+      case 'open-path': {
+        const abs = absPathOf(node)
+        if (abs === '') { notify('该元素没有已登记的文件路径'); return }
+        postOpenPath({ cwd: cwd ?? undefined, path: abs })
+          .then(() => notify('已在系统中打开'))
+          .catch(error => notify(error?.message ?? '系统打开失败'))
+        return
+      }
+      case 'copy-path': {
+        const abs = absPathOf(node)
+        if (abs === '') { notify('该元素没有已登记的文件路径'); return }
+        navigator.clipboard?.writeText(abs)
+          .then(() => notify('绝对路径已复制'))
+          .catch(() => notify('复制失败：剪贴板不可用'))
+        return
+      }
+      case 'toggle-lock': {
+        const locked = node?.data?.locked === true
+        patchNodeData(node.id, { locked: !locked })
+        notify(locked ? '已解锁：恢复拖动与删除' : '已锁定：不可拖动、不可删除')
+        return
+      }
+      case 'set-tint': {
+        const value = typeof item.value === 'string' ? item.value : (typeof item.swatch === 'string' ? item.swatch : '')
+        patchNodeData(node.id, { tint: value })
+        return
+      }
+      case 'toggle-collapse':
+        patchNodeData(node.id, { collapsed: node?.data?.collapsed !== true })
+        return
+      case 'delete':
+        deleteNodeById(node.id)
+        return
+      case 'duplicate':
+        duplicateNode(node)
+        return
+      case 'annotate':
+        openStageView(node)
+        return
+      case 'hangback-copy':
+        hangBackAi(node, 'copy')
+        return
+      case 'hangback-new':
+        hangBackAi(node, 'new')
+        return
+      case 'send-to-ai':
+        setMenuDialog({ kind: 'ai-target', nodeId: node.id })
+        return
+      case 'run-with-skill': {
+        if (skills.length === 0) { notify('技能清单还没加载好，稍后再试'); return }
+        setMenuDialog({ kind: 'skill', nodeId: node.id })
+        return
+      }
+      case 'diff-previous': {
+        const { entry, parent } = previousArtifactOf(node)
+        if (entry === null || parent === null) { notify('没有上一版（首版或无派生来源）'); return }
+        setMenuDialog({ kind: 'diff', payload: null })
+        fetchDiffArtifacts(cwd ?? undefined, parent.id, entry.id)
+          .then(body => setMenuDialog({ kind: 'diff', payload: body }))
+          .catch(error => { setMenuDialog(null); notify(error?.message ?? 'diff 读取失败') })
+        return
+      }
+      case 'rollback': {
+        const { entry, parent } = previousArtifactOf(node)
+        if (entry === null || parent === null) { notify('已是第一版（或无派生来源），无可回滚'); return }
+        const parentTitle = typeof parent.title === 'string' && parent.title !== '' ? parent.title : '产物'
+        postRollbackArtifact({ cwd: cwd ?? undefined, artifactId: entry.id, title: `${parentTitle}（回滚）` })
+          .then(body => {
+            if (body?.episode !== undefined && episodeRef.current !== null) onEpisodeSync(body.episode)
+            notify(`已回滚：新增副本 ${body?.artifact?.id ?? ''}（旧版保留，谱系续在原卡之后）`)
+          })
+          .catch(error => notify(error?.message ?? '回滚失败'))
+        return
+      }
+      case 'pack-container': {
+        const selected = new Set(nodesRef.current.filter(n => n.selected === true).map(n => n.id))
+        selected.add(node.id)
+        packNodes(nodesRef.current.filter(n => selected.has(n.id)))
+        return
+      }
+      case 'unpack-container':
+        removeFromContainer(node.id)
+        return
+      case 'to-ai-instruction': {
+        const text = typeof node.data?.text === 'string' ? node.data.text.trim() : ''
+        if (text === '') { notify('便签是空的，先写点内容'); return }
+        const selectedAi = nodesRef.current.find(n => n.type === 'ai' && n.selected === true)
+        if (selectedAi !== undefined) {
+          patchNodeData(selectedAi.id, { instruction: text })
+          notify(`已填入 ${selectedAi.id} 的指令框`)
+          return
+        }
+        const position = planNodeRightOf(nodesRef.current, node)
+        const id = nextSimpleId(nodesRef.current, 'ai')
+        deletedNodesRef.current.delete(id)
+        applyNodes([...nodesRef.current, { id, type: 'ai', position, data: { instruction: text } }])
+        persist()
+        notify(`已新建 ${id} 并填入便签内容`)
+        return
+      }
+      case 'to-wire-note': {
+        const text = typeof node.data?.text === 'string' ? node.data.text.trim() : ''
+        if (text === '') { notify('便签是空的，先写点内容'); return }
+        const outgoing = edgesRef.current.filter(n => n.source === node.id)
+        if (outgoing.length === 0) { notify('先把便签连到目标元素，再转为本路要求'); return }
+        if (outgoing.length > 1) { notify('便签有多条连线，请只连一条后再转'); return }
+        onWireNote(outgoing[0].id, text)
+        notify('已写入连线边注（本路要求）')
+        return
+      }
+      case 'bind-conversation':
+        openBindPanel(node.id)
+        return
+      case 'open-session':
+        openAiNodeSession(node.id)
+        return
+      case 'rerun-last': {
+        const last = lastPromptByAiRef.current.get(node.id)
+        if (typeof last !== 'string' || last === '') { notify('还没有处理记录：先写要求并点「处理」'); return }
+        const conv = typeof node.data?.conversation === 'string'
+          ? (episodeRef.current?.conversations ?? []).find(n => n.id === node.data.conversation) ?? null
+          : null
+        sendViaBridge(last, conv?.sessionId ?? episodeRef.current?.session?.id)
+          .then(() => notify('已重发上一轮 prompt'))
+          .catch(() => { /* sendViaBridge 已 notify 失败原因 */ })
+        return
+      }
+      case 'view-overview':
+        viewAiOverview(node.id)
+        return
+      case 'set-preset': {
+        const value = typeof item.value === 'string' ? item.value : ''
+        patchNodeData(node.id, { agentPreset: value })
+        notify(value === '' ? '已切回宿主默认预设' : `已切预设「${item.label}」：新建会话时生效`)
+        return
+      }
+      case 'delete-edge':
+        if (edge !== null) deleteEdgeById(edge.id)
+        return
+      case 'new-sticky':
+      case 'new-text':
+      case 'new-ai': {
+        const flowPos = rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y })
+        if (item.id === 'new-ai') addAiNode(flowPos)
+        else addSimpleNode(item.id === 'new-sticky' ? 'sticky' : 'text', flowPos)
+        return
+      }
+      default:
+    }
+  }, [absPathOf, addAiNode, addSimpleNode, applyNodes, ctxMenu, cwd, deleteEdgeById, deleteNodeById, deletedNodesRef, duplicateNode, hangBackAi, notify, onWireNote, openAiNodeSession, openBindPanel, openStageView, packNodes, patchNodeData, persist, previousArtifactOf, removeFromContainer, rf, sendViaBridge, skills, viewAiOverview])
 
   const contextValue = useMemo(() => ({
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
@@ -818,14 +1294,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     aiOutputs,
     submitAnnotation,
     resolveAnnotation,
+    openStageView,
+    // S11/M3 统一右键菜单：注册表动作的数据通道（锁定/颜色/折叠等卡上交互也要写节点）
+    patchNodeData,
     sendCardToAi,
     processAiNode,
     deleteNodeById,
     deleteEdgeById,
-    addNodeCopy,
     locateNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, submitAnnotation, resolveAnnotation, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -844,6 +1322,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeContextMenu={onNodeContextMenu}
+          onEdgeContextMenu={onEdgeContextMenu}
+          onPaneContextMenu={onPaneContextMenu}
           onMoveEnd={onMoveEnd}
           defaultViewport={initial.camera}
           // 追加5 框选：左键拖=框选（部分包含即选中），中键/右键拖平移让位
@@ -861,7 +1341,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         </ReactFlow>
       </CanvasContext.Provider>
       <div className="canvas-toolbar">
-        <button type="button" onClick={addAiNode}>+ AI 处理器</button>
+        <button type="button" onClick={() => addAiNode()}>+ AI 处理器</button>
         <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
         <button type="button" onClick={addAssetNode}>+ 素材</button>
@@ -886,16 +1366,57 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       {promptPreview !== null ? (
         <PromptPreviewPanel initialText={promptPreview.text} overview={promptPreview.overview} onSend={promptPreview.onSend} onCancel={promptPreview.onCancel} />
       ) : null}
-      {nodeMenu !== null ? (
-        <NodeContextMenu
-          x={nodeMenu.x}
-          y={nodeMenu.y}
-          node={nodes.find(item => item.id === nodeMenu.nodeId) ?? null}
-          onClose={closeNodeMenu}
-          onDelete={deleteNodeById}
-          onDuplicate={duplicateNode}
-          onBind={openBindPanel}
-          onOpenSession={openAiNodeSession}
+      {ctxMenu !== null && menuItems.length > 0 ? (
+        <StudioContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          items={menuItems}
+          edgeNote={menuEdge !== null && typeof menuEdge.data?.note === 'string' ? menuEdge.data.note : ''}
+          onEdgeNote={menuEdge !== null ? value => onWireNote(menuEdge.id, value) : undefined}
+          onRun={runMenuAction}
+          onClose={closeCtxMenu}
+        />
+      ) : null}
+      {menuDialog?.kind === 'ai-target' ? (
+        <StudioPickerModal
+          title="发给现有 AI…"
+          hint="选择画布上的 AI 处理器，自动连线本元素作输入"
+          options={nodes.filter(item => item.type === 'ai').map(item => ({
+            id: item.id,
+            label: `◆ AI 处理器 · ${item.id}`,
+            title: (item.data?.instruction ?? '').trim() !== '' ? item.data.instruction.slice(0, 80) : '（无指令）',
+          }))}
+          onClose={() => setMenuDialog(null)}
+          onPick={option => wireToAi(menuDialog.nodeId, option.id)}
+        />
+      ) : null}
+      {menuDialog?.kind === 'skill' ? (
+        <StudioPickerModal
+          title="🔨 用技能处理…"
+          hint="选内置技能：自动建 AI 卡、绑定该技能并连线本元素，然后补一句要求发送"
+          options={skills.map(item => ({ id: item.id, label: item.label, title: item.hint }))}
+          onClose={() => setMenuDialog(null)}
+          onPick={option => { runWithSkill(menuDialog.nodeId, option.id) }}
+        />
+      ) : null}
+      {menuDialog?.kind === 'diff' ? (
+        <StudioDiffModal
+          title="与上一版对比"
+          subtitle={menuDialog.payload !== null && menuDialog.payload !== undefined
+            ? `${menuDialog.payload.base.title} → ${menuDialog.payload.target.title}`
+            : 'diff 读取中…'}
+          payload={menuDialog.payload}
+          onClose={() => setMenuDialog(null)}
+        />
+      ) : null}
+      {stageView !== null ? (
+        <StageViewPanel
+          source={stageView}
+          episode={episode}
+          cwd={cwd}
+          notify={notify}
+          onSync={syncAnnotations}
+          onClose={() => setStageView(null)}
         />
       ) : null}
       {!guideDismissed && (episode?.stages?.research === 'active' || episode?.stages?.outline === 'active') ? (

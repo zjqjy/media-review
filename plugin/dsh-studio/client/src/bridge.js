@@ -4,6 +4,9 @@ import { fetchFileText } from './api.js'
 const SESSION_SOURCE = 'dsh-studio'
 export const NO_SESSION = '发送失败：没有正在打开的会话'
 export const MAX_PROMPT = 4000
+// S11/M1 批注域（W3C 形状）：body.type=中文四类；TYPE_TO_KIND 复用旧 anno-* 配色 class。
+// KIND_LABEL 保留旧 kind 英文键 → 中文（迁移期兜底显示）。
+export const TYPE_TO_KIND = { 删: 'del', 换: 'replace', 评: 'comment', 亮: 'highlight' }
 export const KIND_LABEL = { comment: '评', replace: '换', del: '删', highlight: '亮' }
 const FALLBACK_TEMPLATE = '给 R{no} 做画面设计…现有批注：{annotations}'
 
@@ -43,12 +46,70 @@ export async function sendPrompt(ctx, text, { boundSessionId, onFallback } = {})
   }
 }
 
+// 批注摘要行（进 prompt / 列表面板同源）：[类] 说明；删/亮可免说明给占位
 export function formatAnnotation(annotation) {
-  return `[${KIND_LABEL[annotation.kind] ?? annotation.kind}] ${annotation.quote} → ${annotation.text}`
+  const type = typeof annotation?.body?.type === 'string' ? annotation.body.type : ''
+  const value = typeof annotation?.body?.value === 'string' ? annotation.body.value.trim() : ''
+  return `[${type || '评'}] ${value !== '' ? value : '（无说明）'}`
 }
 
+// W3C 形状句号 → 本期逐字稿 Rxx（按 script.rows 顺序映射）；越界/非整数回 null
+export function rxxOfStart(episode, start) {
+  const rows = episode?.script?.rows ?? []
+  if (!Number.isSafeInteger(start) || start < 1 || start > rows.length) return null
+  return typeof rows[start - 1]?.no === 'string' ? rows[start - 1].no : null
+}
+
+// 本期逐字稿（artifactId=''）按句号映射回 Rxx 的未决批注；产物批注（artifactId 非空）不挂镜头卡
 export function pendingAnnotationsOf(episode, rxx) {
-  return (episode?.annotations ?? []).filter(item => item.rxx === rxx && item.resolved === false)
+  return (episode?.annotations ?? []).filter(item => {
+    if (item?.target?.artifactId !== '' || item?.resolved === true) return false
+    return rxxOfStart(episode, item?.target?.selector?.start) === rxx
+  })
+}
+
+// 镜头卡批注列表面板数据源（含已解决）；rowsByNo 的键序=R 序（rows 顺序构建）
+export function annotationsOfRxx(list, rxx, rowsByNo = {}) {
+  const noByStart = Object.keys(rowsByNo)
+  return (Array.isArray(list) ? list : []).filter(item => {
+    if (item?.target?.artifactId !== '') return false
+    const start = item?.target?.selector?.start
+    return Number.isSafeInteger(start) && noByStart[start - 1] === rxx
+  })
+}
+
+// ── S11/M2 挂回自动带批注：产物批注清单 → 本路要求 note ──
+
+// 批注四类 → 图示（摘要行内联用，与 anno-* 配色/KIND_LABEL 同一套语义；mockup 定稿：亮=✨ 评=💬）
+export const TYPE_GLYPH = { 删: '🗑', 换: '✏️', 评: '💬', 亮: '✨' }
+// 摘要行总长上限：note 进 prompt 的输入块头（一行），超长截断保可读；全文始终在输入全貌浮层可见
+const ANNO_NOTE_MAX = 200
+
+// 指定产物上的未决批注（按句号升序）→「批注×N：S1✨钩子保留；S3💬表格停留加长到9s」。
+// artifactId 传空回 ''（本期逐字稿的批注挂在镜头卡正文「未决批注」里，不重复进本路要求）。
+export function annotationsNoteOf(annotations, artifactId) {
+  if (typeof artifactId !== 'string' || artifactId === '') return ''
+  const rows = (Array.isArray(annotations) ? annotations : [])
+    .filter(item => item?.target?.artifactId === artifactId && item?.resolved !== true)
+    .map(item => ({
+      start: item?.target?.selector?.start,
+      type: typeof item?.body?.type === 'string' && item.body.type !== '' ? item.body.type : '评',
+      value: typeof item?.body?.value === 'string' ? item.body.value.trim() : '',
+    }))
+    .filter(item => Number.isSafeInteger(item.start) && item.start >= 1)
+    .sort((a, b) => a.start - b.start)
+  if (rows.length === 0) return ''
+  const full = `批注×${rows.length}：${rows.map(item => `S${item.start}${TYPE_GLYPH[item.type] ?? TYPE_GLYPH.评}${item.value}`).join('；')}`
+  return full.length <= ANNO_NOTE_MAX ? full : `${full.slice(0, ANNO_NOTE_MAX - 1)}…`
+}
+
+// 本路要求合成：用户手写的边注优先（在输入全貌浮层编辑过=已接管该路要求，批注清单不再叠加）；
+// 边注为空时自动带批注清单（挂回那一刻批注自动变本路要求）。两条都空回 ''。
+export function mergeWireNote(edgeNote, annoNote) {
+  const edge = typeof edgeNote === 'string' ? edgeNote.trim() : ''
+  if (edge !== '') return edge
+  const anno = typeof annoNote === 'string' ? annoNote.trim() : ''
+  return anno
 }
 
 // 尾部固定「项目目录：」行（AI 调 studio_* 工具的 cwd 依据），截断不吞掉该行。
@@ -166,10 +227,15 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
       return { lines: [line], kind: '素材', title: base, body: `${assetPath}${noteSuffix}`, isMedia: true }
     }
     // 产物连回 AI 作输入（C9 输入复用）：文本/逐字稿产物全文内联（同文本素材通道）；媒体/文件给路径行。
+    // S11/M2 挂回自动带批注：该产物上的未决批注按句号组成本路要求摘要（annoNote 随 perInput 出，
+    // 组装时边注优先、批注清单兜底，见 mergeWireNote）。
     if (source?.type === 'artifact') {
       const artKind = typeof source.data?.art === 'string' ? source.data.art : ''
       const artTitle = typeof source.data?.title === 'string' && source.data.title !== '' ? source.data.title : '产物'
       const rel = typeof source.data?.rel === 'string' ? source.data.rel : ''
+      const artifactEntry = (Array.isArray(episode?.artifacts) ? episode.artifacts : [])
+        .find(item => item !== null && typeof item === 'object' && item?.rel === rel)
+      const annoNote = annotationsNoteOf(episode?.annotations, typeof artifactEntry?.id === 'string' ? artifactEntry.id : '')
       const isTextArt = artKind === 'text' || artKind === 'transcript'
       const content = isTextArt && rel !== '' ? await fetchFileText(cwd, rel) : null
       if (content !== null && content.trim() !== '') {
@@ -179,12 +245,13 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
           title: artTitle,
           body: content,
           isMedia: false,
+          annoNote,
         }
       }
       const dot = rel.lastIndexOf('.')
       const ext = dot >= 0 ? rel.slice(dot).toLowerCase() : ''
       const line = `${prefix}[上轮输出] ${artTitle} · ${rel || '（无路径）'}${isTextArt ? '（读取失败，仅路径）' : mediaHintOf(ext)}`
-      return { lines: [line], kind: '上轮输出', title: artTitle, body: rel || '（无路径）', isMedia: !isTextArt }
+      return { lines: [line], kind: '上轮输出', title: artTitle, body: rel || '（无路径）', isMedia: !isTextArt, annoNote }
     }
     return null
   }
@@ -213,7 +280,15 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
     if (described === null) skipped += 1
     else {
       promptMaterials.push(...described.lines)
-      perInput.push({ edgeId: edge.id, kind: described.kind, title: described.title, body: described.body, isMedia: described.isMedia })
+      // annoNote：产物批注摘要（S11/M2 挂回自动带），非产物路为 undefined——mergeWireNote 兼容
+      perInput.push({
+        edgeId: edge.id,
+        kind: described.kind,
+        title: described.title,
+        body: described.body,
+        isMedia: described.isMedia,
+        ...(described.annoNote !== undefined ? { annoNote: described.annoNote } : {}),
+      })
     }
   }
   return { perInput, promptMaterials, skipped }

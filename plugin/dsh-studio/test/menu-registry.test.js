@@ -1,0 +1,160 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PRESET_ZH, TINT_COLORS, buildMenu } from '../client/src/menu-registry.js'
+
+// 便签基准 env：可删可复制，未锁定
+const STICKY_ENV = {
+  kind: 'node',
+  type: 'sticky',
+  node: { id: 's1', type: 'sticky', data: {} },
+  locked: false,
+  deletable: true,
+}
+
+test('注册表：锁定卡不出现删除，解锁后恢复；锁定/解锁标签互切', () => {
+  const locked = buildMenu({ ...STICKY_ENV, locked: true })
+  assert.equal(locked.some(item => item.id === 'delete'), false, '锁定卡不出现删除（权限收敛在注册表）')
+  assert.equal(locked.some(item => item.id === 'duplicate'), true, '复制不随锁定隐藏')
+  const lock = locked.find(item => item.id === 'toggle-lock')
+  assert.equal(lock.label, '解锁')
+  assert.equal(lock.disabled, undefined, '解锁动作本身必须可点')
+  const unlocked = buildMenu({ ...STICKY_ENV })
+  assert.equal(unlocked.some(item => item.id === 'delete'), true)
+  assert.equal(unlocked.find(item => item.id === 'toggle-lock').label, '锁定')
+})
+
+test('注册表：AI 卡全量分组（会话/重跑/全貌/切预设/通用），已绑定切预设置灰', () => {
+  const env = {
+    kind: 'node',
+    type: 'ai',
+    node: { id: 'ai1', type: 'ai', data: {} },
+    locked: false,
+    deletable: true,
+    bound: false,
+    presets: [{ id: 'ptc' }, { id: 'standard' }],
+  }
+  const items = buildMenu(env)
+  const ids = items.map(item => item.id)
+  for (const expected of ['bind-conversation', 'open-session', 'rerun-last', 'view-overview', 'switch-preset', 'toggle-lock', 'tint', 'toggle-collapse', 'delete', 'duplicate']) {
+    assert.equal(ids.includes(expected), true, `AI 菜单应包含 ${expected}`)
+  }
+  const preset = items.find(item => item.id === 'switch-preset')
+  assert.equal(preset.disabled, undefined, '未绑定的切预设可用')
+  assert.deepEqual(preset.children.map(child => child.value), ['', 'ptc', 'standard'], '首项=宿主默认，其后跟预设清单')
+  assert.equal(preset.children[1].label, PRESET_ZH.ptc, '预设名走中文显示')
+  const bound = buildMenu({ ...env, bound: true })
+  assert.equal(bound.find(item => item.id === 'switch-preset').disabled, true, '已绑定会话：切预设置灰（宿主限制）')
+  assert.equal(bound.find(item => item.id === 'switch-preset').title.includes('宿主限制'), true)
+})
+
+test('注册表：产物分组——批注/挂回/对比/回滚/容器按状态出没与置灰', () => {
+  const env = {
+    kind: 'node',
+    type: 'artifact',
+    node: { id: 'n1', type: 'artifact', data: { art: 'text' } },
+    locked: false,
+    deletable: false,
+    annotatable: true,
+    isArtifact: true,
+    isTextArt: true,
+    hasPreviousVersion: true,
+    hangBackSourceId: 'ai1',
+    inContainer: false,
+    hasPath: true,
+  }
+  const ids = buildMenu(env).map(item => item.id)
+  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'pack-container', 'open-path', 'copy-path']) {
+    assert.equal(ids.includes(expected), true, `产物菜单应包含 ${expected}`)
+  }
+  assert.equal(ids.includes('unpack-container'), false, '不在容器不给「移出容器」')
+  assert.equal(ids.includes('delete'), false, '产物卡不给删除（行为不变：产物非 DELETABLE）')
+
+  // 首版：diff/回滚置灰并给中文提示
+  const first = buildMenu({ ...env, hasPreviousVersion: false })
+  assert.equal(first.find(item => item.id === 'diff-previous').disabled, true)
+  assert.equal(first.find(item => item.id === 'rollback').disabled, true)
+
+  // 原 AI 找不到：挂回复制副本置灰，挂到新 AI 仍可用
+  const gray = buildMenu({ ...env, hangBackSourceId: '' })
+  assert.equal(gray.find(item => item.id === 'hangback-copy').disabled, true)
+  assert.equal(gray.find(item => item.id === 'hangback-new').disabled, undefined)
+
+  // 媒体产物：无逐句批注、无 diff（文本类专属），但回滚保留
+  const media = buildMenu({ ...env, annotatable: false, isTextArt: false })
+  assert.equal(media.some(item => item.id === 'annotate'), false)
+  assert.equal(media.some(item => item.id === 'diff-previous'), false)
+  assert.equal(media.some(item => item.id === 'rollback'), true)
+
+  // 容器内：移出容器出现，打包隐藏
+  const inside = buildMenu({ ...env, inContainer: true })
+  assert.equal(inside.some(item => item.id === 'unpack-container'), true)
+  assert.equal(inside.some(item => item.id === 'pack-container'), false)
+})
+
+test('注册表：镜头卡无删除复制、带禁用提示项与挂回置灰链路', () => {
+  const shot = buildMenu({
+    kind: 'node',
+    type: 'shot',
+    node: { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
+    locked: false,
+    deletable: false,
+    annotatable: true,
+    hangBackSourceId: '',
+  })
+  assert.equal(shot.some(item => item.id === 'delete'), false)
+  assert.equal(shot.some(item => item.id === 'duplicate'), false)
+  const managed = shot.find(item => item.id === 'script-managed')
+  assert.equal(managed.disabled, true, '「镜头卡由脚本管理」禁用提示项保留')
+  assert.equal(shot.find(item => item.id === 'hangback-copy').disabled, true, '原 AI 缺失挂回置灰')
+  // 通用动作仍齐：锁定/颜色/折叠
+  for (const expected of ['toggle-lock', 'tint', 'toggle-collapse']) {
+    assert.equal(shot.some(item => item.id === expected), true)
+  }
+})
+
+test('注册表：素材无登记路径不给系统打开/复制路径', () => {
+  const withPath = buildMenu({
+    kind: 'node', type: 'asset', node: { id: 'a1', type: 'asset', data: { path: 'D:\\x.png' } },
+    locked: false, deletable: true, hasPath: true,
+  })
+  assert.equal(withPath.some(item => item.id === 'open-path'), true)
+  assert.equal(withPath.some(item => item.id === 'copy-path'), true)
+  const noPath = buildMenu({
+    kind: 'node', type: 'asset', node: { id: 'a1', type: 'asset', data: {} },
+    locked: false, deletable: true, hasPath: false,
+  })
+  assert.equal(noPath.some(item => item.id === 'open-path'), false)
+  assert.equal(noPath.some(item => item.id === 'copy-path'), false)
+})
+
+test('注册表：便签专属两动作；text 不带便签动作（任务口径）', () => {
+  const sticky = buildMenu({ ...STICKY_ENV })
+  assert.equal(sticky.some(item => item.id === 'to-ai-instruction'), true)
+  assert.equal(sticky.some(item => item.id === 'to-wire-note'), true)
+  const text = buildMenu({ ...STICKY_ENV, type: 'text', node: { id: 't1', type: 'text', data: {} } })
+  assert.equal(text.some(item => item.id === 'to-ai-instruction'), false)
+  assert.equal(text.some(item => item.id === 'delete'), true)
+})
+
+test('注册表：连线（编辑边注+删除）与空白处（新建三件套）', () => {
+  const edge = buildMenu({ kind: 'edge' })
+  assert.deepEqual(edge.map(item => item.id), ['edit-edge-note', 'delete-edge'])
+  assert.equal(edge[0].editor, true, '编辑边注走行内输入框')
+  const pane = buildMenu({ kind: 'pane' })
+  assert.deepEqual(pane.map(item => item.id), ['new-sticky', 'new-text', 'new-ai'])
+})
+
+test('注册表：颜色标签 children=6 色板+清除', () => {
+  const tint = buildMenu({ ...STICKY_ENV }).find(item => item.id === 'tint')
+  const swatches = tint.children.filter(child => child.swatch !== undefined)
+  assert.deepEqual(swatches.map(child => child.swatch), TINT_COLORS)
+  const clear = tint.children.find(child => child.value === '')
+  assert.equal(clear.label, '清除')
+})
+
+test('注册表：未知类型与空 env 回空清单（不渲染不炸）', () => {
+  assert.deepEqual(buildMenu({ kind: 'node', type: 'unknown' }), [])
+  assert.deepEqual(buildMenu({ kind: 'node', type: 'group' }), [])
+  assert.deepEqual(buildMenu(null), [])
+  assert.deepEqual(buildMenu(undefined), [])
+})

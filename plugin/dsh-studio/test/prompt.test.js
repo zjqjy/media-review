@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildAiNodePrompt, buildCardPrompt, MAX_PROMPT } from '../client/src/bridge.js'
+import { annotationsNoteOf, buildAiNodePrompt, buildCardPrompt, mergeWireNote, MAX_PROMPT } from '../client/src/bridge.js'
 
 test('buildCardPrompt：{cwd} token 与尾部项目目录行', () => {
   const episode = {
@@ -104,4 +104,67 @@ test('buildAiNodePrompt：既有产物清单——有产物才生成且列在【
   assert.ok(text.includes('既有产物清单（若本轮是改写/换说法/扩写其中之一，传 sourceArtifactId=<其 id>）：\n1. v1 · 宣传语(t1)\n2. v2 · 说人话版(t2)'))
   assert.ok(text.indexOf('【回写定位】') < text.indexOf('既有产物清单'), '清单在回写定位段之后')
   assert.ok(text.endsWith('\n项目目录：F:\emedai'))
+})
+
+// ── S11/M2 挂回自动带批注：产物批注清单 → 本路要求 ──
+
+function annoOf(artifactId, start, type, value, resolved = false) {
+  return {
+    id: `a${start}${type}`,
+    target: { artifactId, selector: { start, exact: '', prefix: '', suffix: '' } },
+    body: { type, value, created: '2026-11-29T00:00:00.000Z', creator: 'human' },
+    resolved,
+  }
+}
+
+test('annotationsNoteOf：按句号升序组装「批注×N：S1✨…；S3💬…」，resolved 与异产物排除', () => {
+  const annotations = [
+    annoOf('v1', 3, '评', '表格停留加长到9s'),
+    annoOf('v1', 1, '亮', '钩子保留'),
+    annoOf('v1', 2, '删', '已过'),
+    annoOf('v1', 4, '换', '换个说法', true), // 已解决不进摘要
+    annoOf('v2', 5, '评', '别的产物的批注'), // 异产物不进摘要
+  ]
+  assert.equal(
+    annotationsNoteOf(annotations, 'v1'),
+    '批注×3：S1✨钩子保留；S2🗑已过；S3💬表格停留加长到9s',
+  )
+})
+
+test('annotationsNoteOf：空值批注只留句号+图示；本期逐字稿（artifactId=\'\'）与空清单回空串', () => {
+  assert.equal(annotationsNoteOf([annoOf('v1', 2, '删', '   ')], 'v1'), '批注×1：S2🗑', '空说明免值')
+  assert.equal(annotationsNoteOf([annoOf('v1', 1, '未知类', 'x')], 'v1'), '批注×1：S1💬x', '未知类回评图示')
+  assert.equal(annotationsNoteOf([annoOf('', 1, '评', '镜头卡批注')], ''), '', 'artifactId 空不组装（镜头卡批注走未决批注正文）')
+  assert.equal(annotationsNoteOf([], 'v1'), '')
+  assert.equal(annotationsNoteOf([annoOf('v1', 0, '评', '非法句号')], 'v1'), '', '非法句号过滤')
+})
+
+test('annotationsNoteOf：超长截断到 200 字（含省略号）', () => {
+  const note = annotationsNoteOf([annoOf('v1', 1, '评', '长'.repeat(300))], 'v1')
+  assert.equal(note.length, 200)
+  assert.ok(note.endsWith('…'))
+})
+
+test('mergeWireNote：手写边注优先（编辑过即接管该路要求），空边注自动带批注清单', () => {
+  assert.equal(mergeWireNote('剪快一点', '批注×2：S1✨…'), '剪快一点')
+  assert.equal(mergeWireNote('   ', '批注×2：S1✨…'), '批注×2：S1✨…', '空白边注视为未编辑')
+  assert.equal(mergeWireNote('剪快一点', ''), '剪快一点')
+  assert.equal(mergeWireNote('', ''), '')
+  assert.equal(mergeWireNote(undefined, '批注×1：S1✨…'), '批注×1：S1✨…')
+})
+
+test('buildAiNodePrompt：挂回批注清单走本路要求块头（自动带批注格式实拍）', () => {
+  const text = buildAiNodePrompt({
+    instruction: '',
+    materials: [],
+    wires: [{
+      kind: '上轮输出',
+      title: '逐字稿 v1',
+      body: '[上轮输出] 逐字稿 v1 · 全文:\n（v1 全文内联）',
+      note: '批注×3：S1✨钩子保留；S2🗑已过；S3💬表格停留加长到9s',
+    }],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+  })
+  assert.ok(text.includes('【输入1 · 上轮输出 · 逐字稿 v1 · 本路要求:批注×3：S1✨钩子保留；S2🗑已过；S3💬表格停留加长到9s】\n[上轮输出] 逐字稿 v1'))
 })

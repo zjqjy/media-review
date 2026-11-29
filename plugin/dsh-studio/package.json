@@ -19,7 +19,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node --check index.js && node --check lib/episode.js && node --check lib/script_md.js && node --check lib/bootstrap.js && node --check lib/artifacts.js && node --check lib/pick_directory.js && node --check lib/pick_file.js && vite build",
+    "build": "node --check index.js && node --check lib/episode.js && node --check lib/script_md.js && node --check lib/diff.js && node --check lib/bootstrap.js && node --check lib/artifacts.js && node --check lib/pick_directory.js && node --check lib/pick_file.js && vite build",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

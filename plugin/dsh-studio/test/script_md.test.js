@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseScriptMd } from '../lib/script_md.js'
+import { createHash } from 'node:crypto'
+import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows, voiceHashOf } from '../lib/script_md.js'
 
 const FIXTURE = [
   '| 早于分节 | 忽略 | 忽略 |',
@@ -59,4 +60,47 @@ test('两列以下行跳过', () => {
   const { rows } = parseScriptMd('## A\n| 只有 | 两列 |\n| 1 | 2 | 3 |')
   assert.equal(rows.length, 1)
   assert.equal(rows[0].voice, '2')
+})
+
+test('第四列「分镜」可选捕获：三列口径 storyboard 为空串', () => {
+  const four = parseScriptMd('## A\n\n| 时间轴 | 口播 | 画面 | 分镜 |\n| --- | --- | --- | --- |\n| 00:00 | 你好 | 字幕卡 | 推近logo |')
+  assert.equal(four.rows.length, 1)
+  assert.equal(four.rows[0].voice, '你好')
+  assert.equal(four.rows[0].storyboard, '推近logo')
+  const three = parseScriptMd('## A\n\n| 时间轴 | 口播 | 画面 |\n| --- | --- | --- |\n| 00:00 | 你好 | 字幕卡 |')
+  assert.equal(three.rows[0].storyboard, '')
+})
+
+test('scriptBlocksFromRows：句号从 1 起、exact=句首 hash、prefix/suffix=邻句摘要', () => {
+  const rows = parseScriptMd(FIXTURE).rows
+  const blocks = scriptBlocksFromRows(rows, row => (row.no === 'R02' ? '成片录屏设计' : ''))
+  assert.equal(blocks.length, 4)
+  assert.deepEqual(blocks.map(block => block.start), [1, 2, 3, 4])
+  assert.equal(blocks[0].rxx, 'R01')
+  assert.equal(blocks[0].section, '冷开场')
+  assert.equal(blocks[1].storyboard, '成片录屏设计', '分镜列由回调提供')
+  assert.equal(blocks[0].exact, createHash('sha256').update('大家好，今天聊剪映', 'utf8').digest('hex').slice(0, 12))
+  assert.equal(blocks[0].exact, voiceHashOf('大家好，今天聊剪映'))
+  assert.equal(blocks[0].prefix, '')
+  assert.equal(blocks[0].suffix, '先看这段成片')
+  assert.equal(blocks[3].prefix, '第一个论点')
+  assert.equal(blocks[3].suffix, '')
+})
+
+test('scriptBlocksFromRows：邻句摘要截断 24 字；空 rows 出空块', () => {
+  const long = parseScriptMd(`## A\n\n| 时间轴 | 口播 | 画面 |\n| --- | --- | --- |\n| 00:00 | 一 | x |\n| 00:01 | ${'长'.repeat(30)} | y |`)
+  const blocks = scriptBlocksFromRows(long.rows)
+  assert.equal(blocks[0].suffix, '长'.repeat(24))
+  assert.equal(blocks[0].suffix.length, 24)
+  assert.deepEqual(scriptBlocksFromRows([]), [])
+  assert.deepEqual(scriptBlocksFromRows(undefined), [])
+})
+
+test('scriptBlocksFromMd：md 全文直出句块（与 parseScriptMd 同口径）', () => {
+  const blocks = scriptBlocksFromMd(FIXTURE)
+  assert.equal(blocks.length, 4)
+  assert.equal(blocks[2].rxx, 'R03')
+  assert.equal(blocks[2].voice, '第一个论点')
+  assert.equal(blocks[2].visual, '表格动画')
+  assert.equal(blocks[2].storyboard, '')
 })

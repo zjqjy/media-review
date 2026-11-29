@@ -96,3 +96,55 @@ test('planDerivedArtifactSlots：正下方被占时 28px 步进下移兜底', ()
   assert.ok(bumped[0].y > EST_HEIGHT + DERIVED_GAP, '应被推离正下方')
   assert.equal((bumped[0].y - (EST_HEIGHT + DERIVED_GAP)) % COLLIDE_STEP, 0, '自基位起步长为 28 的倍数')
 })
+
+// ── P19：容器子节点坐标是相对父组的，落位必须换算画布绝对坐标（否则软飞到原点附近） ──
+
+test('P19 planArtifactNodes：容器内产物 → 下游落根层绝对坐标（父位置参与累加）', () => {
+  const { slots } = planArtifactNodes({
+    nodes: {
+      g1: { kind: 'group', x: 900, y: 500, parentId: '' },
+      v1: { kind: 'artifact', x: 20, y: 60, parentId: 'g1' },
+    },
+    count: 1,
+    sourceNodeId: 'v1',
+  })
+  // source 绝对位 = 900+20, 500+60；右侧一列 = abs.x + artifact 宽 + COLUMN_GAP
+  assert.equal(slots[0].x, 900 + 20 + 260 + COLUMN_GAP)
+  assert.equal(slots[0].y, 500 + 60)
+})
+
+test('P19 planArtifactNodes：无容器（根层）行为不变', () => {
+  const { slots } = planArtifactNodes({
+    nodes: { ai1: { kind: 'ai', x: 100, y: 100 } },
+    count: 1,
+    sourceNodeId: 'ai1',
+  })
+  assert.equal(slots[0].x, 100 + 360 + COLUMN_GAP)
+  assert.equal(slots[0].y, 100)
+})
+
+test('P19 planDerivedArtifactSlots：容器内上游 → 回滚卡落其绝对位正下方', () => {
+  const slots = planDerivedArtifactSlots({
+    nodes: {
+      g1: { kind: 'group', x: 900, y: 500 },
+      v1: { kind: 'artifact', x: 20, y: 60, parentId: 'g1' },
+    },
+    upstreamNode: { kind: 'artifact', x: 20, y: 60, parentId: 'g1' },
+    count: 1,
+  })
+  assert.deepEqual(slots, [{ x: 900 + 20, y: 500 + 60 + EST_HEIGHT + DERIVED_GAP }])
+})
+
+test('P19 planDerivedArtifactSlots：容器内碰撞矩形按绝对位参与防撞', () => {
+  // blocker（容器内，绝对位 520,334）正压在派生基位（520, 200+134=334）上 → 必须触发 28 步进下移
+  const slots = planDerivedArtifactSlots({
+    nodes: {
+      g1: { kind: 'group', x: 0, y: 0 },
+      blocker: { kind: 'artifact', x: 520, y: 334, parentId: 'g1' },
+      v1: { kind: 'artifact', x: 520, y: 200 },
+    },
+    upstreamNode: { kind: 'artifact', x: 520, y: 200 },
+    count: 1,
+  })
+  assert.ok(slots[0].y > 200 + EST_HEIGHT + DERIVED_GAP, '与容器内 blocker 绝对位重叠应下移')
+})
