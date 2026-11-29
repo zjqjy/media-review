@@ -20,6 +20,9 @@ const PLUGIN_INFO = Object.freeze({ name: packageMetadata.name, version: package
 const MAX_BODY_BYTES = 256 * 1024
 // S15-A 剪贴板上传上限：截图/文件粘贴 20MB（超限 413，client 侧先行提示）
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+// S15-B 更新自检源：私有源 packument（host 侧 fetch 免浏览器 CSP/CORS——client 页面跨域 fetch 私有源
+// 会被页面安全策略拦掉，表现为「检查不到新版本」；走同源代理端点彻底绕开）
+const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-studio'
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
@@ -1015,6 +1018,26 @@ export function apply(ctx) {
         }
         await writeFile(target, Buffer.concat(chunks))
         return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/剪贴板/${basename(target)}` })
+      }
+      // ── S15-B/P38 更新自检代理：host 侧拉私有源 packument，只回 dist-tags.latest ──
+      // client 页面跨域 fetch 私有源会被浏览器安全策略拦（表现为「检查不到新版本」），走同源端点彻底绕开。
+      if (path === '/studio/api/latest-version' && req.method === 'GET') {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 10000)
+        try {
+          const response = await fetch(REGISTRY_PACKUMENT_URL, {
+            headers: { accept: 'application/json' },
+            signal: controller.signal,
+          })
+          if (response.ok === false) throw new Error(`HTTP ${response.status}`)
+          const meta = await response.json()
+          const latest = meta?.['dist-tags']?.latest
+          return sendJson(res, 200, { ok: true, latest: typeof latest === 'string' ? latest : '' })
+        } catch (error) {
+          return sendJson(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        } finally {
+          clearTimeout(timer)
+        }
       }
       // ── S11/M3 右键菜单 host 端点 ──
       // 在系统中打开：client 先算出登记绝对路径，host 复核登记 + 围栏后交 Electron shell。
