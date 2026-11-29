@@ -345,7 +345,7 @@ test('buildGraphCard：链上位置（上游 AI→本卡→下游一行）+每�
   assert.match(text, /^【图卡】链上位置：ai2 → ai1 → n1·宣传语、n2·逐字稿 v2$/m, '位置行：上游 AI→本卡→下游（一行）')
   assert.match(text, /^1\. 便签 · 记一笔 — 记一笔$/m, '输入行：kind+标题+摘要')
   assert.match(text, /^2\. 上轮输出 · 润色稿 — 上一轮的润色全文$/m)
-  assert.match(text, /^画布其余节点：素材·海报\.png、镜头·R01、容器·容器 1$/m, '其余节点清单：类型+标题（排除本卡与输入路/上下游）')
+  assert.match(text, /^画布其余节点：共 3 个（素材×1 · 镜头×1 · 容器×1）；全貌用 studio_get_canvas 查询，勿凭记忆猜$/m, '其余节点：P37 瘦身为类型统计+指路（排除本卡与输入路/上下游）')
 })
 
 test('buildGraphCard：产物输入行带谱系链；无派生产物不写谱系', () => {
@@ -381,14 +381,14 @@ test('buildGraphCard：输入摘要 200 字截断带省略号；无输入写「�
   assert.match(noInput, /^连线输入：（无）$/m)
 })
 
-test('buildGraphCard：空画布边界——本卡不在画布回空串（组装链跳过该段）；其余清单超 20 截断', () => {
+test('buildGraphCard：空画布边界——本卡不在画布回空串（组装链跳过该段）；其余节点统计计数', () => {
   assert.equal(buildGraphCard({ nodeId: 'ai1', nodes: [], edges: [], perInput: [], artifacts: [] }), '')
   assert.equal(buildGraphCard({ nodeId: 'ghost', nodes: [{ id: 'ai1', type: 'ai', data: {} }], edges: [], perInput: [], artifacts: [] }), '')
-  // 其余节点一行清单最多 20 个，超出给总数提示
+  // P37 其余节点改统计口径：不逐个列标题，给总数+类型分布
   const many = Array.from({ length: 25 }, (_, index) => ({ id: `s${index + 1}`, type: 'sticky', data: { text: `便签${index + 1}` } }))
   const text = buildGraphCard({ nodeId: 'ai1', nodes: [{ id: 'ai1', type: 'ai', data: {} }, ...many], edges: [], perInput: [], artifacts: [] })
-  assert.equal((text.match(/便签\d+/g) ?? []).length, 20, '清单只列前 20 个')
-  assert.match(text, /…等共 25 个$/m)
+  assert.match(text, /画布其余节点：共 25 个（便签×25）；全貌用 studio_get_canvas 查询，勿凭记忆猜$/m)
+  assert.equal((text.match(/便签\d+/g) ?? []).length, 0, '不再逐个列标题（防包裹膨胀）')
 })
 
 test('collectAiMaterials：回传 graphCard（邻域快照随组装链）且 perInput 带 sourceId/lineage', async () => {
@@ -419,7 +419,7 @@ test('collectAiMaterials：回传 graphCard（邻域快照随组装链）且 per
     assert.equal(typeof graphCard, 'string')
     assert.match(graphCard, /^【图卡】链上位置：（无上游 AI） → ai1 → n1·宣传语 v2$/m, '现拉的下游含本卡产物')
     assert.match(graphCard, /2\. 上轮输出 · 宣传语 v2 — 上一轮全文 — 谱系：v2←v1$/m, '产物路带谱系链')
-    assert.match(graphCard, /画布其余节点：素材·海报\.png$/m, '其余清单排除直连输入路（便签/产物）')
+    assert.match(graphCard, /画布其余节点：共 1 个（素材×1）；全貌用 studio_get_canvas 查询，勿凭记忆猜$/m, '其余统计排除直连输入路（便签/产物）')
     assert.equal(perInput[0].sourceId, 's1', 'perInput 带 sourceId')
     assert.equal(perInput[0].lineage, '', '非产物路谱系为空串')
     assert.equal(perInput[1].sourceId, 'n1')
