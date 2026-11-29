@@ -113,16 +113,38 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // ── S15-B 更新自检浮条：私有源 latest 对比本机版本，有新版浮条引导到插件面板（缓存 1h，可手动关） ──
   const [updateInfo, setUpdateInfo] = useState(null)
   const [updateDismissed, setUpdateDismissed] = useState(false)
+  const [hostVersion, setHostVersion] = useState('')
   useEffect(() => {
     if (active === false) return undefined
     let alive = true
     fetch('/studio/api/info')
       .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then(info => checkForUpdate(typeof info?.version === 'string' ? info.version : ''))
+      .then(info => {
+        if (alive === false) return
+        if (typeof info?.version === 'string') setHostVersion(info.version)
+        return checkForUpdate(typeof info?.version === 'string' ? info.version : '')
+      })
       .then(result => { if (alive === true && result !== null) setUpdateInfo(result) })
       .catch(() => {})
     return () => { alive = false }
   }, [active])
+  // P36 常驻入口：工具条「检查更新」——点一下立刻强查（绕过 1h 缓存），最新/新版都有明确回话
+  const checkUpdateNow = useCallback(async () => {
+    notify('正在检查更新…')
+    try {
+      const info = await fetch('/studio/api/info').then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      const result = await checkForUpdate(typeof info?.version === 'string' ? info.version : '', { force: true })
+      if (result?.update === true) {
+        setUpdateInfo(result)
+        setUpdateDismissed(false)
+        notify(`发现新版本 ${result.latest}——右上浮条点「去更新」`)
+      } else {
+        notify(`已是最新版本 v${info?.version ?? '?'}`)
+      }
+    } catch {
+      notify('检查更新失败（私有源不可达？）')
+    }
+  }, [notify])
 
   // N3 快捷键说明浮层：? 键与工具条按钮开合（输入框/文本域/富文本聚焦时不抢键；
   // isComposing 兼容中文输入法，defaultPrevented 让位给浮层已有的 Esc 处理）
@@ -1762,6 +1784,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           title="画布键位说明（?）"
           onClick={() => setShortcutsOpen(value => !value)}
         >⌨ 键位</button>
+        <button
+          type="button"
+          className="canvas-update-check"
+          title={hostVersion !== '' ? `当前版本 v${hostVersion}——点击检查私有源新版本` : '检查私有源新版本'}
+          onClick={checkUpdateNow}
+        >⟳ 检查更新</button>
         <span className="canvas-hint" title="双击空白加便利贴 · 空白左键拖框选 · 空格按住+左键拖/中键拖平移 · 滚轮缩放 · Delete 删除选中 · 右键菜单 · ? 查看键位">双击空白加便利贴 · 左键拖框选 · 空格/中键拖平移 · 滚轮缩放 · Delete 删选中 · ? 键位</span>
       </div>
       {shortcutsOpen ? <CanvasShortcutsPanel onClose={() => setShortcutsOpen(false)} /> : null}

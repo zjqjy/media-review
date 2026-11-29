@@ -1249,6 +1249,9 @@
   color: #101013; background: #f59e0b; border: 0; border-radius: 4px;
 }
 .update-banner button[title*='不再提示'] { background: transparent; color: #9aa0a6; }
+/* P36 常驻检查更新入口（工具条尾部，低调样式与键位按钮一致） */
+.canvas-update-check { opacity: .75; }
+.canvas-update-check:hover { opacity: 1; }
 .artifact-audio { display: block; width: calc(100% - 16px); margin: 8px; }
 .artifact-poster {
   margin: 8px;
