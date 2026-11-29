@@ -193,3 +193,49 @@ test('GET /studio/api/file：md/png 服务、mime 白名单、穿越拒绝', asy
   const noPath = await call(api, 'GET', `/studio/api/file?${qs}`)
   assert.equal(noPath.status, 400)
 })
+
+// ── S13-T2 登记表围栏：相对路径照旧；画布登记过的绝对路径放行；表外绝对路径 403 ──
+
+test('GET /studio/api/file：登记表围栏三态（相对 200/登记绝对 200/未登记绝对 403）', async t => {
+  const { dir, api } = await setup(t)
+  // 项目外已登记素材（asset 节点存绝对路径）+ 项目内登记产物
+  const outsideDir = await mkdtemp(join(tmpdir(), 'dsh-studio-out-'))
+  t.after(() => rm(outsideDir, { recursive: true, force: true }))
+  const outsidePng = join(outsideDir, '外素材.png')
+  await writeFile(outsidePng, Buffer.from([0x89, 0x50]), 'utf8')
+  const episode = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  episode.artifacts = [{
+    id: 'v1', kind: 'text', title: '定稿', rel: '02_AI产出/t1/v1.md', turn: 't1',
+    origin: { nodeId: '', session: '' }, createdAt: '2026-11-29T00:00:00.000Z',
+  }]
+  await writeFile(episodeFileOf(dir), JSON.stringify(episode, null, 2), 'utf8')
+  await mkdir(join(dir, '02_AI产出', 't1'), { recursive: true })
+  await writeFile(join(dir, '02_AI产出', 't1', 'v1.md'), '# 定稿', 'utf8')
+  const canvasFile = canvasFileOf(dir)
+  const canvas = JSON.parse(await readFile(canvasFile, 'utf8'))
+  canvas.nodes.ext1 = { kind: 'asset', path: outsidePng, x: 0, y: 0 }
+  await writeFile(canvasFile, JSON.stringify(canvas, null, 2), 'utf8')
+
+  const qs = `cwd=${encodeURIComponent(dir)}`
+  // ① 项目内相对路径照旧
+  const relRes = fakeStreamRes()
+  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('02_AI产出/t1/v1.md')}`), relRes)
+  await waitStream(relRes)
+  assert.equal(relRes.statusCode, 200)
+  assert.equal(Buffer.concat(relRes.chunks).toString('utf8'), '# 定稿')
+
+  // ② 画布登记过的绝对路径（项目外素材）放行，MIME 白名单照常把守
+  const absRes = fakeStreamRes()
+  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent(outsidePng)}`), absRes)
+  await waitStream(absRes)
+  assert.equal(absRes.statusCode, 200)
+  assert.equal(absRes.headers['content-type'], 'image/png')
+  assert.equal(Buffer.concat(absRes.chunks).length, 2)
+
+  // ③ 未登记绝对路径 403（表外不开口子）
+  const stranger = join(outsideDir, '没登记.png')
+  await writeFile(stranger, 'x', 'utf8')
+  const forbidden = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent(stranger)}`)
+  assert.equal(forbidden.status, 403)
+  assert.match(forbidden.body.error, /未登记/)
+})

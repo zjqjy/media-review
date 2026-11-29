@@ -38,6 +38,13 @@ function InputOverview({ overview, viewOnly = false, notes, onNote }) {
             </div>
           ))}
         </div>
+        {/* N1 图卡段：发送前现拉的画布邻域快照（只读，AI 将收到什么一目了然） */}
+        {typeof overview.graphCard === 'string' && overview.graphCard !== '' ? (
+          <>
+            <div className="ipg-label">图卡 · AI 将收到的画布邻域</div>
+            <pre className="ipg-graphcard">{overview.graphCard}</pre>
+          </>
+        ) : null}
       </div>
       <div className="ipg-right">
         {wires.length === 0 ? (

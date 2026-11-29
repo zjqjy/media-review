@@ -38,7 +38,8 @@ function NodeBar({ id, locked = false }) {
 const tintStyle = tint => (typeof tint === 'string' && tint !== '' ? { borderColor: tint } : undefined)
 
 // S11/M3 折叠态小条：卡片收成一行标题，点击展开（走 patchNodeData，随画布持久化）。
-// 端口保留，折叠卡仍可连线。
+// 端口保留，折叠卡仍可连线。N3 死区修复：整条可拖（标签不再挂 nodrag）——按下不动=点击展开，
+// 按下拖动=移卡，xyflow 拖后有 click 抑制不会误展开。
 function CollapsedStrip({ id, label, tint, hub = false }) {
   const canvas = useContext(CanvasContext)
   return (
@@ -48,7 +49,7 @@ function CollapsedStrip({ id, label, tint, hub = false }) {
       title="点击展开"
       onClick={() => canvas?.patchNodeData?.(id, { collapsed: false })}
     >
-      <span className="collapsed-label nodrag">{label}</span>
+      <span className="collapsed-label">{label}</span>
       <span className="collapsed-caret">▸</span>
       <Ports hub={hub} />
     </div>
@@ -132,7 +133,7 @@ export function ShotNode({ id, data }) {
             <button
               key={kind}
               type="button"
-              className={`anno-chip anno-${kind}`}
+              className={`anno-chip anno-${kind} nodrag`}
               title="查看与解决该卡批注"
               onClick={openPanel}
             >{KIND_LABEL[kind]}·{counts[kind]}</button>
@@ -217,6 +218,10 @@ export function AiNode({ id, data }) {
         {clonedFrom !== '' ? (
           <span className="ai-clone-from" title={`挂回副本：复制自 ${clonedFrom}（继承技能/指令/会话绑定）`}>复制自 {clonedFrom}</span>
         ) : null}
+        {/* N1 脏点 badge：画布变更影响本卡图上下文（amber，复用 C4 卡头徽章形态）；处理/发送后熄灭 */}
+        {canvas?.dirtyAi?.has?.(id) === true ? (
+          <span className="ai-dirty" title="图已变化：下次处理会现拉最新图卡">● 图已变化</span>
+        ) : null}
         <span className="head-meta">{inputs} 路输入 · {outputs.length} 路输出</span>
       </div>
       <div className="conv-row">
@@ -243,8 +248,9 @@ export function AiNode({ id, data }) {
           {conversation === null ? '绑定' : '重新绑定'}
         </button>
       </div>
+      {/* N3 死区修复：整行恢复可拖（此前整行 nodrag 只有按钮区域能拖卡）；抽屉开合按钮单独 nodrag */}
       {sessionId !== null ? (
-        <div className="ai-mini-row nodrag">
+        <div className="ai-mini-row">
           <span
             className="ai-last-reply"
             title={flow?.lastReply || '绑定会话的最新回复（节流刷新）'}
@@ -273,13 +279,14 @@ export function AiNode({ id, data }) {
           {sendState === 'sent' ? '已发送 ✓': sendState === 'sending' ? '发送中…' : '» 处理'}
         </button>
       </div>
+      {/* N3 死区修复：容器恢复可拖+滚轮缩放（此前整块 nodrag nowheel），chips 按钮单独 nodrag 只吃点击 */}
       {outputs.length > 0 ? (
-        <div className="ai-outputs nodrag nowheel">
+        <div className="ai-outputs">
           {outputs.map(item => (
             <button
               key={item.id}
               type="button"
-              className="ai-out-chip"
+              className="ai-out-chip nodrag"
               title="在画布上定位该输出"
               onClick={() => canvas?.locateNode?.(item.id)}
             >{item.title}</button>
@@ -335,6 +342,10 @@ export function StickyNode({ id, data }) {
   return (
     <div className="node-card sticky-node" style={tintStyle(data.tint)}>
       <NodeBar id={id} locked={data.locked === true} />
+      {/* N3 死区修复（P18-5）：sticky 卡此前整卡被 textarea 铺满，只剩 8px 边缘能拖——补一行可拖卡头 */}
+      <div className="node-head">
+        <span className="sticky-title">便利贴</span>
+      </div>
       <textarea
         className="sticky-text nodrag nowheel"
         value={text}
@@ -355,6 +366,10 @@ export function TextNode({ id, data }) {
   return (
     <div className="node-card text-node" style={tintStyle(data.tint)}>
       <NodeBar id={id} locked={data.locked === true} />
+      {/* N3 死区修复（P18-5）：text 卡同 sticky——补一行可拖卡头，输入区不再铺满整卡 */}
+      <div className="node-head">
+        <span className="text-title">文本</span>
+      </div>
       <textarea
         className="text-node-input nodrag nowheel"
         value={text}
@@ -383,8 +398,11 @@ export function AssetNode({ id, data }) {
   const isAudio = AUDIO_EXTS.has(ext)
   const isText = TEXT_ASSET_EXTS.has(ext)
   const rel = relPathUnder(canvas?.cwd, path)
-  const src = rel !== null && rel !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
-    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
+  // S13-T2 登记表围栏配套：项目内走相对路径照旧；项目外素材改走绝对路径——
+  // host 端 /studio/api/file 已按「登记表三来源」放行画布登记过的素材/产物，未登记仍 403。
+  const queryPath = rel !== null ? rel : path
+  const src = path !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
+    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(queryPath)}`
     : ''
   const previewable = src !== '' && (isImage || isVideo || isAudio || isText)
   // S11/M3 折叠态：收成小条，点击展开
@@ -396,6 +414,8 @@ export function AssetNode({ id, data }) {
         <span className="asset-title">▤ 素材</span>
         <span className="head-meta">{base || '未选择'}</span>
       </div>
+      {/* N3 死区修复：媒体控件/播放海报/文件卡挂 nodrag（只吃点击不吃拖拽启动，原生控制不受卡拖干扰）；
+          图片不挂——按住图片即可拖走整卡（恢复拖拽面） */}
       {isImage && failed ? (
         <div className="artifact-skeleton">
           素材未就绪
@@ -406,15 +426,15 @@ export function AssetNode({ id, data }) {
       ) : isImage ? (
         <img className="artifact-media asset-media" src={src} alt={base} onError={() => setFailed(true)} />
       ) : isVideo && mounted ? (
-        <video className="artifact-media" src={src} controls autoPlay />
+        <video className="artifact-media nodrag" src={src} controls autoPlay />
       ) : isVideo ? (
-        <div className="artifact-poster" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
+        <div className="artifact-poster nodrag" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
       ) : isAudio ? (
-        <audio className="artifact-audio" controls src={src} />
+        <audio className="artifact-audio nodrag" controls src={src} />
       ) : (
         <button
           type="button"
-          className="artifact-filecard artifact-view"
+          className="artifact-filecard artifact-view nodrag"
           title={`预览 ${path}`}
           onClick={() => setPreview(true)}
         >📄 {base}</button>
@@ -433,7 +453,8 @@ export function AssetNode({ id, data }) {
   )
 }
 
-const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿' }
+// S13-T1：显示标签补 pdf（host 按扩展名硬推断的真实类型；表外类型仍兜底「产物」）
+const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿', pdf: 'PDF' }
 
 // 轻量 markdown 渲染（C8.2）：先整体 HTML escape 再做有限替换（防 XSS），纯函数、零依赖。
 // 支持：标题 #~####、无序/有序列表、围栏代码块 ```、行内代码 `、粗体 **、引用 >。
@@ -622,6 +643,7 @@ export function ArtifactNode({ id, data }) {
           <span className="artifact-lineage" title={`改写自 ${lineage.parentTitle}`}>v{lineage.v} ← v{lineage.pv}</span>
         ) : null}
       </div>
+      {/* N3 死区修复：媒体控件/播放海报/文件卡挂 nodrag（只吃点击不吃拖拽启动）；图片不挂=可拖面 */}
       {src === '' || failed ? (
         <div className="artifact-skeleton">
           产物未就绪
@@ -630,22 +652,22 @@ export function ArtifactNode({ id, data }) {
       ) : art === 'image' ? (
         <img className="artifact-media" src={src} alt={title} onError={() => setFailed(true)} />
       ) : art === 'video' && mounted ? (
-        <video className="artifact-media" src={src} controls autoPlay />
+        <video className="artifact-media nodrag" src={src} controls autoPlay />
       ) : art === 'video' ? (
-        <div className="artifact-poster" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
+        <div className="artifact-poster nodrag" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
       ) : art === 'audio' ? (
-        <audio className="artifact-audio" controls src={src} />
+        <audio className="artifact-audio nodrag" controls src={src} />
       ) : previewable ? (
         <button
           type="button"
-          className="artifact-filecard artifact-view"
+          className="artifact-filecard artifact-view nodrag"
           title={`预览 ${rel}`}
           onClick={() => setPreview(true)}
         >📄 {ART_LABEL[art] ?? '产物'} · {rel}</button>
       ) : (
         <button
           type="button"
-          className="artifact-filecard artifact-view"
+          className="artifact-filecard artifact-view nodrag"
           title="查看路径信息"
           onClick={() => setPreview(true)}
         >{ART_LABEL[art] ?? '产物'} · {rel}</button>
@@ -667,7 +689,8 @@ export function ArtifactNode({ id, data }) {
 export function GroupNode({ data }) {
   return (
     <div className="group-node">
-      <div className="group-node-title nodrag nowheel">{typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'}</div>
+      {/* N3 死区修复：容器头不再挂 nodrag/nowheel——标题行可拖走整个容器，滚轮缩放不失效 */}
+      <div className="group-node-title">{typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'}</div>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectAiMaterials, relPathUnder } from '../client/src/bridge.js'
+import { buildGraphCard, collectAiMaterials, lineageChainOf, relPathUnder } from '../client/src/bridge.js'
 
 test('collectAiMaterials：便签/文本纳入素材（类型徽章前缀），80 字截断与空便签占位', async () => {
   const episode = { script: { rows: [] }, cards: {}, annotations: [] }
@@ -288,6 +288,142 @@ test('collectAiMaterials：文本素材全文内联时备注拼在全文后（�
     assert.equal(promptMaterials[0], '[素材] 笔记.md · 全文:\n调研笔记正文\n素材备注：重点看第三节')
     assert.equal(perInput[0].body, '调研笔记正文\n素材备注：重点看第三节')
     assert.equal(perInput[0].isMedia, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+// ── N1 ② 图卡段：发送前现拉的画布邻域快照 ──
+
+test('lineageChainOf：derivedFrom 链上溯成「v3←v2←v1」；未登记/无派生回空串', () => {
+  const artifacts = [
+    { id: 'v1', rel: 'r1' },
+    { id: 'v2', rel: 'r2', derivedFrom: 'v1' },
+    { id: 'v3', rel: 'r3', derivedFrom: 'v2' },
+  ]
+  assert.equal(lineageChainOf('r3', artifacts), 'v3←v2←v1')
+  assert.equal(lineageChainOf('r1', artifacts), 'v1', '首版只有自己')
+  assert.equal(lineageChainOf('r9', artifacts), '', '未登记的 rel')
+  assert.equal(lineageChainOf('', artifacts), '')
+  assert.equal(lineageChainOf('r1', []), '')
+})
+
+test('buildGraphCard：链上位置（上游 AI→本卡→下游一行）+每路输入摘要+谱系+其余节点清单', () => {
+  const nodes = [
+    { id: 'ai2', type: 'ai', data: { instruction: '润色' } },
+    { id: 'ai1', type: 'ai', data: { instruction: '拆钩子' } },
+    { id: 's1', type: 'sticky', data: { text: '记一笔' } },
+    { id: 'n1', type: 'artifact', data: { art: 'text', title: '宣传语', rel: '02_AI产出/t1/v2.md' } },
+    { id: 'n2', type: 'artifact', data: { art: 'text', title: '逐字稿 v2', rel: '02_AI产出/t2/v2.md' } },
+    { id: 'asset1', type: 'asset', data: { path: 'F:\\素材\\海报.png' } },
+    { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
+    { id: 'g1', type: 'group', data: { title: '容器 1', members: ['s1'] } },
+  ]
+  const edges = [
+    { id: 'e1', source: 's1', target: 'ai1' },
+    { id: 'e2', source: 'ai2', target: 'ai1' },
+    { id: 'e3', source: 'ai1', target: 'n1' },
+    { id: 'e4', source: 'ai1', target: 'n2' },
+  ]
+  const perInput = [
+    { edgeId: 'e1', kind: '便签', title: '记一笔', body: '记一笔', isMedia: false, sourceId: 's1', lineage: '' },
+    {
+      edgeId: 'e2',
+      kind: '上轮输出',
+      title: '润色稿',
+      body: '上一轮的润色全文',
+      isMedia: false,
+      sourceId: 'ai2',
+      lineage: '',
+    },
+  ]
+  const artifacts = [
+    { id: 'v1', rel: '02_AI产出/t1/v1.md' },
+    { id: 'v2', rel: '02_AI产出/t1/v2.md', derivedFrom: 'v1' },
+  ]
+  const text = buildGraphCard({ nodeId: 'ai1', nodes, edges, perInput, artifacts })
+  assert.match(text, /^【图卡】链上位置：ai2 → ai1 → n1·宣传语、n2·逐字稿 v2$/m, '位置行：上游 AI→本卡→下游（一行）')
+  assert.match(text, /^1\. 便签 · 记一笔 — 记一笔$/m, '输入行：kind+标题+摘要')
+  assert.match(text, /^2\. 上轮输出 · 润色稿 — 上一轮的润色全文$/m)
+  assert.match(text, /^画布其余节点：素材·海报\.png、镜头·R01、容器·容器 1$/m, '其余节点清单：类型+标题（排除本卡与输入路/上下游）')
+})
+
+test('buildGraphCard：产物输入行带谱系链；无派生产物不写谱系', () => {
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'n1', type: 'artifact', data: { art: 'text', title: '逐字稿', rel: 'r3' } },
+    { id: 'n2', type: 'artifact', data: { art: 'text', title: '首版产物', rel: 'r1' } },
+  ]
+  const edges = [{ id: 'e1', source: 'n1', target: 'ai1' }, { id: 'e2', source: 'n2', target: 'ai1' }]
+  const perInput = [
+    { edgeId: 'e1', kind: '上轮输出', title: '逐字稿', body: '全文', isMedia: false, sourceId: 'n1', lineage: 'v3←v2←v1' },
+    { edgeId: 'e2', kind: '上轮输出', title: '首版产物', body: 'F:\\x.mp4 路径行', isMedia: true, sourceId: 'n2', lineage: '' },
+  ]
+  const artifacts = [
+    { id: 'v1', rel: 'r1' },
+    { id: 'v2', rel: 'r2', derivedFrom: 'v1' },
+    { id: 'v3', rel: 'r3', derivedFrom: 'v2' },
+  ]
+  const text = buildGraphCard({ nodeId: 'ai1', nodes, edges, perInput, artifacts })
+  assert.match(text, /1\. 上轮输出 · 逐字稿 — 全文 — 谱系：v3←v2←v1$/m, '谱系链随路展示')
+  assert.equal(text.includes('2. 上轮输出 · 首版产物 — F:\\x.mp4 路径行 — 谱系'), false, '空谱系不写谱系小节')
+  assert.match(text, /2\. 上轮输出 · 首版产物 — F:\\x\.mp4 路径行$/m)
+})
+
+test('buildGraphCard：输入摘要 200 字截断带省略号；无输入写「（无）」；下游为空写「（无下游）」', () => {
+  const nodes = [{ id: 'ai1', type: 'ai', data: {} }]
+  const perInput = [{ edgeId: 'e', kind: '便签', title: '长便签', body: '记'.repeat(300), isMedia: false, sourceId: 's1', lineage: '' }]
+  const text = buildGraphCard({ nodeId: 'ai1', nodes, edges: [], perInput, artifacts: [] })
+  assert.ok(text.includes(`${'记'.repeat(199)}…`), '文本摘要 200 字截断（199+省略号）')
+  assert.equal(text.includes('画布其余节点'), true)
+  const noInput = buildGraphCard({ nodeId: 'ai1', nodes, edges: [], perInput: [], artifacts: [] })
+  assert.match(noInput, /^【图卡】链上位置：（无上游 AI） → ai1 → （无下游）$/m)
+  assert.match(noInput, /^连线输入：（无）$/m)
+})
+
+test('buildGraphCard：空画布边界——本卡不在画布回空串（组装链跳过该段）；其余清单超 20 截断', () => {
+  assert.equal(buildGraphCard({ nodeId: 'ai1', nodes: [], edges: [], perInput: [], artifacts: [] }), '')
+  assert.equal(buildGraphCard({ nodeId: 'ghost', nodes: [{ id: 'ai1', type: 'ai', data: {} }], edges: [], perInput: [], artifacts: [] }), '')
+  // 其余节点一行清单最多 20 个，超出给总数提示
+  const many = Array.from({ length: 25 }, (_, index) => ({ id: `s${index + 1}`, type: 'sticky', data: { text: `便签${index + 1}` } }))
+  const text = buildGraphCard({ nodeId: 'ai1', nodes: [{ id: 'ai1', type: 'ai', data: {} }, ...many], edges: [], perInput: [], artifacts: [] })
+  assert.equal((text.match(/便签\d+/g) ?? []).length, 20, '清单只列前 20 个')
+  assert.match(text, /…等共 25 个$/m)
+})
+
+test('collectAiMaterials：回传 graphCard（邻域快照随组装链）且 perInput 带 sourceId/lineage', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => '上一轮全文' })
+  try {
+    const episode = {
+      script: { rows: [] },
+      cards: {},
+      annotations: [],
+      artifacts: [
+        { id: 'v1', kind: 'text', title: '宣传语 v1', rel: '02_AI产出/t1/v1.md', turn: 't1', origin: { nodeId: 'ai1', session: '' }, createdAt: 'x' },
+        { id: 'v2', kind: 'text', title: '宣传语 v2', rel: '02_AI产出/t2/v2.md', turn: 't2', derivedFrom: 'v1', origin: { nodeId: 'ai1', session: '' }, createdAt: 'y' },
+      ],
+    }
+    const nodes = [
+      { id: 'ai1', type: 'ai', data: {} },
+      { id: 's1', type: 'sticky', data: { text: '记一笔' } },
+      { id: 'n1', type: 'artifact', data: { art: 'text', title: '宣传语 v2', rel: '02_AI产出/t2/v2.md' } },
+      { id: 'asset1', type: 'asset', data: { path: 'F:\\素材\\海报.png' } },
+    ]
+    const edges = [
+      { id: 'e1', source: 's1', target: 'ai1' },
+      { id: 'e2', source: 'n1', target: 'ai1' },
+      { id: 'e3', source: 'ai1', target: 'n1' },
+    ]
+    const { graphCard, perInput } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode, cwd: 'D:\\proj' })
+    assert.equal(typeof graphCard, 'string')
+    assert.match(graphCard, /^【图卡】链上位置：（无上游 AI） → ai1 → n1·宣传语 v2$/m, '现拉的下游含本卡产物')
+    assert.match(graphCard, /2\. 上轮输出 · 宣传语 v2 — 上一轮全文 — 谱系：v2←v1$/m, '产物路带谱系链')
+    assert.match(graphCard, /画布其余节点：素材·海报\.png$/m, '其余清单排除直连输入路（便签/产物）')
+    assert.equal(perInput[0].sourceId, 's1', 'perInput 带 sourceId')
+    assert.equal(perInput[0].lineage, '', '非产物路谱系为空串')
+    assert.equal(perInput[1].sourceId, 'n1')
+    assert.equal(perInput[1].lineage, 'v2←v1', '产物路谱系链随 perInput')
   } finally {
     globalThis.fetch = originalFetch
   }

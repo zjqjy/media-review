@@ -179,6 +179,10 @@ export function validateEpisode(value) {
         if (item.derivedFrom !== undefined && (typeof item.derivedFrom !== 'string' || item.derivedFrom.trim() === '')) {
           errors.push(`${at}.derivedFrom 必须是文本`)
         }
+        // S13-T3 晋升标记：promotedFrom 可选 string（指向 02_AI产出 来源产物 id；晋升=copyFile 原件不动）
+        if (item.promotedFrom !== undefined && (typeof item.promotedFrom !== 'string' || item.promotedFrom.trim() === '')) {
+          errors.push(`${at}.promotedFrom 必须是文本`)
+        }
         const origin = item.origin
         if (origin === null || typeof origin !== 'object' || Array.isArray(origin)) {
           errors.push(`${at}.origin 必须是对象`)

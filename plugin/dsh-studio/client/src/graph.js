@@ -373,3 +373,149 @@ export function planNodeRightOf(nodes, sourceNode) {
   }
   return { x: baseX, y: finalY }
 }
+
+// ── N1 ① 脏标记：画布变更 → 受影响 AI 卡 ──
+
+// 变更元素 id 集合 → 受影响 AI 卡 id 集合：与变更元素有边关联的卡，出入边都算。
+// 边变更（增/删/边注改）把两端 id 都放进 changedIds；变更元素自身是 AI 卡时不会点亮自己
+// （点亮的一端必是连线另一端）。删元素要配「删除前」的图算关联（删后边已不在）。
+export function dirtyAiIdsOf(changedIds, nodes, edges) {
+  const changed = changedIds instanceof Set ? changedIds : new Set(changedIds ?? [])
+  const aiIds = new Set((Array.isArray(nodes) ? nodes : [])
+    .filter(node => node?.type === 'ai' && typeof node.id === 'string')
+    .map(node => node.id))
+  const dirty = new Set()
+  if (changed.size === 0) return dirty
+  for (const edge of Array.isArray(edges) ? edges : []) {
+    if (edge === null || typeof edge !== 'object') continue
+    const { source, target } = edge
+    if (typeof source !== 'string' || typeof target !== 'string' || source === target) continue
+    if (changed.has(source) && aiIds.has(target)) dirty.add(target)
+    if (changed.has(target) && aiIds.has(source)) dirty.add(source)
+  }
+  return dirty
+}
+
+// 新旧流快照 diff（2s 轮询感知 host 侧画布变更）：语义变更才算——位置/选中态/卡面开关（locked/tint/
+// collapsed）不算。返回 changedIds（新增节点/内容改节点/新增边与边注改的两端）、removedIds（消失节点与
+// 被删边的两端，要配「删除前」的图算关联）、addedArtifactIds（新增产物节点，供排除「作者 AI」）。
+export function canvasDiffOf(prevNodes = [], prevEdges = [], nextNodes = [], nextEdges = []) {
+  const prevList = Array.isArray(prevNodes) ? prevNodes : []
+  const nextList = Array.isArray(nextNodes) ? nextNodes : []
+  const prevById = new Map(prevList.map(node => [node?.id, node]))
+  const changedIds = new Set()
+  const removedIds = new Set()
+  const addedArtifactIds = new Set()
+  // 语义内容指纹：类型 + 会进 prompt/图卡的字段（位置、选中态、卡面开关不进指纹）
+  const contentKeyOf = node => {
+    const data = node?.data ?? {}
+    return JSON.stringify([
+      node?.type, data.text ?? '', data.note ?? '', data.path ?? '', data.title ?? '',
+      data.rel ?? '', data.art ?? '', data.instruction ?? '', data.conversation ?? '',
+      data.rxx ?? '', Array.isArray(data.members) ? data.members : [],
+    ])
+  }
+  for (const node of nextList) {
+    if (typeof node?.id !== 'string') continue
+    const prev = prevById.get(node.id)
+    if (prev === undefined) {
+      changedIds.add(node.id)
+      if (node.type === 'artifact') addedArtifactIds.add(node.id)
+    } else if (contentKeyOf(prev) !== contentKeyOf(node)) {
+      changedIds.add(node.id)
+    }
+  }
+  const nextIds = new Set(nextList.map(node => node?.id).filter(id => typeof id === 'string'))
+  for (const node of prevList) {
+    if (typeof node?.id === 'string' && nextIds.has(node.id) === false) removedIds.add(node.id)
+  }
+  const edgeKeyOf = edge => `${edge?.source}->${edge?.target}`
+  const noteOf = edge => (typeof edge?.data?.note === 'string' ? edge.data.note : '')
+  const prevEdgeByKey = new Map((Array.isArray(prevEdges) ? prevEdges : []).map(edge => [edgeKeyOf(edge), edge]))
+  const nextEdgeKeys = new Set()
+  for (const edge of Array.isArray(nextEdges) ? nextEdges : []) {
+    if (edge === null || typeof edge !== 'object') continue
+    if (typeof edge.source !== 'string' || typeof edge.target !== 'string') continue
+    const key = edgeKeyOf(edge)
+    nextEdgeKeys.add(key)
+    const prev = prevEdgeByKey.get(key)
+    if (prev === undefined || noteOf(prev) !== noteOf(edge)) {
+      changedIds.add(edge.source)
+      changedIds.add(edge.target)
+    }
+  }
+  for (const edge of prevEdgeByKey.values()) {
+    if (nextEdgeKeys.has(edgeKeyOf(edge)) === false) {
+      removedIds.add(edge.source)
+      removedIds.add(edge.target)
+    }
+  }
+  return { changedIds, removedIds, addedArtifactIds }
+}
+
+// 写产物落屏的「作者 AI」集合：origin.nodeId 优先（episode.artifacts 按 rel 回查），
+// 回退「连到新产物的 AI 输出边」的 source（与 lineageEdgeKeysToDrop 同款兜底）。
+// 作者卡刚产出该产物，产物落屏不再对作者亮脏点（处理完即自脏=噪音）；连到同一产物的其它 AI 照常亮。
+export function artifactAuthorIdsOf(addedArtifactIds, nodes, artifacts, edges) {
+  const authors = new Set()
+  const ids = addedArtifactIds instanceof Set ? addedArtifactIds : new Set(addedArtifactIds ?? [])
+  if (ids.size === 0) return authors
+  const rows = (Array.isArray(artifacts) ? artifacts : []).filter(item => item !== null && typeof item === 'object')
+  const aiIds = new Set((Array.isArray(nodes) ? nodes : [])
+    .filter(node => node?.type === 'ai' && typeof node.id === 'string')
+    .map(node => node.id))
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    if (node?.type !== 'artifact' || ids.has(node.id) === false) continue
+    const rel = typeof node.data?.rel === 'string' ? node.data.rel : ''
+    const entry = rel !== '' ? rows.find(item => item?.rel === rel) : undefined
+    const origin = typeof entry?.origin?.nodeId === 'string' ? entry.origin.nodeId : ''
+    if (origin !== '' && aiIds.has(origin)) {
+      authors.add(origin)
+      continue
+    }
+    for (const edge of Array.isArray(edges) ? edges : []) {
+      if (edge !== null && typeof edge === 'object' && edge?.target === node.id && aiIds.has(edge.source)) {
+        authors.add(edge.source)
+      }
+    }
+  }
+  return authors
+}
+
+// 产物批注增改 → 受影响元素节点 id 集合：产物批注（artifactId 非空）按 rel 映射产物卡，
+// 本期逐字稿批注（artifactId=''）按句号映射镜头卡（Rxx）。指纹=除 id 外的全部内容字段，
+// 增/改/删/解决翻转都算变更（解决后批注退出本路要求摘要，图上下文确实变了）。
+export function annotationChangedNodeIds(prevAnnotations = [], nextAnnotations = [], episode = {}, nodes = []) {
+  const rows = Array.isArray(prevAnnotations) ? prevAnnotations : []
+  const next = Array.isArray(nextAnnotations) ? nextAnnotations : []
+  const fingerprintOf = item => JSON.stringify([
+    item?.target?.artifactId ?? '', item?.target?.selector?.start ?? '',
+    item?.body?.type ?? '', item?.body?.value ?? '', item?.resolved === true,
+  ])
+  const prevByFp = new Map(rows.map(item => [fingerprintOf(item), item]))
+  const nextFps = new Set(next.map(fingerprintOf))
+  const changed = []
+  for (const item of next) if (prevByFp.has(fingerprintOf(item)) === false) changed.push(item) // 增/改
+  for (const item of rows) if (nextFps.has(fingerprintOf(item)) === false) changed.push(item) // 删/解决翻转的旧态
+  if (changed.length === 0) return new Set()
+  const scriptRows = episode?.script?.rows ?? []
+  const artifacts = (Array.isArray(episode?.artifacts) ? episode.artifacts : [])
+    .filter(item => item !== null && typeof item === 'object')
+  const relByArtifactId = new Map(artifacts.map(item => [item?.id, typeof item.rel === 'string' ? item.rel : '']))
+  const nodeByRel = new Map((Array.isArray(nodes) ? nodes : [])
+    .filter(node => node?.type === 'artifact' && typeof node.data?.rel === 'string')
+    .map(node => [node.data.rel, node.id]))
+  const ids = new Set()
+  for (const item of changed) {
+    const artifactId = item?.target?.artifactId
+    if (artifactId === '') {
+      const start = item?.target?.selector?.start
+      const no = Number.isSafeInteger(start) && start >= 1 && start <= scriptRows.length ? scriptRows[start - 1]?.no : undefined
+      if (typeof no === 'string' && no !== '') ids.add(no)
+    } else {
+      const nodeId = nodeByRel.get(relByArtifactId.get(artifactId) ?? '')
+      if (nodeId !== undefined) ids.add(nodeId)
+    }
+  }
+  return ids
+}

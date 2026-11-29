@@ -3,6 +3,8 @@
 // 一处声明、处处渲染：canvas.jsx 组装 env（元素状态 + presets），buildMenu(env) 解析出纯数据 items，
 // context-menu.jsx（StudioContextMenu）只管渲染与交互，动作派发由 canvas 的 actions 表承接。
 // 本模块是纯数据（不 import React/DOM），node 单测可直接断言 items。
+// S13-T3：三层素材约定口径从 lib/asset_organizer.js 引入（host 端点与菜单共用同一份）。
+import { RAW_ASSET_CATEGORIES } from '../../lib/asset_organizer.js'
 
 // DSH 内置 agent 预设的中文显示（bind-conversation 同源引用，实为工具呈现模式，与模型无关）
 export const PRESET_ZH = { standard: '标准(原生工具)', ptc: '代码透传模式', minimal: '精简', cordis: '完整框架' }
@@ -91,6 +93,27 @@ const packItem = {
   title: '把本卡（连同当前多选）打成一个容器',
 }
 const unpackItem = { id: 'unpack-container', label: '移出容器', when: env => env.isArtifact === true && env.inContainer === true }
+// S13-T3 晋升一等动作：02_AI产出 产物 copyFile 进成品目录（dest 由 host 按类型定：
+// text/transcript→03_草稿，媒体/文件→04_成片），02 原件保留（素材回收 Rxx 匹配不断）。
+// 只对 episode 登记过的产物出现（promotable=能按 rel 回查到产物条目）。
+const promoteItem = {
+  id: 'promote',
+  label: '📤 晋升到成品目录',
+  when: env => env.isArtifact === true && env.promotable === true,
+  title: '复制进成品目录（03_草稿/04_成片 按类型），02_AI产出 原件保留，episode 记 promotedFrom',
+}
+// S13-T3 整理到…：原始素材层归类（host moveFile + 素材卡登记一体跟随）；
+// 成品目录不允许从这里写（只允许晋升），子菜单只给三类常用类别，取消=不动作。
+const organizeItem = {
+  id: 'organize',
+  label: '整理到…',
+  when: env => env.type === 'asset' && env.hasPath === true,
+  title: '把素材归类进 01_素材/<类别>/（host 挪文件并同步本卡登记，不断链）',
+  children: () => [
+    ...RAW_ASSET_CATEGORIES.map(category => ({ id: 'organize-to', label: category, value: `01_素材/${category}` })),
+    { id: 'organize-cancel', label: '取消' },
+  ],
+}
 
 // ── 便签（sticky）专属 ──
 
@@ -136,8 +159,8 @@ const PANE_MENU = [
 
 // 按元素类型的动作清单（顺序=菜单展示序：类型专属在前，通用在后）
 const NODE_MENUS = {
-  asset: [openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem],
+  asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem],
   shot: [annotateItem, hangbackCopyItem, hangbackNewItem, scriptManagedItem, lockItem, tintItem, collapseItem],
   sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],

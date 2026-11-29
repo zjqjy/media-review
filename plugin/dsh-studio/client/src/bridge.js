@@ -271,7 +271,8 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
       if (lines.length === 0) continue
       promptMaterials.push(...lines)
       // edgeId：per-wire 本路要求（边注）按连线对齐的依据
-      perInput.push({ edgeId: edge.id, kind: '容器', title, body: lines.join('\n'), isMedia: false })
+      // N1 图卡：容器路带 sourceId（画布其余节点清单要排除直连输入）；容器非产物，无谱系
+      perInput.push({ edgeId: edge.id, kind: '容器', title, body: lines.join('\n'), isMedia: false, sourceId: edge.source, lineage: '' })
       continue
     }
     const group = typeof source?.parentId === 'string' ? groupsById.get(source.parentId) : undefined
@@ -281,30 +282,158 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
     else {
       promptMaterials.push(...described.lines)
       // annoNote：产物批注摘要（S11/M2 挂回自动带），非产物路为 undefined——mergeWireNote 兼容
+      // N1 图卡：每路带 sourceId 与产物谱系链（derivedFrom 上溯，如「v2←v1」；非产物路为空串）
+      const sourceRel = source?.type === 'artifact' && typeof source.data?.rel === 'string' ? source.data.rel : ''
       perInput.push({
         edgeId: edge.id,
         kind: described.kind,
         title: described.title,
         body: described.body,
         isMedia: described.isMedia,
+        sourceId: edge.source,
+        lineage: sourceRel !== '' ? lineageChainOf(sourceRel, episode?.artifacts) : '',
         ...(described.annoNote !== undefined ? { annoNote: described.annoNote } : {}),
       })
     }
   }
-  return { perInput, promptMaterials, skipped }
+  // N1 图卡段：发送前现拉的画布邻域快照（纯函数生成，随组装链一路带给 buildAiNodePrompt 与输入全貌浮层）
+  const graphCard = buildGraphCard({
+    nodeId: id,
+    nodes: all,
+    edges,
+    perInput,
+    artifacts: Array.isArray(episode?.artifacts) ? episode.artifacts : [],
+  })
+  return { perInput, promptMaterials, skipped, graphCard }
+}
+
+// ── N1 ② 图卡段：发送前现拉的画布邻域快照（纯函数，可单测）──
+
+// 谱系链：产物 rel → episode.artifacts 条目沿 derivedFrom 上溯 → 「v2←v1」；未登记/无派生回 ''。
+export function lineageChainOf(rel, artifacts) {
+  if (typeof rel !== 'string' || rel === '') return ''
+  const rows = (Array.isArray(artifacts) ? artifacts : []).filter(item => item !== null && typeof item === 'object')
+  const entry = rows.find(item => item?.rel === rel)
+  if (entry === undefined || typeof entry.id !== 'string' || entry.id === '') return ''
+  const byId = new Map(rows.map(item => [item?.id, item]))
+  const chain = [entry.id]
+  let cursor = byId.get(typeof entry.derivedFrom === 'string' ? entry.derivedFrom : '')
+  let guard = 0
+  while (cursor !== undefined && typeof cursor.id === 'string' && chain.includes(cursor.id) === false && guard < 64) {
+    chain.push(cursor.id)
+    cursor = byId.get(typeof cursor.derivedFrom === 'string' ? cursor.derivedFrom : '')
+    guard += 1
+  }
+  return chain.join('←')
+}
+
+const GRAPH_TYPE_LABEL = { shot: '镜头', ai: 'AI', deliverable: '成品段', sticky: '便签', text: '文本', asset: '素材', artifact: '产物', group: '容器' }
+
+function collapseGraphText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function graphBasenameOf(path) {
+  return typeof path === 'string' && path !== '' ? path.split(/[\\/]/).pop() ?? '' : ''
+}
+
+// 节点标题（链上位置/其余清单的标题半边，统一短摘要口径）
+function graphTitleOf(node) {
+  const data = node?.data ?? {}
+  switch (node?.type) {
+    case 'shot': return typeof data.rxx === 'string' && data.rxx !== '' ? data.rxx : String(node?.id ?? '')
+    case 'ai': return collapseGraphText(data.instruction).slice(0, 24) || '（无指令）'
+    case 'deliverable': return typeof data.rxx === 'string' && data.rxx !== '' ? data.rxx : '—'
+    case 'sticky':
+    case 'text': return collapseGraphText(data.text).slice(0, 24) || '（空）'
+    case 'asset': return graphBasenameOf(data.path) || '（无路径）'
+    case 'artifact': return collapseGraphText(data.title) || '产物'
+    case 'group': return collapseGraphText(data.title) || '容器'
+    default: return String(node?.id ?? '')
+  }
+}
+
+// 画布其余节点清单的单元格：类型+标题（与 ipg-badge 类型词同一套口径）
+function graphLabelOf(node) {
+  return `${GRAPH_TYPE_LABEL[node?.type] ?? '其它'}·${graphTitleOf(node)}`
+}
+
+// 图卡段：邻域视角——①链上位置（上游 AI → 本卡 → 下游消费者一行）②每路输入 kind+标题+摘要
+// （文本 200 字截断/媒体路径）+ 产物谱系（derivedFrom 链）③画布其余节点一行清单（类型+标题，最多 20 个）。
+// 数据源=当前画布 nodes/edges + perInput（collectAiMaterials 产物，带 sourceId/lineage）；
+// 本卡不在画布（空画布边界）回 ''，组装链跳过该段。
+export function buildGraphCard({ nodeId, nodes, edges, perInput = [], artifacts = [] }) {
+  const all = Array.isArray(nodes) ? nodes : []
+  const self = all.find(node => node?.id === nodeId)
+  if (self === undefined) return ''
+  const byId = new Map(all.map(node => [node?.id, node]))
+  const edgeList = (Array.isArray(edges) ? edges : []).filter(edge => edge !== null && typeof edge === 'object')
+  const wires = Array.isArray(perInput) ? perInput : []
+  // ①链上位置：上游=入边 source 里的 AI 卡；下游=出边目标列表（去重保序，自环不算）
+  const upstreamAis = [...new Set(edgeList
+    .filter(edge => edge?.target === nodeId && edge.source !== nodeId && byId.get(edge.source)?.type === 'ai')
+    .map(edge => edge.source))]
+  const downstream = [...new Set(edgeList
+    .filter(edge => edge?.source === nodeId && edge?.target !== nodeId)
+    .map(edge => edge.target))]
+  const lines = [`【图卡】链上位置：${upstreamAis.length > 0 ? upstreamAis.join('、') : '（无上游 AI）'} → ${nodeId} → ${
+    downstream.length > 0 ? downstream.map(id => `${id}·${graphTitleOf(byId.get(id))}`).join('、') : '（无下游）'}`]
+  // ②每路输入一行：kind+标题 — 摘要（200 字截断）— 谱系（仅有派生链的产物路写）
+  const inputLines = wires.map((wire, index) => {
+    const summary = collapseGraphText(wire?.body)
+    const lineage = typeof wire?.lineage === 'string' ? wire.lineage : ''
+    return `${index + 1}. ${wire?.kind ?? '?'} · ${wire?.title ?? '?'} — ${summary.length > 200 ? `${summary.slice(0, 199)}…` : summary}${lineage !== '' ? ` — 谱系：${lineage}` : ''}`
+  })
+  if (inputLines.length === 0) lines.push('连线输入：（无）')
+  lines.push(...inputLines)
+  // ③画布其余节点：排除本卡与已提到的输入路/上下游（邻域之外的一行速览，最多 20 个）
+  const mentioned = new Set([nodeId, ...upstreamAis, ...downstream, ...wires.map(wire => wire?.sourceId).filter(Boolean)])
+  const rest = all.filter(node => node?.id !== undefined && mentioned.has(node.id) === false).map(graphLabelOf)
+  const REST_MAX = 20
+  lines.push(`画布其余节点：${rest.length === 0
+    ? '（无）'
+    : `${rest.slice(0, REST_MAX).join('、')}${rest.length > REST_MAX ? ` …等共 ${rest.length} 个` : ''}`}`)
+  return lines.join('\n')
+}
+
+// ── S12-R0-3 阶段资产包段：【阶段资产包 · <阶段名>】（替代旧 stageMode 二判断硬编码尾部）──
+// 包数据来自 lib/stage_packs.js（canvas.jsx 按 episode.stages 活跃阶段取包传入），本函数只负责渲染；
+// 包缺字段跳过该行（通用包只带说明+产物规范）。意图优先原则保留在段尾：用户指令或本路要求已明确
+// 任务时以用户意图为准，包只是本阶段规矩参考；顺手指路 studio_get_canvas（S12-R0-2 查询工具）。
+function stagePackSectionOf(stagePack) {
+  if (stagePack === null || stagePack === undefined || typeof stagePack !== 'object') return ''
+  const name = typeof stagePack.name === 'string' && stagePack.name.trim() !== '' ? stagePack.name.trim() : '通用'
+  const lines = [`【阶段资产包 · ${name}】`]
+  const FIELDS = [
+    ['desc', '阶段说明'],
+    ['glossary', '术语表'],
+    ['artifactSpec', '产物规范'],
+    ['graphTips', '该连的图'],
+    ['pitfalls', '常见歧义'],
+  ]
+  for (const [key, label] of FIELDS) {
+    const value = typeof stagePack[key] === 'string' ? stagePack[key].trim() : ''
+    if (value !== '') lines.push(`${label}：${value}`)
+  }
+  lines.push('意图优先：用户指令或本路要求已明确任务时，以用户意图为准；本资产包只是本阶段规矩参考。需要了解画布全貌、某产物上游链或之前轮次时，调用 studio_get_canvas 工具查询，不要凭记忆猜。')
+  return lines.join('\n')
 }
 
 // 组装 AI 卡 prompt。两条素材通道：
 // - wires（结构化，C1.4 边注）：每路 { kind, title, body, note } → 【输入N · 类型 · 标题 · 本路要求:xxx】块；
 // - materials（扁平行，旧口径）：兼容镜头卡等无连线路径与既有测试。
+// N1 图卡段：graphCard 非空时注入（结构化路径在【总要求】前，扁平路径在指令前）——发送前现拉的画布邻域。
+// S12-R0-3 阶段资产包：stagePack（lib/stage_packs.js 取包）非空时在阶段指令尾部位置注入
+// 【阶段资产包】段——不再硬编码任务类型，未传包不生成该段。
 export function buildAiNodePrompt({
-  instruction, materials = [], wires = [], skipped, projectCwd, skill, stageMode = 'research', sourceNodeId = '', artifacts = [],
+  instruction, materials = [], wires = [], skipped, projectCwd, skill, stagePack = null, sourceNodeId = '', artifacts = [], graphCard = '',
 }) {
   const structured = Array.isArray(wires) && wires.length > 0
   let text
   if (structured) {
-    // 结构化口径：【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
+    // 结构化口径：【图卡】+【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
     const sections = []
+    if (graphCard !== '') sections.push(graphCard)
     if (instruction !== '') sections.push(`【总要求】${instruction}`)
     if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
       sections.push(typeof skill.hint === 'string' && skill.hint !== ''
@@ -321,7 +450,8 @@ export function buildAiNodePrompt({
     text = sections.join('\n\n')
   } else {
     const list = materials.map((item, index) => `${index + 1}. ${item}`)
-    text = instruction
+    // N1 图卡段：扁平路径（无结构化连线）同样注入，置于指令文本之前
+    text = graphCard !== '' ? `${graphCard}\n\n${instruction}` : instruction
     if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
       text += typeof skill.hint === 'string' && skill.hint !== ''
         ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
@@ -332,18 +462,10 @@ export function buildAiNodePrompt({
       if (skipped > 0) text += '\n（未知节点已略过）'
     }
   }
-  // 阶段指令只是参考：用户指令或本路要求已明确任务时，以用户意图为准，不再硬性定义任务类型。
-  const userDriven = String(instruction ?? '').trim() !== ''
-    || (Array.isArray(wires) && wires.some(w => String(w?.note ?? '').trim() !== ''))
-  if (userDriven) {
-    text += stageMode === 'script'
-      ? '\n\n（当前处于镜头设计期：若本任务确为镜头画面设计，用 studio_write_card 回写对应镜头；若是理解/分析素材等其它任务，直接按指令完成，产物用 studio_write_artifact 回写。）'
-      : '\n\n（按指令处理，产物用 studio_write_artifact 回写画布；不要用 studio_write_card 造镜头卡。）'
-  } else if (stageMode === 'script') {
-    text += '\n\n这是镜头设计任务：请基于以上素材与要求处理，用 studio_write_card 回写对应镜头的画面设计（多镜头时多次调用）。'
-  } else {
-    text += '\n\n这是调研/创作任务：请基于以上素材与要求处理，产物用 studio_write_artifact 回写画布——text/transcript 传全文 text，image/video/audio/file 传本地文件绝对路径 path；不要用 studio_write_card 造镜头卡。'
-  }
+  // S12-R0-3 阶段资产包：注入当前活跃阶段的「本阶段规矩」（替代旧 stageMode 二判断硬编码尾部）——
+  // 位置=阶段指令尾部（素材/技能段之后、【回写定位】之前）；任务类型不再硬编码，意图优先文案在段尾。
+  const stagePackSection = stagePackSectionOf(stagePack)
+  if (stagePackSection !== '') text += `\n\n${stagePackSection}`
   if (sourceNodeId !== '') {
     text += `\n【回写定位】本轮处理发起自画布元素 ${sourceNodeId}：调用 studio_write_card / studio_write_artifact 时传 sourceNodeId="${sourceNodeId}"，产物会自动连线到发起元素。`
   }
