@@ -5,31 +5,32 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S10-dsh-studio 🔄 进行中**（M1~M5 交付+真流线首环贯通；M6 回写 v2 施工中）∥ S8-shotcraft ✅验收收录（motion 落地改由 dsh-studio 画布承载）∥ S9 ✅不收录留档 ∥ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
-- **更新时间**: 2026-11-28
-- **会话**: sess-20261128-dsh-studio
+- **当前步骤**: **S11-stage-interaction 📋 计划落盘·待开工 M1**（阶段感知交互层首期：浮层逐句批注+谱系递进链+右键 14 项+shoot 原生读 episode；plan.md 六难点定稿）∥ S12-ai-canvas-contract 📋 占位（开工前先仓库调研）∥ S13-p18-cleanup 📋 占位（kind 可提前热修）∥ S10-dsh-studio 🔄 收官段（contract v3 三批落地+90s 成片实做·146 绿，待复验入库+合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **更新时间**: 2026-11-29
+- **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **M6 回写 v2**（施工中）：studio_write_artifact typed 产物 + 目录树脚手架 + 媒体静态服务 + 容器——合同 `.em/features/S10-dsh-studio/plan-v2.md`；交付后主审 CDP 实测产物落位/连线/预览
-2. M6 完成后：用户真流线重验（容器打包→AI 带技能处理→产物落画布）→ hvr 证据入档 → /em verify s10
-3. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
-4. S7 收尾（用户）：公众号草稿 5 图 + 三处终审 → /em verify s7
-5. S6-E 首次真实发布（用户在场）→ /em verify s6
+1. **S11 开工 M1**：host annotations 域（W3C 形状）+ script-blocks 端点（复用 draft_blocks.py）+ 阶段视图浮层（逐句批注+三列对应）；合同 features/S11-stage-interaction/plan.md（M1~M4）
+2. **S12 开工前置**：现成仓库调研（n8n/ComfyUI/tldraw Make Real 等的图上下文注入+结构化回填），结论进 S12 plan
+3. A/B/C 批未入库改动（约 20 文件 1200+ 行，含 .em 账本）待用户复验点头后分批 commit 入库
+4. S10 收官后：合并回 main 前同步 CLAUDE.md（提交风格新规：克制无 AI 前缀，brainstorm #10 有案）
+5. S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
 
-## 最近 3 条关键决策
-- [2026-11-28] **S10-dsh-studio 立项与形态定稿**：DSH 原生插件（非外挂网页），全屏接管+常驻画布+层架构；四项拍板（目录树 00~05/落位下游自动连线/落盘 02_AI产出/<轮次>/（幂等后置））；调研三仓源码互证（NINKCH 权限切分+落位引擎/ComfyUI typed slot/dsh-artifact 版本化）；AI 禁改坐标、媒体永不进画布 JSON
-- [2026-11-28] **S10 首环贯通**：便签→AI 拆稿（studio_import_script）→R01 生成→studio_write_card 回写——MVP 主链实通；11 轮验收热修（崩溃三连 TDZ/未定义引用、把手范式、openSession 切视图、工具 cwd 参数化等）
-- [2026-11-23] **S8 验收收录定音**（/goal 收入S8）：shotcraft 纯动画方向正式收录，HVR 落档+归档 history/；收录形态=「只抽资产不改内核」（motion 子技能抽卡内核+坑解法三件套 place_headless/win_smoke/代理配方打包），落地载体 S10
-- [2026-11-08] S7-D 驱动器实锤：①ego 窗口标题=空间名→win_window.ps1 v2 按标题作用域（WM_CLOSE 温和关残留），杀进程移出流程（并行会话保护）②CDP setWinBounds 还原/最小化己窗；强杀留崩溃弹窗③mp 编辑器=顶层 ProseMirror：正文注入必须 keyboard.paste({text,html}) 原生粘贴（合成事件只进 8 字=palceholder widget 字数，真 body 按 contenteditable!=false 过滤）④登录判据=URL token+「新的创作」（首页含「扫码登录」字样=文本判据假阴性）⑤插图 setInputFiles 落图+CDN 自动上传但撕占位符+每图双份→人工兜底（SKIP_IMAGES=true 出占位符草稿）
-- [2026-11-08] S9 实测定音+**用户裁定**：talkcraft 真素材全链通+八步管线完整走通（预剪 −23.5s/whisper 字级/3 卡/preflight+card_lint 3/3+beat_lint 6/6 全绿）；但看片后用户裁定 **talkcraft 不收录**（观感不合意），**集成方向改 shotcraft 纯动画**——S10=motion 子技能基于 shotcraft 抽卡模式挂 shoot 暂存区；9 条 Win 坑解法全可继承；许可红线随不收录消解
-- [2026-11-08] S8 实测定音：两级测试全过（模板 36s 渲染画质优+剪映导出 Win 实锤三查过，官方 win untested 风险剪掉）；坑#4 Remotion 浏览器下载器不走代理（16KB/s）→ 代理 curl+place_headless.py 根治（新项目通吃）；方向性发现=口播正解是姊妹项目 video-talkcraft（节拍钉人声），shotcraft 卡库+aesthetic-rules 作共享资产，集成形态「只抽资产不改内核」留 S9
-- [2026-11-08] S7 交付实锤：①ego stdin vm 对非 async 箭头里的 await 直接 SyntaxError 无行号 ②站点数量契约：新文章顶红 pages.spec 工程笔记 6→7（发文=改契约，跟进修 spec）；About 批红=并行负载抖动（单跑 9/9 有案）③站点 preview 页绝不进 source/（Hexo 原样发布）④ai_score --json 依赖 article_meta，vendor 闭包要收全
-- [2026-11-08] S7-blog-gzh 定音：方案 B 开源拼装优先（调研先行能引则引缺件自研）；文风红线=外部引擎只定初稿，与 STYLE.md 冲突即 fallback STYLE.md+humanize 终检；公众号开源只进排版层、后台操作层 ego 自研（复用 S6「只抄知识不抄运行时」）；边界=不 deploy（备案期）不群发（人工点）
-- [2026-11-08] S6 实锤三件：①ego 权限弹窗（定位/通知）= Preferences 手术可根治但**必须强杀全部 ego 进程再重启**（优雅关不净=老进程带旧配置还活着）②创作声明下拉只认真人事件序列，自动化点不开就 handOff 人工选（B站措辞=含AI生成内容/抖音=内容由AI生成，用户口径声明默认 AI）③话题必须联想点选成芯片（xhs anchor/douyin 联想行），留 #文字 不算挂
-- [2026-11-07] S6-publish 定音：方案A agent 直驾 ego-browser+SOP 教材化（social-auto-upload 等调研项目只抄知识不抄运行时，避 CSS 选择器腐烂死穴）；验证=dry-run 停「发布」按钮前截图（用户仅一期真视频）；ego 主号 profile 与 benchmark B站小号隔离
-- [2026-11-07] S5 三区定音（R0 四问）：选 R 后三组（素材/暂存/成果）；认可可退回（草稿前都留活口）；读回=掐段重组拼回暂存；草稿纯成果区（没认可的 R 缺槽列出）。识别点=源文件路径（隐形删不掉，Rxx 标签降级纯导航）；zone 是面板专属写，agent 追加禁带（自认 approved 拒收）；同 ann 单槽位，认可自动退旧；S2 选用素材粗拼语义退役，拼装核不建（草稿即整期载体）
+## 最近关键决策
+- [2026-11-29] **S11 计划落盘·待开工**：六难点社区调研定稿（批注采 W3C Web Annotation 形状 / host difflib+append-only 回滚 / xyflow 页内菜单+注册表 / 预设仅新会话 / draft_blocks 复用+Segmenter 兜底）+ M1~M4 拆分（M4=shoot 原生读 episode，素材回收/剪辑交接改数据源）；draft 兼容层零残留
+- [2026-11-29] **P18 拆分定音：三步困难→简单**：S11-stage-interaction（阶段视图公用核+逐字稿逐句批注+谱系线性递进链；R0-1 已定载体 A 画布内浮层+引擎复用 draft+半透明对照态）/ S12-ai-canvas-contract（图卡+注入时机+prompt 矩阵+鼠标键盘契约，开工前先仓库调研）/ S13-p18-cleanup（kind 修正可提前热修+音轨槽位）；每步独立 verify：build→MCP 实测→用户复验→commit
+- [2026-11-29] **P18 成片验收十项只记不修**：产物回挂类型错/逐字稿缺逐句批注/谱系被 AI 卡扇形绑架（要线性递进+右键挂原 AI）/框选吃掉平移/拖动死区/阶段 prompt 引导错/AI 挂回体验差/阶段管理联动重构/成果展示+批注面板系统设计（口播-画面-分镜三列对应）/音轨阶段缺槽位；修复前每条过 R0
+- [2026-11-28~29] **contract v3 四向交互定稿并三批全落地**：wire 即数据+节点即窗口+产物自动落画布+hover/右键编辑，C6 链式级联/C7 失败态重试/C8 预览全类型/C9 产物谱系（版本堆叠不画派生线+一条线原则+sourceArtifactId）；MCP 自动化实测全过（TDZ 真凶/墓碑吞重建/boot 守卫反效果等 8 bug 修），146 测试绿；p2p 90s 竖屏成片全插件流程实做（AI 操作者+用户验收）
+- [2026-11-28] **R2 真流线重验失败→转交互重设计**（P17）：四向交互整体不达线不逐条 patch，先调研 tldraw/Flora/n8n/NodeTool 范式再定 contract；排查通道沉淀=DSH --remote-debugging-port=9222 + chrome-devtools MCP 直抓 console，不再要用户截图
+- [2026-11-28] **S10 立项+首环贯通**：DSH 原生插件形态定稿（全屏接管+常驻画布+层架构；目录树/自动连线/02_AI产出 落盘；AI 禁改坐标）；便签→AI 拆稿→write_card 回写 MVP 主链实通，11 轮验收热修
+- [2026-11-23] **S8 验收收录定音**：shotcraft 纯动画方向正式收录，「只抽资产不改内核」，落地载体 S10
+- [2026-11-08] **S8/S9 实测定音**：S8 两级测试全过+坑#4 Remotion 下载器不走代理→代理 curl+place_headless.py 根治；S9 talkcraft 全链通但用户裁定不收录，方向定 shotcraft 纯动画，9 条 Win 坑可继承、许可红线消解
+- [2026-11-08] S7 实锤合集：ego stdin vm await SyntaxError 无行号/新文章顶红 pages.spec 6→7 契约/preview 页绝不进 source//gzh 驱动器=ProseMirror keyboard.paste 原生粘贴+登录判据 URL token+「新的创作」/插图人工兜底
+- [2026-11-07~08] S6+S5 定音合集：publish 方案A agent 直驾 ego-browser+SOP 教材化（只抄知识不抄运行时）/ego 权限弹窗手术须强杀全进程/话题联想点选成芯片；三区定音=R 后三组+认可可退回+读回掐段重组+草稿纯成果区
+
 ## 阻塞项 / 待办
 - [ ] P1a 条目边界切字（未修，见 problem-log.md）
+- [ ] P18 十项 → 已拆 S11~S13 承接（S11 R0 进行中；problem-log.md P18）
 - [x] 8790 服务已换新血（2026-11-23 重启，装位现行版）
 
 ## 详细资料指针
@@ -37,7 +38,8 @@
 |------|------|
 | 步骤全表 | `features/README.md` |
 | 决策全集 | `decisions.md` |
-| 问题追踪 | `problem-log.md` |
+| 问题追踪 | `problem-log.md`（P16 已修 9 待复验 / P17 contract v3 缘起 / P18 十项待 R0） |
+| S10 contract v3 | `features/S10-dsh-studio/plan-v3.md`（plan-v2/hvr/mockup 同目录） |
 | S1 计划 | `features/S1-draft-workbench/plan.md` |
 | S2 计划 | `features/S2-shoot-pipeline/plan.md` |
 | S3 cover-skill 计划 | `features/S3-cover-skill/plan.md` |

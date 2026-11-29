@@ -232,3 +232,88 @@
 - 验收: HVR 补齐（两级实测证据入档：36s 模板渲染画质优+真素材三镜 15s 一次通+剪映 Win 三查+4 坑全解）；status.json→verified；整目录归档 history/；features 总表/state 同步（S9 归档另行）
 - 收录裁定落档: **shotcraft 纯动画方向正式收录**（用户终裁 11-08，本次 /goal 落档），收录形态=「只抽资产不改内核」→ S10 motion 子技能（抽卡内核挂 shoot 暂存区，坑解法三件套打包）
 - 下一步: S10 立项（/em new R0 追问）→ 开发
+
+## [2026-11-28] 会话: S10 真流线重验 R1（画布从 0 试炼）——9 反馈全修+D2 数据接入实锤
+- 用户从 0 建试炼项目实测画布，9 处反馈（绑定选择器/面板关闭/截断/校验/删除复活/遮挡/prompt 带偏/预览缺失/回写连线）全修完 build 落 junction 安装位；详见 problem-log P16
+- 顺带实锤：DSH asar 可 grep -a 探 host 数据结构；desktop 安装位=junction 直连仓库（build 即生效）；DSHGo 期画布版 md(Rxx 表格)+外科手术换 script 不删 .studio
+- 下一步: 用户重启应用复验 9 修；拍板「agentPreset 预设上卡」做不做；M6 回写 v2 继续施工
+
+## [2026-11-28] 会话续: /em result s10-失败——四向交互整体不达线，转交互重设计
+- 用户 R2 重验：AI 感受不到连线输入全貌 / AI 工作态须跳会话 / 结果不可预览没连接 / 编辑只有 Delete → 记 problem-log P17（开放，转讨论）
+- 已修未验的 9 项继续待复验（含重启后预览）；R1→R2 修复不停但方向转「先调研现有方案再定 contract」
+
+## [2026-11-28 23:31] 会话续: MCP 自动化 A 批测试全过 + 两个真 bug 现场抓获
+- chrome-devtools MCP 接管 DSH 页面：点按钮/填表/抓 console/网络全程程序化，用户零截图
+- **TDZ 真凶**：deleteNodeById deps 引用后声明的 notify→打开项目即崩（昨天「崩溃退出」真因，非 rc.5 打包契约）；rc.5 对第三方 dsh.client 插件=PendingScript 裸脚本直载（可能双 eval），正解=幂等 IIFE（CJS 产物炸 exports 未定义，二次修正入档）
+- **墓碑吞重建**：删卡重建同 id 被误杀→显式重建清墓碑（节点 addSimple/addAi+边 onConnect 三处放行）
+- A 批验证：删线×+不复活 ✓ / hover 🗑+shot 卡无 ✓ / **自动连线实锤**（AI 未传 sourceNodeId，host 兜底连线 ai1→产物）+AI 自打包容器 ✓ / 文本产物预览浮层 525 字 ✓ / 绑定分组+持久 ✓ / prompt 组装（素材内联+阶段指令+回写定位）✓
+
+## [2026-11-28 23:40] 会话续: A 批 MCP 自动化全过 + C9 产物谱系入 contract
+- A 批自动化实锤全过(删线/删卡/自动连线/容器化/预览);过程中抓 TDZ 真凶+墓碑吞重建两 bug 已修(P17 二次修正)
+- 用户测试实拍提出 **C9 产物谱系**:输出再改输出,派生关系要可见(write_artifact 加 sourceArtifactId+get_episode 返 artifacts+产物→产物派生边+v2←v1 徽章);输出作输入已可用(产物连 AI 即输入)
+
+## [2026-11-29 00:17] 会话续: B 批(B1+B2)交付+实测全过,用户实测驱动追加 5 需求全修
+- B1(C1 输入全貌双栏+C4 hub 计数/端口/chips)审阅合格+实测;host MIME 解禁(.txt/.markdown)
+- B2(C8 素材预览全类型+md 渲染+重试+C9 谱系:sourceArtifactId/derivedFrom/落位正下方/一条线原则去旧边三层保证)审阅合格,137 测试绿
+- 用户实测追加 5 需求全进 B2:artifact 输入(上轮输出徽章+全文内联)/C1.4 边注(存边+结构化 prompt)/端口中性色(AI 卡保留两翼)/素材卡 NodeBar/预设中文标签(standard=标准原生工具等,预设=工具呈现模式与权限模型无关——permissionPresets/catalog 只读枚举,会话权限/模型 RPC 不存在,后置池)
+- MCP 自动化实测:ai2 产物输入浮层(上轮输出×2+本路要求框)✓/素材 NodeBar ✓/谱系徽章待真实改写一轮自然产生
+- 剩余:C 批(C2 迷你流+右键菜单;前置=uiConversation.events 空壳态已探,须绑定态实探)/后置池(权限模型上卡/系统打开/派生虚线)
+
+## [2026-11-29 01:23] 会话续: C 批交付实测全过——A/B/C 三批 contract 全部落地
+- C 子 agent 两次死于并发限制/runtime 退出;接手收尾:右键菜单(context-menu.jsx+5 卡接线+addNodeCopy)/mini-flow 死前已做(useSessionMiniFlow+ConversationDrawer)
+- **useMemo is not defined**(nodes.jsx import 漏)与 **boot 守卫反效果**(守卫让 unmount 后第二次 eval 无法自愈,overlay 消失不恢复——移除守卫靠 apply 幂等自愈)两个 runtime 崩溃 MCP console 秒定位
+- MCP 实测:右键菜单(复制 1→2 持久+删除)/迷你流抽屉(本轮 prompt 含素材备注)/框选 prop 就位;146 测试全绿
+- 全部改动未 commit(约 20 文件 1200+ 行),待用户复验后分批入库;C 批后置:系统打开文件/uiConversation 事件订阅(空壳态定论)
+
+## [2026-11-29 03:12] 会话续: /goal 完成闭环——p2p 90s 视频全插件流程制作完毕, OBS 录制停止
+- 制作产物: 04_成片/分段_R01-R07/ 七段 mp4(R01 1.8MB~R03 2.4MB)+ **P2P原理_90s_无音轨.mp4(90.00s 整, 1080x1920 竖屏 30fps, 13.9MB)**
+- 抽帧验收: R01(扫码钩子+红X没开端口标注)/R04(NAT 双墙+记账本表格)完全按 design 落地
+- 沙盒 ACL 根因闭环: 目录被夺的 Everyone DENY ACE+继承断裂→icacls /inheritance:d+/remove:d 修复; 会话切完全权限(风险确认弹窗)
+- OBS 录制停止(物理坐标点击「停止录制」——DPI 150% 实锤: 逻辑 1440x900=物理 2880x1800)
+- 全程插件操作者=AI(MCP), 用户验收; 未 commit 改动约 20 文件(待用户点头分批入库)
+- 插件实测修复清单(本轮): TDZ deps/墓碑吞重建/HTTP 导入断链/阶段指令覆盖用户意图/音频引导/boot 守卫反效果/useMemo import 漏/沙盒 ACL——**全部「测试不通过就调研修改」闭环**
+
+## [2026-11-29 12:36] 会话续: /em result 成片验收轮反馈——P18 十项记录(只记不修)
+- 用户成片验收+全流程实测后集中反馈:产物回挂类型错(视频显成文本)/逐字稿缺逐句批注/谱系被 AI 卡扇形绑架(要线性递进+右键挂原 AI)/框选吃掉平移/元素拖动死区/阶段 prompt 引导错/AI 挂回体验差/阶段管理联动重构(公用方法+阶段特别方法)/成果展示与批注面板系统设计(口播-画面-分镜三列对应)/音轨阶段缺槽位
+- 全部只记录进 problem-log P18,修复前每条过 R0 交互设计;共同根因预判=通用画布缺「阶段感知专用交互层」
+
+## [2026-11-29 12:45] 会话续: /em rec 发现 state.md 落后实际进度 → 账本全面刷新
+- state.md 停在「M6 施工中」(11-28),实际已到:M6 交付入库(1fb8f10+aaad18e 两 commit,116→122 绿)→ contract v3 定稿 → A/B/C 三批全落地(146 绿,未入库)→ p2p 90s 成片全流程实做 → P18 十项只记不修;刷新 Meta/下一步/决策/指针,49/50 行
+- 下一步队列重排:①P18 十项逐条 R0 设计(先 2/3/5/9+1) ②A/B/C 未入库改动(约 20 文件)待用户复验分批 commit ③CLAUDE.md 同步 ④S7 ⑤S6-E
+- status.json:M6→done,补 contract-v3/P18 态,updated 2026-11-29;features README:删 S10 重复「未知」行,S10 行更新到 contract v3 落地,S9 行改「✅ 不收录留档」(11-08 用户裁定,许可红线消解)
+
+## [2026-11-29 13:15] 会话续: /em new 重档讨论中——P18 立项拆分三步入账
+- 用户裁定 P18 十项一锅炖不完,按困难→简单拆三步:**S11-stage-interaction**(阶段视图公用核+逐字稿逐句批注+谱系线性递进链)/S12-ai-canvas-contract(AI 画布感知契约+prompt 矩阵+鼠标键盘契约)/S13-p18-cleanup(kind 修正+音轨槽位,kind 可提前热修);谱系递进链归 S11 因阶段视图「发 AI 重写」靠它回挂
+- R0 进度:R0-1 已答=载体 A 画布内浮层(mockup 三方案实拍对比,侧屏/独立窗口均否)+引擎复用 draft 资产(draft_blocks+批注四件套)+吸收侧栏为半透明对照态;R0-2(逐句批注与 draft 旁车共存 A 同源/B 各存/C 退役)挂起待答
+- 流程约定:S12/S13 开工时再轻量澄清;S12 前置=n8n/ComfyUI/tldraw 等仓库级调研(图上下文注入+结构化回填);每步独立 verify(build→MCP 实测→用户复验→commit)
+- 落账:三目录 status.json 占位(S11 discussing/S12·S13 planned)+features 总表 3 行+state.md 决策/下一步同步;plan.md 仍待 R0 完成后统一落盘
+- 另核实 P18 附加反馈:AI 感知不到图结构(只拿直连输入平铺)+谱系链不进 prompt+注入时机=一次性快照——已立子系统 8,归 S12 承接
+
+## [2026-11-29 13:30] 会话续: S11 R0-2 定音=C——draft 网页退役,画布成唯一批注入口
+- 用户裁定「DSH 插件不需要网页」:draft_server+web 三件套退役,批注数据走画布/episode 原生存储(.review.json 不再主接口);md 稿本体保留(03_草稿 纯净写回不变),draft_blocks 解析逻辑作 host 侧库复用
+- 连带后果列入头脑风暴清单:shoot 链路(定稿+呈现批注旁车)需等价数据出口;CLAUDE.md 的 draft 子技能定位待 S10 收官同步时改写
+- S11 status.json r0 块同步(R0-1 收窄表述/R0-2 已答/R0-3 挂起);R0-3=右键挂回原 AI 后批注注入方式
+
+## [2026-11-29 13:45] 会话续: S11 R0 收口——R0-3 定 A+双挂法,右键菜单 14 项全量进 S11
+- R0-3 用户过 mockup 实拍图确认:挂回菜单双挂法(旧 AI 结点=原结点复制,继承技能/指令/会话续聊;挂到新 AI=全新会话),批注注入=A 自动带(批注清单→本路要求随线进 prompt);链向右生长 AI1→v1→AI1′→v2 不打结
+- 用户现场加需求:右键菜单按元素类型全量扩展 14 项(通用 4/产物 4/便签 2/AI 3/边 1/空白 1)——后置池「系统打开」「预设上卡 agentPreset」转正;14 项全要
+- 下一步:需求理解摘要待用户确认 → 头脑风暴(shoot 等价出口/批注存储 schema/diff 回滚/菜单 host-client 架构)→ 子流程拆分 → 统一落盘 plan.md
+
+## [2026-11-29 13:55] 会话续: S11 R0 理解摘要用户确认 → 进头脑风暴
+- 摘要过关:目标三件(阶段视图浮层/谱系递进链/右键 14 项)+边界锁定(S12=图感知契约+prompt 矩阵+鼠标键盘;S13=kind 修正+音轨槽位)+验证方式(真流线 0→v2 全程不跳网页)
+- 头脑风暴六难点抛出:①shoot 等价出口 ②批注存储 schema ③diff/回滚 ④右键菜单 host-client 架构 ⑤agentPreset 预设上卡 ⑥逐字稿解析来源
+
+## [2026-11-29 14:05] 会话续: 头脑风暴难点1 用户加码拍板——draft 那一套完全不要
+- 用户裁定「完全不要之前那一套,这是专属于 DSH 的插件」:难点1 定 B 且比建议 C 更彻底——不写 draft 兼容旁车、不做定稿导出翻译层;shoot 链路(素材回收/剪辑交接)原生升级读 episode 数据,升进 S11 范围(拟 M4);draft 格式债清零
+- 连带:media skill 的 draft 子技能(网页工作台)退役实质落定;难点2~6 建议方案待用户确认后进子流程拆分
+
+## [2026-11-29 14:20] 会话续: 难点2~6 社区调研完成(主会话直查,子agent 两连败:web_search aborted+并发限制)
+- 调研通道实录:workflow 5 路子 agent 全 null(并发限制+搜索故障),改主会话 web_fetch 直查权威页——W3C annotation-model/jsdiff/MDN Intl.Segmenter 到手;xyflow 官方菜单范式用 GitHub search_code 源码实锤;floating-ui/npm 页被挡如实标注
+- 结论:②批注锚定采 W3C Web Annotation 形状(TextQuoteSelector exact/prefix/suffix+TextPositionSelector,2017 W3C Rec)——draft 三级锚定升级为标准形状 ③diff=host difflib+client 自渲染,回滚 append-only ④右键菜单=xyflow 事件 prop+页内自绘(Figma 示例同款),维持 client 注册表+host 3 端点 ⑤agentPreset 仅新会话可选,已绑会话只读 ⑥host 复用 draft_blocks.py(自定表格+保真),client Intl.Segmenter 兜底
+- 六难点全部定稿,待用户确认后进阶段5 子流程拆分(拟 M1 阶段视图+批注域/M2 递进链/M3 右键14项/M4 shoot 原生读 episode)
+
+## [2026-11-29 14:35] 会话续: S11 重档讨论流收官——阶段5 确认+统一落盘
+- 用户确认六难点调研结论,阶段5 拆分随定:M1 阶段视图浮层+annotations 域(W3C 形状)/M2 谱系递进链(挂回双挂法+自动带批注)/M3 右键菜单全量 14 项/M4 shoot 原生读 episode
+- 落盘批次:plan.md(需求理解/边界/六难点方案带调研链接/里程碑/验收脚本)+status.json(planned·M1 待工·r0/brainstorm 全程留痕)+features README S11 行更新+state.md(当前步骤切「计划落盘·待开工 M1」,下一步指向 M1 开工,决策新增落盘条,S8/S9 决策合并守行数闸 49/50)
+- mockup 四图归档进 feature 目录(方案A/B/C 宿主对比+挂回方案A),workspace 根 mockups-r0/ 临时目录清除
+- 下一步:S11 开工 M1;A/B/C 批未入库改动仍待用户复验分批 commit

@@ -1,0 +1,34 @@
+{
+  "step": "S11",
+  "name": "P18 困难核：阶段感知交互层首期（阶段视图浮层 + 谱系递进链 + 右键菜单全量 + shoot 原生读 episode）",
+  "status": "planned",
+  "branch": "feature/dsh-studio",
+  "discussion_id": "20261129-stage-interaction",
+  "plan": "plan.md",
+  "milestone": "M1",
+  "milestones": {
+    "M1": "pending（阶段视图浮层 + annotations 域 W3C 形状）",
+    "M2": "pending（谱系递进链：挂回双挂法+自动带批注）",
+    "M3": "pending（右键菜单全量 14 项）",
+    "M4": "pending（shoot 原生读 episode）"
+  },
+  "r0": {
+    "R0-1": "已答：载体 A 画布内浮层 + 半透明对照态；「引擎复用 draft」收窄为代码逻辑层，无网页",
+    "R0-2": "已答：C —— draft 网页退役；批注数据画布/episode 原生；md 稿本体保留；用户加码「之前那一套完全不要」→ shoot 零兼容层原生读 episode",
+    "R0-3": "已答（过图确认）：挂回菜单双挂法（旧 AI 结点=原结点复制继承会话续聊 / 新会话=全新 AI）；批注注入 A 自动带（批注清单→本路要求）",
+    "R0-4": "已答：右键菜单按元素类型全量 14 项；后置池「系统打开」「预设上卡」转正"
+  },
+  "r0_summary": "已确认（2026-11-29）：目标三件=阶段视图浮层/谱系递进链/右键 14 项；验证=真流线 0→v2 全程不跳网页",
+  "brainstorm": {
+    "难点1-shoot出口": "已拍板：零兼容层，shoot 原生读 episode（M4）；draft 格式债清零",
+    "难点2-批注存储": "定稿：W3C Web Annotation 形状（TextQuoteSelector+TextPositionSelector 思想），锚定 artifactId+句号+句首hash+prefix/suffix",
+    "难点3-diff回滚": "定稿：host difflib + client 自渲染；回滚=追加新版本 append-only",
+    "难点4-菜单架构": "定稿：xyflow 事件 prop + 页内自绘菜单（官方 Figma 示例同款）；client 注册表 + host 3 端点；floating-ui 定位",
+    "难点5-预设上卡": "定稿：agentPreset 仅新会话可选；已绑会话只读展示",
+    "难点6-逐字稿解析": "定稿：host 复用 draft_blocks.py；client Intl.Segmenter（Baseline 2024-04）兜底"
+  },
+  "updated": "2026-11-29",
+  "stage": "planned",
+  "feature": "S11-stage-interaction",
+  "parent": "P18 拆分三步（困难→简单）"
+}

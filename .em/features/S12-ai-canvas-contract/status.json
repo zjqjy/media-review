@@ -1,0 +1,11 @@
+{
+  "step": "S12",
+  "name": "P18 中段：AI 画布感知契约（图卡+注入时机）+ prompt 契约矩阵 + 鼠标键盘契约",
+  "status": "planned",
+  "branch": "feature/dsh-studio",
+  "prerequisite": "开工前先做现成仓库调研（n8n / ComfyUI / tldraw Make Real / Flora / Krea / NodeTool：图上下文注入 + 结构化回填设计）",
+  "updated": "2026-11-29",
+  "stage": "planned",
+  "feature": "S12-ai-canvas-contract",
+  "parent": "P18 拆分三步（困难→简单）"
+}
