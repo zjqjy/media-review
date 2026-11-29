@@ -67,6 +67,61 @@ export async function putAnnotations(rev, annotations, cwd) {
   return body
 }
 
+// ── S11/M1 批注域 CRUD 与句块只读端点 ──
+
+// 读：rev + 全量批注（浮层打开时对齐最新乐观 rev）
+export async function fetchAnnotations(cwd) {
+  const url = cwd ? `/studio/api/annotations?cwd=${encodeURIComponent(cwd)}` : '/studio/api/annotations'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `批注读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+// 增：单条创建（host 按句块补 exact/prefix/suffix 锚定）；409 时 error.conflict=true
+export async function postAnnotation(rev, annotation, cwd) {
+  const res = await fetch('/studio/api/annotations', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(cwd ? { rev, annotation, cwd } : { rev, annotation }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `批注保存失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}
+
+// 删：单条移除；409 时 error.conflict=true
+export async function deleteAnnotation(rev, id, cwd) {
+  const res = await fetch('/studio/api/annotations', {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(cwd ? { rev, id, cwd } : { rev, id }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `批注删除失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}
+
+// 句块只读：artifactId 空=本期逐字稿，非空=指定 text/transcript 产物
+export async function fetchScriptBlocks(cwd, artifactId = '') {
+  const params = new URLSearchParams()
+  if (cwd) params.set('cwd', cwd)
+  if (artifactId !== '') params.set('artifact', artifactId)
+  const query = params.toString()
+  const res = await fetch(`/studio/api/script-blocks${query !== '' ? `?${query}` : ''}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `句块读取失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function postConversation({ cwd, conversation }) {
   const res = await fetch('/studio/api/conversations', {
     method: 'POST',
@@ -156,4 +211,51 @@ export async function postLastSource({ cwd, sessionId, nodeId }) {
       body: JSON.stringify({ cwd, sessionId, nodeId }),
     })
   } catch { /* 登记失败不阻断处理；AI 显式传 sourceNodeId 仍是主路径 */ }
+}
+
+// 最近一次处理发起元素读取（S11/M2 挂回兜底）：host 内存登记，重启后为空；读失败由调用方兜底。
+export async function fetchLastSource(cwd) {
+  const url = cwd ? `/studio/api/last-source?cwd=${encodeURIComponent(cwd)}` : '/studio/api/last-source'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `发起元素读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+// ── S11/M3 右键菜单 host 端点封装 ──
+
+// 在系统中打开：host 复核登记（未登记 403）后走 Electron shell.openPath。
+export async function postOpenPath({ cwd, path }) {
+  const res = await fetch('/studio/api/open-path', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, path }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `系统打开失败（HTTP ${res.status}）`)
+  return body
+}
+
+// 与上一版对比：两个产物 id → 行级 diff 行块（rows=[{type:'same'|'add'|'del', text, a?, b?}]）。
+export async function fetchDiffArtifacts(cwd, baseId, targetId) {
+  const params = new URLSearchParams()
+  if (cwd) params.set('cwd', cwd)
+  params.set('base', baseId)
+  params.set('target', targetId)
+  const res = await fetch(`/studio/api/diff-artifacts?${params.toString()}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `diff 读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+// 回滚此版本：以上一版内容追加新版本副本（append-only，不删旧），返回 { artifact, nodeId, episode }。
+export async function postRollbackArtifact({ cwd, artifactId, title }) {
+  const res = await fetch('/studio/api/rollback-artifact', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, artifactId, ...(title ? { title } : {}) }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `回滚失败（HTTP ${res.status}）`)
+  return body
 }

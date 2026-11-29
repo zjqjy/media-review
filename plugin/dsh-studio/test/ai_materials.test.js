@@ -78,7 +78,13 @@ test('collectAiMaterials：镜头组/成品段/未知混合', async () => {
   const episode = {
     script: { rows: [{ no: 'R01', voice: '口播词' }] },
     cards: { R01: { design: '设计稿' } },
-    annotations: [{ id: 'a1', rxx: 'R01', kind: 'comment', quote: 'q', text: 't', resolved: false }],
+    // S11/M1 W3C 形状：artifactId=''=本期逐字稿，start=1 映射回 R01
+    annotations: [{
+      id: 'a1',
+      target: { artifactId: '', selector: { start: 1, exact: 'q', prefix: '', suffix: '' } },
+      body: { type: '评', value: 't', created: '2026-11-28T00:00:00.000Z', creator: 'human' },
+      resolved: false,
+    }],
   }
   const nodes = [
     { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
@@ -95,7 +101,7 @@ test('collectAiMaterials：镜头组/成品段/未知混合', async () => {
   assert.equal(promptMaterials.length, 2)
   assert.match(promptMaterials[0], /\[R01\] 口播：口播词/)
   assert.match(promptMaterials[0], /画面设计：设计稿/)
-  assert.match(promptMaterials[0], /未决批注：\n\[评\] q → t/)
+  assert.match(promptMaterials[0], /未决批注：\n\[评\] t/)
   assert.equal(promptMaterials[1], '[R01] 成品段')
   assert.equal(skipped, 1)
 })
@@ -178,6 +184,58 @@ test('collectAiMaterials：媒体产物作输入给路径行带类型说明；�
   assert.equal(perInput[0].isMedia, true)
   assert.match(promptMaterials[1], /^\[上轮输出\] 旧文案 · 02_AI产出\/t2\/v2\.md（读取失败，仅路径）$/, '文本产物读失败回退路径行')
   assert.equal(perInput[1].isMedia, false)
+})
+
+test('collectAiMaterials：产物批注自动变本路要求（annoNote 挂 perInput，S11/M2 挂回自动带）', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'v1 全文' })
+  try {
+    const episode = {
+      script: { rows: [] },
+      cards: {},
+      artifacts: [
+        { id: 'v1', kind: 'text', title: '逐字稿 v1', rel: '02_AI产出/t1/v1.md', turn: 't1', origin: { nodeId: 'ai1', session: '' }, createdAt: 'x' },
+      ],
+      annotations: [
+        { id: 'a1', target: { artifactId: 'v1', selector: { start: 1, exact: '', prefix: '', suffix: '' } }, body: { type: '亮', value: '钩子保留', created: 'x', creator: 'human' }, resolved: false },
+        { id: 'a2', target: { artifactId: 'v1', selector: { start: 3, exact: '', prefix: '', suffix: '' } }, body: { type: '换', value: '表格停留加长到9s', created: 'x', creator: 'human' }, resolved: true },
+        { id: 'a3', target: { artifactId: 'other', selector: { start: 2, exact: '', prefix: '', suffix: '' } }, body: { type: '评', value: '别的产物', created: 'x', creator: 'human' }, resolved: false },
+      ],
+    }
+    const { perInput } = await collectAiMaterials({
+      id: 'ai1',
+      nodes: [
+        { id: 'ai1', type: 'ai', data: {} },
+        { id: 'n1', type: 'artifact', data: { art: 'text', title: '逐字稿 v1', rel: '02_AI产出/t1/v1.md' } },
+      ],
+      edges: [{ id: 'e1', source: 'n1', target: 'ai1' }],
+      episode,
+      cwd: 'D:\\proj',
+    })
+    assert.equal(perInput[0].annoNote, '批注×1：S1✨钩子保留', 'resolved/异产物批注不进摘要，按句号排序')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('collectAiMaterials：产物无批注时 annoNote 为空串（不占本路要求）', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'v1 全文' })
+  try {
+    const { perInput } = await collectAiMaterials({
+      id: 'ai1',
+      nodes: [
+        { id: 'ai1', type: 'ai', data: {} },
+        { id: 'n1', type: 'artifact', data: { art: 'text', title: '宣传语', rel: '02_AI产出/t1/v1.md' } },
+      ],
+      edges: [{ id: 'e1', source: 'n1', target: 'ai1' }],
+      episode: { script: { rows: [] }, cards: {}, artifacts: [], annotations: [] },
+      cwd: 'D:\\proj',
+    })
+    assert.equal(perInput[0].annoNote, '')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('relPathUnder：项目内绝对路径（两种分隔符/大小写）归一为相对路径，项目外回 null', () => {

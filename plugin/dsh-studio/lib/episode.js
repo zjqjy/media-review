@@ -6,9 +6,41 @@ export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
 export class UnavailableError extends Error {}
 
-export const ANNOTATION_KINDS = ['comment', 'replace', 'del', 'highlight']
+export const ANNOTATION_TYPES = ['删', '换', '评', '亮']
 export const CARD_SOURCES = ['ai', 'human']
 export const STAGE_STATES = ['locked', 'active', 'done', 'skipped']
+
+// S11/M1 前的旧扁平批注（M4 口径：kind 英文四类 + rxx/quote/text）→ W3C body.type 中文四类的迁移映射
+const LEGACY_TYPE_OF_KIND = { comment: '评', replace: '换', del: '删', highlight: '亮' }
+
+// 旧扁平批注在读取时原位升级为 W3C 形状（episode.json 写回时自然落新形状）：
+// rxx 'R03' → selector.start=3；quote → exact（引文回落凭据）；text → body.value；creator 记 legacy。
+// 已是 W3C（带 target）的条目原样返回；其它形状不动，交给 validateEpisode 报中文错误。
+export function normalizeAnnotation(item) {
+  if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
+  if (item.target !== undefined) return item
+  if (typeof item.rxx !== 'string') return item
+  const start = Number.parseInt(item.rxx.replace(/^R/i, ''), 10)
+  return {
+    id: item.id,
+    target: {
+      artifactId: '',
+      selector: {
+        start: Number.isSafeInteger(start) && start > 0 ? start : 1,
+        exact: typeof item.quote === 'string' ? item.quote : '',
+        prefix: '',
+        suffix: '',
+      },
+    },
+    body: {
+      type: LEGACY_TYPE_OF_KIND[item.kind] ?? '评',
+      value: typeof item.text === 'string' ? item.text : '',
+      created: typeof item.createdAt === 'string' ? item.createdAt : '',
+      creator: 'legacy',
+    },
+    resolved: item.resolved === true,
+  }
+}
 
 export function episodeFileOf(cwd) {
   return join(cwd, '.studio', 'episode.json')
@@ -47,6 +79,8 @@ export function validateEpisode(value) {
         if (typeof row.section !== 'string') errors.push(`${at}.section 必须是文本`)
         if (typeof row.voice !== 'string') errors.push(`${at}.voice 必须是文本`)
         if (typeof row.visual !== 'string') errors.push(`${at}.visual 必须是文本`)
+        // 第四列「分镜」可选（S11/M1 script-blocks 捕获），存在时须为文本
+        if (row.storyboard !== undefined && typeof row.storyboard !== 'string') errors.push(`${at}.storyboard 必须是文本`)
       })
     }
   }
@@ -68,6 +102,8 @@ export function validateEpisode(value) {
   if (!Array.isArray(value.annotations)) {
     errors.push('annotations 必须是数组')
   } else {
+    // S11/M1 批注域：W3C Web Annotation 形状——{ id, target:{artifactId, selector:{start,exact,prefix,suffix}}, body:{type,value,created,creator}, resolved }
+    // artifactId 空串=本期逐字稿；非空须指向 episode.artifacts 的产物 id（写入端点另做存在性校验）。
     value.annotations.forEach((item, index) => {
       const at = `annotations[${index}]`
       if (item === null || typeof item !== 'object' || Array.isArray(item)) {
@@ -75,12 +111,31 @@ export function validateEpisode(value) {
         return
       }
       if (typeof item.id !== 'string' || item.id.trim() === '') errors.push(`${at}.id 不能为空`)
-      if (typeof item.rxx !== 'string' || item.rxx.trim() === '') errors.push(`${at}.rxx 不能为空`)
-      if (!ANNOTATION_KINDS.includes(item.kind)) errors.push(`${at}.kind 必须是 comment/replace/del/highlight 之一`)
-      if (typeof item.quote !== 'string') errors.push(`${at}.quote 必须是文本`)
-      if (typeof item.text !== 'string') errors.push(`${at}.text 必须是文本`)
+      const target = item.target
+      if (target === null || typeof target !== 'object' || Array.isArray(target)) {
+        errors.push(`${at}.target 必须是对象`)
+      } else {
+        if (typeof target.artifactId !== 'string') errors.push(`${at}.target.artifactId 必须是文本`)
+        const selector = target.selector
+        if (selector === null || typeof selector !== 'object' || Array.isArray(selector)) {
+          errors.push(`${at}.target.selector 必须是对象`)
+        } else {
+          if (!Number.isSafeInteger(selector.start) || selector.start < 1) errors.push(`${at}.target.selector.start 必须是正整数（句号）`)
+          if (typeof selector.exact !== 'string') errors.push(`${at}.target.selector.exact 必须是文本`)
+          if (typeof selector.prefix !== 'string') errors.push(`${at}.target.selector.prefix 必须是文本`)
+          if (typeof selector.suffix !== 'string') errors.push(`${at}.target.selector.suffix 必须是文本`)
+        }
+      }
+      const body = item.body
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        errors.push(`${at}.body 必须是对象`)
+      } else {
+        if (!ANNOTATION_TYPES.includes(body.type)) errors.push(`${at}.body.type 必须是 删/换/评/亮 之一`)
+        if (typeof body.value !== 'string') errors.push(`${at}.body.value 必须是文本`)
+        if (typeof body.created !== 'string' || body.created.trim() === '') errors.push(`${at}.body.created 不能为空`)
+        if (typeof body.creator !== 'string' || body.creator.trim() === '') errors.push(`${at}.body.creator 不能为空`)
+      }
       if (typeof item.resolved !== 'boolean') errors.push(`${at}.resolved 必须是布尔值`)
-      if (typeof item.createdAt !== 'string' || item.createdAt.trim() === '') errors.push(`${at}.createdAt 不能为空`)
     })
   }
   if (value.conversations !== undefined && value.conversations !== null) {
@@ -243,6 +298,8 @@ export async function loadEpisode(file) {
   } catch (error) {
     throw new InputError(`episode.json 不是有效 JSON：${error.message}`)
   }
+  // 旧扁平批注原位升级为 W3C 形状（写回时自然落新形状）；非数组保持原样交给校验报错
+  if (Array.isArray(parsed.annotations)) parsed.annotations = parsed.annotations.map(normalizeAnnotation)
   const errors = validateEpisode(parsed)
   if (errors.length > 0) throw new InputError(`episode.json 校验失败：\n${errors.join('\n')}`)
   return parsed

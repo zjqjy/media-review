@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 const BADGE_CLS = { 便签: 'sticky', 文本: 'text', 镜头: 'shot', 成品段: 'deliverable', 素材: 'asset', 容器: 'group', 上轮输出: 'artifact' }
 const badgeCls = kind => `ipg-${BADGE_CLS[kind] ?? 'text'}`
 
-function InputOverview({ overview, notes, onNote }) {
+function InputOverview({ overview, viewOnly = false, notes, onNote }) {
   const wires = overview.perInput ?? []
   return (
     <div className="ipg-cols">
@@ -18,6 +18,7 @@ function InputOverview({ overview, notes, onNote }) {
           className="ipg-instruction"
           value={overview.instruction}
           placeholder="（无指令，仅按连线素材处理）"
+          readOnly={viewOnly}
           onChange={event => overview.onInstruction(event.target.value)}
         />
         <div className="ipg-label">技能 / 预设</div>
@@ -56,6 +57,7 @@ function InputOverview({ overview, notes, onNote }) {
                 className="ipg-note-input"
                 value={typeof item.edgeId === 'string' ? notes[item.edgeId] ?? '' : ''}
                 placeholder="（空=沿用总要求）"
+                readOnly={viewOnly}
                 onChange={event => onNote(item.edgeId, event.target.value)}
               />
             </div>
@@ -66,6 +68,8 @@ function InputOverview({ overview, notes, onNote }) {
   )
 }
 
+// 发送前 prompt 预览（S11/M3 扩展只读态）：onSend 缺省=只看不发（查看输入全貌）——
+// 文本/指令/本路要求全部只读，动作区只剩「关闭」。
 export function PromptPreviewPanel({ initialText, overview = null, onSend, onCancel }) {
   const [text, setText] = useState(initialText)
   const [instruction, setInstruction] = useState(overview?.instruction ?? '')
@@ -117,21 +121,32 @@ export function PromptPreviewPanel({ initialText, overview = null, onSend, onCan
   }
 
   const isOverview = overview !== null
+  const viewOnly = typeof onSend !== 'function'
   return createPortal(
     <div className={isOverview ? 'prompt-preview ipg' : 'prompt-preview'}>
-      <div className="prompt-preview-title">{isOverview ? '发送预览 · 输入全貌' : '发送预览（可直接编辑）'}</div>
+      <div className="prompt-preview-title">{isOverview
+        ? (viewOnly ? '输入全貌（只读，不发送）' : '发送预览 · 输入全貌')
+        : '发送预览（可直接编辑）'}</div>
       {isOverview ? (
         <>
-          <div className="ipg-hint">左栏=指令与连线清单，右栏=每路连线实际内容（可写本路要求）；发送=总要求+每路要求+素材组装结果</div>
-          <InputOverview overview={{ ...overview, instruction, onInstruction: setInstruction }} notes={notes} onNote={editNote} />
+          <div className="ipg-hint">{viewOnly
+            ? '只读预览：左栏=指令与连线清单，右栏=每路连线实际内容（不会发送）'
+            : '左栏=指令与连线清单，右栏=每路连线实际内容（可写本路要求）；发送=总要求+每路要求+素材组装结果'}</div>
+          <InputOverview overview={{ ...overview, instruction, onInstruction: setInstruction }} viewOnly={viewOnly} notes={notes} onNote={editNote} />
         </>
       ) : (
-        <textarea ref={areaRef} className="prompt-preview-text" value={text} onChange={event => setText(event.target.value)} />
+        <textarea ref={areaRef} className="prompt-preview-text" value={text} readOnly={viewOnly} onChange={event => setText(event.target.value)} />
       )}
       {error !== null ? <p className="prompt-preview-error">{error}</p> : null}
       <div className="prompt-preview-actions">
-        <button type="button" className="prompt-send" disabled={busy} onClick={send}>{busy ? '发送中…' : '发送'}</button>
-        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>取消</button>
+        {viewOnly ? (
+          <button type="button" className="ghost" onClick={onCancel}>关闭</button>
+        ) : (
+          <>
+            <button type="button" className="prompt-send" disabled={busy} onClick={send}>{busy ? '发送中…' : '发送'}</button>
+            <button type="button" className="ghost" disabled={busy} onClick={onCancel}>取消</button>
+          </>
+        )}
       </div>
     </div>,
     document.body,

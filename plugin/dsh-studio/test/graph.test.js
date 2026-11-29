@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, selectDeletable } from '../client/src/graph.js'
+import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable } from '../client/src/graph.js'
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
 
@@ -254,6 +254,99 @@ test('lineageEdgeKeysToDrop：origin 缺省时取「连到新产物的 AI 节点
   )
 })
 
+test('graph：ai 节点 clonedFrom（挂回副本标记）round-trip', () => {
+  const canvas = {
+    nodes: {
+      ai1: { kind: 'ai', instruction: '拆稿', conversation: 'conv1', clonedFrom: 'ai2', x: 1, y: 2 },
+      ai2: { kind: 'ai', instruction: '', x: 3, y: 4 },
+    },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  assert.equal(nodes.find(node => node.id === 'ai1').data.clonedFrom, 'ai2')
+  assert.equal(nodes.find(node => node.id === 'ai2').data.clonedFrom, undefined, '非副本无标记')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(back.nodes.ai1.clonedFrom, 'ai2')
+  assert.equal('clonedFrom' in back.nodes.ai2, false, '非副本落盘不残留')
+})
+
+test('hangBackSourceOf：origin.nodeId 主链路；原 AI 已删走连线兜底；全缺回空（置灰路径）', () => {
+  const artifacts = [
+    { id: 'v1', rel: '02_AI产出/t1/v1.md', origin: { nodeId: 'ai1', session: '' } },
+    { id: 'v2', rel: '02_AI产出/t2/v2.md', origin: { nodeId: 'ai9', session: '' } }, // ai9 已删
+    { id: 'v3', rel: '02_AI产出/t3/v3.md' }, // 无 origin 登记
+  ]
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'ai2', type: 'ai', data: {} },
+    { id: 'n1', type: 'artifact', data: { rel: '02_AI产出/t1/v1.md' } },
+    { id: 'n2', type: 'artifact', data: { rel: '02_AI产出/t2/v2.md' } },
+    { id: 'n3', type: 'artifact', data: { rel: '02_AI产出/t3/v3.md' } },
+  ]
+  const edges = [
+    { id: 'e1', source: 'ai1', target: 'n1' },
+    { id: 'e2', source: 'ai2', target: 'n2' },
+    { id: 'e3', source: 'n1', target: 'ai2' }, // 输入方向（产物→AI）不作为来源
+  ]
+  assert.equal(hangBackSourceOf(nodes[2], { artifacts, nodes, edges }), 'ai1', 'origin 命中现存 AI')
+  assert.equal(hangBackSourceOf(nodes[3], { artifacts, nodes, edges }), 'ai2', 'origin AI 已删 → 画布连线兜底')
+  assert.equal(hangBackSourceOf(nodes[4], { artifacts, nodes, edges }), '', '无 origin/连线 → 置灰路径')
+  assert.equal(
+    hangBackSourceOf(nodes[4], { artifacts, nodes, edges: [], lastSourceNodeId: 'ai1' }),
+    'ai1',
+    'last-source 登记兜底（host 内存链路）',
+  )
+  assert.equal(hangBackSourceOf(nodes[2], { artifacts, nodes, edges, lastSourceNodeId: 'ai2' }), 'ai1', 'origin 优先于 last-source')
+})
+
+test('hangBackSourceOf：origin 优先于连线与 last-source；非 AI 的 origin 不认', () => {
+  const artifacts = [
+    { id: 'v1', rel: 'r1', origin: { nodeId: 'ai1', session: '' } },
+    { id: 'v2', rel: 'r2', origin: { nodeId: 'sticky1', session: '' } }, // origin 非 AI 结点
+  ]
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'ai2', type: 'ai', data: {} },
+    { id: 'sticky1', type: 'sticky', data: {} },
+    { id: 'n1', type: 'artifact', data: { rel: 'r1' } },
+    { id: 'n2', type: 'artifact', data: { rel: 'r2' } },
+  ]
+  const edges = [{ id: 'e', source: 'ai2', target: 'n1' }]
+  assert.equal(hangBackSourceOf(nodes[3], { artifacts, nodes, edges, lastSourceNodeId: 'ai2' }), 'ai1', 'origin 最优先')
+  assert.equal(hangBackSourceOf(nodes[4], { artifacts, nodes, edges: [], lastSourceNodeId: 'ai1' }), 'ai1', 'origin 非 AI → last-source 兜底')
+})
+
+test('hangBackSourceOf：镜头卡无 rel 无 origin，走连线/last-source 两级', () => {
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'R01', type: 'shot', data: { rxx: 'R01' } },
+  ]
+  assert.equal(hangBackSourceOf(nodes[1], { nodes, edges: [{ source: 'ai1', target: 'R01' }] }), 'ai1')
+  assert.equal(hangBackSourceOf(nodes[1], { nodes, edges: [], lastSourceNodeId: 'ai1' }), 'ai1')
+  assert.equal(hangBackSourceOf(nodes[1], { nodes, edges: [] }), '', '两级都缺 → 置灰')
+})
+
+test('planNodeRightOf：副本 AI 落产物右侧一列（输出列向右生长），碰撞 28px 下移', () => {
+  const artifact = { id: 'n1', type: 'artifact', position: { x: 420, y: 100 } }
+  assert.deepEqual(planNodeRightOf([artifact], artifact), { x: 740, y: 100 }, '产物右缘 260 + 列距 60，同行起')
+  assert.deepEqual(planNodeRightOf([], artifact), { x: 740, y: 100 }, '空画布同口径')
+  const blocker = { id: 'ai9', type: 'ai', position: { x: 740, y: 100 } }
+  const planned = planNodeRightOf([artifact, blocker], artifact)
+  assert.equal(planned.x, 740)
+  assert.equal(planned.y > 100, true, '与既有节点同行碰撞则步进下移')
+})
+
+test('P19 planNodeRightOf：容器内产物按绝对坐标落位，副本不再软飞', () => {
+  // 产物在容器内：position 是相对父组的（20,60），容器在 (900,500)
+  const group = { id: 'g1', type: 'group', position: { x: 900, y: 500 } }
+  const contained = { id: 'n1', type: 'artifact', position: { x: 20, y: 60 }, parentId: 'g1', data: {} }
+  const planned = planNodeRightOf([group, contained], contained)
+  // 绝对位 = (920, 560)；右侧一列 = 920 + artifact 宽 260 + 列距 60
+  assert.deepEqual(planned, { x: 920 + 260 + 60, y: 560 })
+})
+
 test('graph：边注 note 在 deriveFlow/flowToCanvas 双向往返（C1.4）', () => {
   const canvas = {
     nodes: { s1: { kind: 'sticky', text: '', x: 0, y: 0 }, ai1: { kind: 'ai', x: 100, y: 100 } },
@@ -277,4 +370,45 @@ test('graph：边注 note 在 deriveFlow/flowToCanvas 双向往返（C1.4）', (
     {},
   )
   assert.equal('note' in plain.edges[0], false, '无 note 不写字段')
+})
+
+test('graph：锁定/颜色标签/折叠 round-trip（S11/M3）——锁定不可拖且删除被挡', () => {
+  const canvas = {
+    nodes: {
+      s1: { kind: 'sticky', text: '上锁', x: 1, y: 2, locked: true, tint: '#e05a5a', collapsed: true },
+      s2: { kind: 'sticky', text: '自由', x: 3, y: 4 },
+      ai1: { kind: 'ai', instruction: '', x: 5, y: 6, agentPreset: 'ptc' },
+    },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const locked = nodes.find(node => node.id === 's1')
+  assert.equal(locked.data.locked, true)
+  assert.equal(locked.data.tint, '#e05a5a')
+  assert.equal(locked.data.collapsed, true)
+  assert.equal(locked.draggable, false, '锁定卡不可拖')
+  const free = nodes.find(node => node.id === 's2')
+  assert.equal('locked' in free.data, false, '非锁定不写字段')
+  assert.equal(free.draggable, undefined, '未锁定不关拖动')
+  const ai = nodes.find(node => node.id === 'ai1')
+  assert.equal(ai.data.agentPreset, 'ptc', 'AI 预设上卡')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(back.nodes.s1.locked, true)
+  assert.equal(back.nodes.s1.tint, '#e05a5a')
+  assert.equal(back.nodes.s1.collapsed, true)
+  assert.equal(back.nodes.ai1.agentPreset, 'ptc')
+  assert.equal('locked' in back.nodes.s2, false, '清空/无标记落盘不残留')
+  assert.equal('agentPreset' in back.nodes.s2, false)
+})
+
+test('selectDeletable：锁定卡挡回（S11/M3 锁定=不可拖不可删）', () => {
+  const nodes = [
+    { id: 's1', type: 'sticky', data: { locked: true } },
+    { id: 's2', type: 'sticky', data: {} },
+    { id: 'ai1', type: 'ai', data: { locked: true } },
+    { id: 'ai2', type: 'ai', data: {} },
+  ]
+  assert.deepEqual(selectDeletable(nodes).map(node => node.id), ['s2', 'ai2'])
 })

@@ -1,12 +1,13 @@
 import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, realpath, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
 import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
-import { parseScriptMd } from './lib/script_md.js'
+import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/script_md.js'
+import { lineDiff } from './lib/diff.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
 import { writeFile } from 'node:fs/promises'
@@ -388,6 +389,39 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body))
 }
 
+// ── S11/M1 批注域公共小件：按目标出句块 ──
+// artifactId 空串 = 本期逐字稿（script.rows + 脚本卡 design 作分镜列）；
+// 非空 = episode.artifacts 里的 text/transcript 产物（读盘解析，分镜列取 md 第四列）。
+// 产物文件与 /studio/api/file 同款围栏：必须在项目目录内。
+async function blocksForTarget(store, dir, artifactId) {
+  const episode = await store.read()
+  if (artifactId === '') {
+    return {
+      title: episode.title,
+      blocks: scriptBlocksFromRows(episode.script.rows, row => episode.cards?.[row.no]?.design ?? ''),
+    }
+  }
+  const entry = (Array.isArray(episode.artifacts) ? episode.artifacts : []).find(item => item?.id === artifactId)
+  if (entry === undefined) throw new NotFoundError(`产物不存在：${artifactId}`)
+  const rel = typeof entry.rel === 'string' ? entry.rel : ''
+  if (rel === '') throw new InputError(`产物缺少文件路径：${artifactId}`)
+  const baseReal = await realpath(dir)
+  const targetReal = await realpath(join(dir, rel)).catch(error => {
+    if (error?.code === 'ENOENT') throw new NotFoundError(`产物文件不存在：${rel}`)
+    throw error
+  })
+  if (targetReal !== baseReal && !targetReal.startsWith(baseReal + sep)) {
+    const forbidden = new InputError('路径越出项目目录，已拒绝')
+    forbidden.status = 403
+    throw forbidden
+  }
+  const text = await readFile(targetReal, 'utf8')
+  return {
+    title: typeof entry.title === 'string' && entry.title !== '' ? entry.title : artifactId,
+    blocks: scriptBlocksFromMd(text, row => row.storyboard ?? ''),
+  }
+}
+
 async function readJson(req) {
   const chunks = []
   let length = 0
@@ -401,6 +435,42 @@ async function readJson(req) {
   } catch {
     throw new InputError('请求不是有效 JSON')
   }
+}
+
+// ── S11/M3 右键菜单 host 端点公共小件 ──
+
+// 路径同判：Windows 不区分大小写，其余平台精确比较
+function samePath(x, y) {
+  const a = resolve(x)
+  const b = resolve(y)
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+// 产物文件物理路径（围栏同 /studio/api/file：realpath 后必须落在项目目录内）。
+// diff-artifacts / rollback-artifact 共用；产物缺文件给 NotFound。
+async function readArtifactFileReal(dir, entry, artifactId) {
+  const rel = typeof entry?.rel === 'string' ? entry.rel : ''
+  if (rel === '') throw new InputError(`产物缺少文件路径：${artifactId}`)
+  const baseReal = await realpath(dir)
+  const targetReal = await realpath(join(dir, rel)).catch(error => {
+    if (error?.code === 'ENOENT') throw new NotFoundError(`产物文件不存在：${rel}`)
+    throw error
+  })
+  if (targetReal !== baseReal && !targetReal.startsWith(baseReal + sep)) {
+    const forbidden = new InputError('路径越出项目目录，已拒绝')
+    forbidden.status = 403
+    throw forbidden
+  }
+  return targetReal
+}
+
+// 系统打开（Electron shell）：DSH 主进程内动态 import（pick_file 同款）；宿主不可用给 503。
+async function openInShell(abs) {
+  const electronModule = await import('electron').catch(() => null)
+  const shell = (electronModule?.default ?? electronModule)?.shell
+  if (shell?.openPath === undefined) throw new UnavailableError('当前宿主不支持在系统中打开文件')
+  const message = await shell.openPath(abs)
+  if (typeof message === 'string' && message !== '') throw new NotFoundError(`系统打开失败：${message}`)
 }
 
 export function apply(ctx) {
@@ -443,6 +513,34 @@ export function apply(ctx) {
   const cwdFrom = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
     ? assertProjectDir(explicit)
     : resolveCwd())
+
+  // S11/M3 open-path 登记校验：绝对路径必须来自三类登记之一——
+  // ① episode.artifacts[].rel ② 画布 artifact 节点 rel ③ 画布 asset 节点 path（素材可存项目外绝对路径）。
+  // 未登记一律 403（shell 只开登记过的文件，防任意路径探测）。
+  const registeredAbsPathOf = async (dir, requested) => {
+    if (typeof requested !== 'string' || requested.trim() === '') {
+      throw new InputError('缺少 path 参数（已登记文件的绝对路径）')
+    }
+    const store = storeFor(dir)
+    const episode = await store.read()
+    const canvas = await store.readCanvas()
+    const allowed = []
+    for (const item of Array.isArray(episode.artifacts) ? episode.artifacts : []) {
+      if (typeof item?.rel === 'string' && item.rel !== '') allowed.push(join(dir, item.rel))
+    }
+    for (const node of Object.values(canvas.nodes ?? {})) {
+      if (node === null || typeof node !== 'object') continue
+      if (node.kind === 'artifact' && typeof node.rel === 'string' && node.rel !== '') allowed.push(join(dir, node.rel))
+      if (node.kind === 'asset' && typeof node.path === 'string' && node.path !== '') allowed.push(node.path)
+    }
+    const hit = allowed.find(path => samePath(path, requested.trim()))
+    if (hit === undefined) {
+      const forbidden = new InputError('路径未登记（只允许打开产物/素材登记过的文件），已拒绝')
+      forbidden.status = 403
+      throw forbidden
+    }
+    return resolve(hit)
+  }
 
   const infoHandler = (_req, res) => {
     sendJson(res, 200, PLUGIN_INFO)
@@ -493,6 +591,12 @@ export function apply(ctx) {
         if (nodeId === '') throw new InputError('nodeId 缺少：处理发起元素 id')
         rememberSource(dir, typeof body?.sessionId === 'string' ? body.sessionId : '', nodeId)
         return sendJson(res, 200, { ok: true })
+      }
+      if (path === '/studio/api/last-source' && req.method === 'GET') {
+        // 只读：该 cwd 最近一次处理发起元素（S11/M2 挂回菜单找「原 AI」的兜底链路；内存登记，重启即空）
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const latest = latestSourceOf(dir)
+        return sendJson(res, 200, { ok: true, nodeId: typeof latest?.nodeId === 'string' ? latest.nodeId : '', at: latest?.at ?? null })
       }
       if (path === '/studio/api/conversations' && req.method === 'POST') {
         const body = await readJson(req)
@@ -550,12 +654,92 @@ export function apply(ctx) {
         const episode = await store.write(current.rev, ep => { ep.session = session })
         return sendJson(res, 200, { ok: true, episode })
       }
+      if (path === '/studio/api/annotations' && req.method === 'GET') {
+        // 只读：rev + 全量批注（浮层打开时对齐最新乐观 rev）
+        const episode = await storeFor(await cwdFrom(url.searchParams.get('cwd'))).read()
+        return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
+      }
       if (path === '/studio/api/annotations' && req.method === 'PUT') {
         const body = await readJson(req)
         const episode = await storeFor(await cwdFrom(body?.cwd)).write(body?.rev, ep => {
           ep.annotations = body?.annotations
         })
         return sendJson(res, 200, episode)
+      }
+      if (path === '/studio/api/annotations' && req.method === 'POST') {
+        // 增：单条创建（409=乐观 rev 冲突）。锚定三件套（exact/prefix/suffix）由 host 按句块补齐——
+        // client 只给句号 start，hash 口径不分散到两端；client 已给 exact 时保留（引文回落凭据优先）。
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const store = storeFor(dir)
+        const raw = body?.annotation
+        if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new InputError('annotation 必须是对象')
+        const artifactId = typeof raw?.target?.artifactId === 'string' ? raw.target.artifactId : ''
+        const requestedStart = raw?.target?.selector?.start
+        if (!Number.isSafeInteger(requestedStart) || requestedStart < 1) {
+          throw new InputError('target.selector.start 必须是正整数（句号）')
+        }
+        const { title, blocks } = await blocksForTarget(store, dir, artifactId)
+        const block = blocks[requestedStart - 1] ?? null
+        if (block === null) {
+          throw new InputError(`句号越界：start=${requestedStart}，${title} 共 ${blocks.length} 句`)
+        }
+        const rawExact = raw?.target?.selector?.exact
+        const annotation = {
+          id: typeof raw?.id === 'string' && raw.id.trim() !== ''
+            ? raw.id.trim()
+            : `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+          target: {
+            artifactId,
+            selector: {
+              start: block.start,
+              exact: typeof rawExact === 'string' && rawExact !== '' ? rawExact : block.exact,
+              prefix: block.prefix,
+              suffix: block.suffix,
+            },
+          },
+          body: {
+            type: raw?.body?.type,
+            value: typeof raw?.body?.value === 'string' ? raw.body.value : '',
+            created: typeof raw?.body?.created === 'string' && raw.body.created.trim() !== ''
+              ? raw.body.created
+              : new Date().toISOString(),
+            creator: typeof raw?.body?.creator === 'string' && raw.body.creator.trim() !== '' ? raw.body.creator : 'human',
+          },
+          resolved: raw?.resolved === true,
+        }
+        // 乐观 rev：比对 client 提交的 rev 与盘上最新 rev（不匹配 store.write 抛 ConflictError → 409）
+        const episode = await store.write(body?.rev, ep => {
+          if (!Array.isArray(ep.annotations)) ep.annotations = []
+          if (artifactId !== '' && (Array.isArray(ep.artifacts) ? ep.artifacts : []).some(item => item?.id === artifactId) === false) {
+            throw new InputError(`target.artifactId 不存在：${artifactId}`)
+          }
+          if (ep.annotations.some(item => item?.id === annotation.id)) throw new ConflictError(`批注 id 重复：${annotation.id}`)
+          ep.annotations.push(annotation)
+        })
+        return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
+      }
+      if (path === '/studio/api/annotations' && req.method === 'DELETE') {
+        // 删：单条移除（改/解决走 PUT 全量，client 持最新列表）
+        const body = await readJson(req)
+        const store = storeFor(await cwdFrom(body?.cwd))
+        const id = typeof body?.id === 'string' ? body.id.trim() : ''
+        if (id === '') throw new InputError('缺少 id 参数（要删除的批注 id）')
+        // 乐观 rev：比对 client 提交的 rev 与盘上最新 rev（不匹配 store.write 抛 ConflictError → 409）
+        const episode = await store.write(body?.rev, ep => {
+          const list = Array.isArray(ep.annotations) ? ep.annotations : []
+          const next = list.filter(item => item?.id !== id)
+          if (next.length === list.length) throw new NotFoundError(`批注不存在：${id}`)
+          ep.annotations = next
+        })
+        return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
+      }
+      if (path === '/studio/api/script-blocks' && req.method === 'GET') {
+        // 只读句块：artifact 缺省=本期逐字稿；artifact=<产物 id>=产物稿（浮层逐句批注数据源）
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const artifactId = (url.searchParams.get('artifact') ?? '').trim()
+        const { title, blocks } = await blocksForTarget(storeFor(dir), dir, artifactId)
+        return sendJson(res, 200, { ok: true, artifactId, title, total: blocks.length, blocks })
       }
       if (path === '/studio/api/canvas' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).readCanvas())
@@ -603,6 +787,96 @@ export function apply(ctx) {
         }
         await copyFile(src, target)
         return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/外部导入/${basename(target)}` })
+      }
+      // ── S11/M3 右键菜单 host 端点 ──
+      // 在系统中打开：client 先算出登记绝对路径，host 复核登记 + 围栏后交 Electron shell。
+      if (path === '/studio/api/open-path' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const abs = await registeredAbsPathOf(dir, body?.path)
+        await stat(abs).catch(error => {
+          if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${abs}`)
+          throw error
+        })
+        await openInShell(abs)
+        return sendJson(res, 200, { ok: true, path: abs })
+      }
+      // 与上一版对比：两个产物 id → 行级 diff 行块（rows=[{type:'same'|'add'|'del', text, a?, b?}]）
+      if (path === '/studio/api/diff-artifacts' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const episode = await storeFor(dir).read()
+        const artifactById = id => (Array.isArray(episode.artifacts) ? episode.artifacts : []).find(item => item?.id === id)
+        const baseId = (url.searchParams.get('base') ?? '').trim()
+        const targetId = (url.searchParams.get('target') ?? '').trim()
+        const base = artifactById(baseId)
+        const target = artifactById(targetId)
+        if (base === undefined) throw new NotFoundError(`产物不存在：${baseId}`)
+        if (target === undefined) throw new NotFoundError(`产物不存在：${targetId}`)
+        const baseReal = await readArtifactFileReal(dir, base, baseId)
+        const targetReal = await readArtifactFileReal(dir, target, targetId)
+        const [baseText, targetText] = await Promise.all([readFile(baseReal, 'utf8'), readFile(targetReal, 'utf8')])
+        return sendJson(res, 200, {
+          ok: true,
+          base: { id: base.id, title: base.title, rel: base.rel },
+          target: { id: target.id, title: target.title, rel: target.rel },
+          rows: lineDiff(baseText, targetText),
+        })
+      }
+      // 回滚此版本：以上一版文件内容追加新版本副本（append-only，旧条目一律不删不改），
+      // 新条目 derivedFrom 记被回滚卡（谱系保持线性 v1→v2→v3），画布自动落卡到被回滚卡正下方（不连线）。
+      if (path === '/studio/api/rollback-artifact' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const store = storeFor(dir)
+        const current = await store.read()
+        const artifactId = typeof body?.artifactId === 'string' ? body.artifactId.trim() : ''
+        const entry = (Array.isArray(current.artifacts) ? current.artifacts : []).find(item => item?.id === artifactId)
+        if (entry === undefined) throw new NotFoundError(`产物不存在：${artifactId}`)
+        const parentId = typeof entry.derivedFrom === 'string' ? entry.derivedFrom : ''
+        const parent = parentId !== '' ? current.artifacts.find(item => item?.id === parentId) ?? null : null
+        if (parent === null) throw new InputError('该产物没有上一版（首版或无派生来源），无可回滚')
+        const parentReal = await readArtifactFileReal(dir, parent, parentId)
+        const turn = `t${Date.now().toString(36)}`
+        const taken = new Set(current.artifacts.map(item => item?.id))
+        let newId = `rb${Date.now().toString(36)}`
+        while (taken.has(newId)) newId = `rb${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`
+        const dot = parent.rel.lastIndexOf('.')
+        const ext = dot >= 0 ? parent.rel.slice(dot) : '.bin'
+        const rel = `${ARTIFACTS_ROOT}/${turn}/${newId}${ext}`
+        const title = typeof body?.title === 'string' && body.title.trim() !== '' ? body.title.trim() : `${parent.title}（回滚）`
+        await mkdir(join(dir, ARTIFACTS_ROOT, turn), { recursive: true })
+        await copyFile(parentReal, join(dir, rel))
+        const episode = await store.write(current.rev, ep => {
+          ep.artifacts.push({
+            id: newId,
+            kind: entry.kind,
+            title,
+            rel,
+            turn,
+            derivedFrom: entry.id,
+            origin: { nodeId: '', session: '' },
+            createdAt: new Date().toISOString(),
+          })
+        })
+        // 画布落位：被回滚卡正下方（planDerivedArtifactSlots 同款防撞），找不到卡（已删）就不落
+        const canvas = await store.readCanvas()
+        const clickedNodeId = Object.keys(canvas.nodes)
+          .find(id => canvas.nodes[id]?.kind === 'artifact' && canvas.nodes[id]?.rel === entry.rel) ?? ''
+        let nodeId = ''
+        if (clickedNodeId !== '') {
+          const { prefix, startSeq } = planArtifactNodes({ nodes: canvas.nodes, count: 1, sourceNodeId: clickedNodeId })
+          const [slot] = planDerivedArtifactSlots({ nodes: canvas.nodes, upstreamNode: canvas.nodes[clickedNodeId], count: 1 })
+          nodeId = `${prefix}${startSeq}`
+          const node = { kind: 'artifact', art: entry.kind, title, rel, ...slot }
+          if (typeof entry.mime === 'string' && entry.mime !== '') node.mime = entry.mime
+          await store.saveCanvas({ nodes: { ...canvas.nodes, [nodeId]: node } })
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          artifact: { id: newId, kind: entry.kind, title, rel, turn, derivedFrom: entry.id },
+          nodeId,
+          episode,
+        })
       }
       if (path === '/studio/api/file' && req.method === 'GET') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))

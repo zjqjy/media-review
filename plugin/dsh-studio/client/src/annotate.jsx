@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { KIND_LABEL } from './bridge.js'
+import { TYPE_TO_KIND } from './bridge.js'
 
+// 批注四件套（S11/M1 W3C 形状）：type 即中文类，顺序=删/换/评/亮（与阶段视图浮层一致）
 const KINDS = [
-  { kind: 'comment', label: '评', placeholder: '写下你的点评', requireText: true },
-  { kind: 'replace', label: '换', placeholder: '期望改法', requireText: true },
-  { kind: 'del', label: '删', placeholder: '删除理由（可空）', requireText: false },
-  { kind: 'highlight', label: '亮', placeholder: '强调说明（可空）', requireText: false },
+  { type: '删', placeholder: '删除理由（可空）', requireText: false },
+  { type: '换', placeholder: '期望改法', requireText: true },
+  { type: '评', placeholder: '写下你的点评', requireText: true },
+  { type: '亮', placeholder: '强调说明（可空）', requireText: false },
 ]
+const KIND_TITLE = { 删: '建议删除', 换: '建议替换', 评: '点评', 亮: '高亮强调' }
 
 const clamp = (value, max) => Math.min(Math.max(value, 8), Math.max(8, max))
 
@@ -43,11 +45,11 @@ export function AnnotationComposer({ anchor, onSubmit, onClose }) {
     if (kind !== null) inputRef.current?.focus()
   }, [kind])
 
-  const active = KINDS.find(item => item.kind === kind) ?? null
+  const active = KINDS.find(item => item.type === kind) ?? null
   const canConfirm = active !== null && (!active.requireText || text.trim() !== '')
   const confirm = () => {
     if (!canConfirm) return
-    onSubmit({ kind: active.kind, text: text.trim() })
+    onSubmit({ type: active.type, text: text.trim() })
   }
 
   const style = {
@@ -60,12 +62,12 @@ export function AnnotationComposer({ anchor, onSubmit, onClose }) {
         <div className="anno-bar">
           {KINDS.map(item => (
             <button
-              key={item.kind}
+              key={item.type}
               type="button"
-              className={`anno-kind anno-${item.kind}`}
-              title={{ comment: '点评', replace: '建议替换', del: '建议删除', highlight: '高亮强调' }[item.kind]}
-              onClick={() => setKind(item.kind)}
-            >{item.label}</button>
+              className={`anno-kind anno-${TYPE_TO_KIND[item.type]}`}
+              title={KIND_TITLE[item.type]}
+              onClick={() => setKind(item.type)}
+            >{item.type}</button>
           ))}
         </div>
       ) : (
@@ -87,13 +89,13 @@ export function AnnotationComposer({ anchor, onSubmit, onClose }) {
   )
 }
 
-// 批注列表面板：行内直接解决，已解决灰显不提供恢复。
+// 批注列表面板：行内直接解决，已解决灰显不提供恢复。（S11/M1 W3C 形状：chip=body.type，摘要=body.value）
 export function AnnotationListPanel({ anchor, annotations, onResolve, onClose }) {
   const boxRef = useRef(null)
   useDismiss(boxRef, onClose)
   const summary = item => {
-    const quote = item.quote.trim()
-    return quote !== '' ? `“${quote}” → ${item.text}` : item.text
+    const value = typeof item?.body?.value === 'string' ? item.body.value.trim() : ''
+    return value !== '' ? value : '（无说明）'
   }
   const style = {
     left: clamp(anchor.x, window.innerWidth - 316),
@@ -103,15 +105,18 @@ export function AnnotationListPanel({ anchor, annotations, onResolve, onClose })
     <div className="anno-composer anno-panel" style={style} ref={boxRef}>
       {annotations.length === 0
         ? <div className="anno-empty">无批注</div>
-        : annotations.map(item => (
-          <div key={item.id} className={`anno-row${item.resolved ? ' resolved' : ''}`}>
-            <span className={`anno-chip anno-${item.kind}`}>{KIND_LABEL[item.kind] ?? item.kind}</span>
-            <span className="anno-summary">{summary(item)}</span>
-            {item.resolved
-              ? <span className="anno-badge">已解决</span>
-              : <button type="button" className="anno-resolve" onClick={() => onResolve(item.id)}>✓ 解决</button>}
-          </div>
-        ))}
+        : annotations.map(item => {
+          const type = typeof item?.body?.type === 'string' ? item.body.type : '评'
+          return (
+            <div key={item.id} className={`anno-row${item.resolved ? ' resolved' : ''}`}>
+              <span className={`anno-chip anno-${TYPE_TO_KIND[type] ?? 'comment'}`}>{type}</span>
+              <span className="anno-summary">{summary(item)}</span>
+              {item.resolved
+                ? <span className="anno-badge">已解决</span>
+                : <button type="button" className="anno-resolve" onClick={() => onResolve(item.id)}>✓ 解决</button>}
+            </div>
+          )
+        })}
     </div>,
     document.body,
   )

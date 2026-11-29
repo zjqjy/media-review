@@ -1,0 +1,169 @@
+// ── S11/M3 右键菜单注册表（双菜单收敛为一套框架的核心） ──
+// 按元素类型（asset/artifact/shot/sticky/text/ai）+ 连线（edge）+ 空白处（pane）声明动作清单，
+// 一处声明、处处渲染：canvas.jsx 组装 env（元素状态 + presets），buildMenu(env) 解析出纯数据 items，
+// context-menu.jsx（StudioContextMenu）只管渲染与交互，动作派发由 canvas 的 actions 表承接。
+// 本模块是纯数据（不 import React/DOM），node 单测可直接断言 items。
+
+// DSH 内置 agent 预设的中文显示（bind-conversation 同源引用，实为工具呈现模式，与模型无关）
+export const PRESET_ZH = { standard: '标准(原生工具)', ptc: '代码透传模式', minimal: '精简', cordis: '完整框架' }
+
+// 颜色标签预设 6 色（染卡边）
+export const TINT_COLORS = ['#e05a5a', '#f59e0b', '#f5c85a', '#34c77b', '#5b8dff', '#a76cff']
+
+const labelOf = (item, env) => (typeof item.label === 'function' ? item.label(env) : item.label)
+const boolOf = (value, env) => (typeof value === 'function' ? value(env) === true : value === true)
+
+// ── 通用动作（所有元素） ──
+
+// 锁定/解锁：锁定=不可拖不可删（draggable:false + 删除类动作全量隐藏）
+const lockItem = {
+  id: 'toggle-lock',
+  label: env => (env.locked === true ? '解锁' : '锁定'),
+  title: env => (env.locked === true ? '解锁后恢复拖动与删除' : '锁定后不可拖动、不可删除'),
+}
+// 颜色标签：6 色轮换 + 清除（children 由菜单框架渲染成色板行）
+const tintItem = {
+  id: 'tint',
+  label: '颜色标签',
+  children: () => [
+    ...TINT_COLORS.map(color => ({ id: 'set-tint', swatch: color })),
+    { id: 'set-tint', label: '清除', value: '' },
+  ],
+}
+// 折叠卡片：收成小条，点小条展开（折叠态下本项变「展开卡片」，两条路都能回去）
+const collapseItem = {
+  id: 'toggle-collapse',
+  label: env => (env.collapsed === true ? '展开卡片' : '折叠卡片'),
+}
+// 在系统中打开 / 复制绝对路径：只有登记了文件路径的元素（素材/产物）才有意义
+const openPathItem = { id: 'open-path', label: '在系统中打开', when: env => env.hasPath === true, title: '用系统默认程序打开登记的文件' }
+const copyPathItem = { id: 'copy-path', label: '复制绝对路径', when: env => env.hasPath === true, title: '复制登记文件的绝对路径到剪贴板' }
+// 删除/复制：镜头卡由脚本管理不给；锁定卡「不出现删除」（权限收敛在注册表一处）
+const deleteItem = { id: 'delete', label: '删除', when: env => env.deletable === true && env.locked !== true }
+const duplicateItem = { id: 'duplicate', label: '复制', when: env => env.deletable === true }
+
+// ── 产物（artifact）专属 ──
+
+const sendToAiItem = { id: 'send-to-ai', label: '发给现有 AI…', title: '弹目标选择器：画布上任意 AI 卡，选中自动连线作输入' }
+const runWithSkillItem = {
+  id: 'run-with-skill',
+  label: '🔨 用技能处理…',
+  title: '选内置技能：自动建 AI 卡绑定该技能并连线本元素，输入可编辑后发送',
+}
+// 逐句批注 + 挂回双挂法（S11/M1/M2 既有动作迁入注册表，行为不变）
+const annotateItem = { id: 'annotate', label: '逐句批注', when: env => env.annotatable === true }
+const hangbackCopyItem = {
+  id: 'hangback-copy',
+  label: '挂回原 AI（复制副本）',
+  when: env => env.annotatable === true,
+  disabled: env => env.hangBackSourceId === '',
+  title: env => (env.hangBackSourceId === ''
+    ? '原 AI 已删除（或未找到），无法复制挂回；可改用「挂到新 AI」'
+    : `复制 ${env.hangBackSourceId}：继承技能/指令/会话绑定，同一会话续聊`),
+}
+const hangbackNewItem = {
+  id: 'hangback-new',
+  label: '挂到新 AI（新会话）',
+  when: env => env.annotatable === true,
+  title: '全新 AI 结点+新会话（可带 Agent 预设），同样自动连线本产物作输入',
+}
+// 与上一版对比：文本类产物专属，有上一版（derivedFrom）才可用
+const diffItem = {
+  id: 'diff-previous',
+  label: '与上一版对比',
+  when: env => env.isArtifact === true && env.isTextArt === true,
+  disabled: env => env.hasPreviousVersion !== true,
+  title: env => (env.hasPreviousVersion === true ? '与派生来源（上一版）做行级对比' : '没有上一版（首版或无派生来源）'),
+}
+// 回滚此版本：以上一版内容追加新版本副本（append-only，不删旧）
+const rollbackItem = {
+  id: 'rollback',
+  label: '回滚此版本',
+  when: env => env.isArtifact === true,
+  disabled: env => env.hasPreviousVersion !== true,
+  title: env => (env.hasPreviousVersion === true ? '以上一版内容追加新版本副本（旧版保留）' : '已是第一版（或无派生来源），无可回滚'),
+}
+// 容器：打包本卡（含当前多选）/ 移出所在容器
+const packItem = {
+  id: 'pack-container',
+  label: '打包成容器',
+  when: env => env.isArtifact === true && env.inContainer !== true,
+  title: '把本卡（连同当前多选）打成一个容器',
+}
+const unpackItem = { id: 'unpack-container', label: '移出容器', when: env => env.isArtifact === true && env.inContainer === true }
+
+// ── 便签（sticky）专属 ──
+
+const toAiInstructionItem = { id: 'to-ai-instruction', label: '转为 AI 指令', title: '便签文字填入选中 AI 卡的指令框（无选中则新建 AI 卡）' }
+const toWireNoteItem = { id: 'to-wire-note', label: '转为本路要求', title: '便签文字写入它连出的那条连线的边注' }
+
+// ── AI 卡专属 ──
+
+const bindItem = { id: 'bind-conversation', label: '绑定会话' }
+const openSessionItem = { id: 'open-session', label: '在会话中打开' }
+const rerunItem = { id: 'rerun-last', label: '重跑上一轮', title: '重发本卡最近一次 prompt（内存登记，刷新页面后需重新处理一次）' }
+const viewOverviewItem = { id: 'view-overview', label: '查看输入全貌', title: '只读预览将发送的组装内容，不发送' }
+// 切换预设：仅未绑定会话的 AI 卡可改（宿主限制：已绑定会话无改档 RPC，置灰）
+const switchPresetItem = {
+  id: 'switch-preset',
+  label: '切换预设',
+  disabled: env => env.bound === true,
+  title: env => (env.bound === true ? '已绑定会话：预设随会话固定，不可改档（宿主限制）' : '未绑定会话：选择新建会话时使用的 Agent 预设'),
+  children: env => [
+    { id: 'set-preset', label: '宿主默认', value: '' },
+    ...(Array.isArray(env.presets) ? env.presets.map(preset => ({
+      id: 'set-preset',
+      label: PRESET_ZH[preset?.id] ?? String(preset?.id ?? ''),
+      value: preset?.id,
+    })) : []),
+  ],
+}
+// 镜头卡提示项（原菜单禁用项迁入）
+const scriptManagedItem = { id: 'script-managed', label: '镜头卡由脚本管理', disabled: true }
+
+// ── 连线（edge） ──
+const EDGE_MENU = [
+  { id: 'edit-edge-note', label: '编辑边注', editor: true, title: '在下方输入框写本路要求（随画布持久化）' },
+  { id: 'delete-edge', label: '删除连线' },
+]
+
+// ── 空白处（pane） ──
+const PANE_MENU = [
+  { id: 'new-sticky', label: '新建便签' },
+  { id: 'new-text', label: '新建文本' },
+  { id: 'new-ai', label: '新建 AI 处理器' },
+]
+
+// 按元素类型的动作清单（顺序=菜单展示序：类型专属在前，通用在后）
+const NODE_MENUS = {
+  asset: [openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem],
+  shot: [annotateItem, hangbackCopyItem, hangbackNewItem, scriptManagedItem, lockItem, tintItem, collapseItem],
+  sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+  text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+  ai: [bindItem, openSessionItem, rerunItem, viewOverviewItem, switchPresetItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+}
+
+// buildMenu(env)：按类型取声明清单，解析 when/disabled/title/label/children → 纯数据 items。
+// env.kind：'node'（配 env.type）| 'edge' | 'pane'；未知类型回空清单（不渲染菜单）。
+export function buildMenu(env) {
+  const source = env === null || env === undefined
+    ? []
+    : env.kind === 'edge'
+      ? EDGE_MENU
+      : env.kind === 'pane'
+        ? PANE_MENU
+        : (NODE_MENUS[env.type] ?? [])
+  const items = []
+  for (const item of source) {
+    // when 未声明=恒显示；声明了才解析（缺省放行，别把无 when 的项全滤掉）
+    if (item.when !== undefined && boolOf(item.when, env) === false) continue
+    const resolved = { id: item.id, label: labelOf(item, env) }
+    if (item.editor === true) resolved.editor = true
+    if (boolOf(item.disabled, env)) resolved.disabled = true
+    if (item.title !== undefined) resolved.title = typeof item.title === 'function' ? item.title(env) : item.title
+    if (typeof item.children === 'function') resolved.children = item.children(env)
+    items.push(resolved)
+  }
+  return items
+}

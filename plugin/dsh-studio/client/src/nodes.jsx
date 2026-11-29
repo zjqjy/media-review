@@ -1,10 +1,9 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
-import { NodeContextMenu } from './context-menu.jsx'
-import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, relPathUnder } from './bridge.js'
+import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
@@ -18,9 +17,11 @@ function Ports({ hub = false }) {
   )
 }
 
-// hover 工具条：卡右上角删除按钮，走 deleteNodeById 节点墓碑（shot 卡受脚本管理，不挂也不可删）。
-function NodeBar({ id }) {
+// hover 工具条：卡右上角删除按钮，走 deleteNodeById 节点墓碑（shot 卡受脚本管理，不挂也不可删；
+// S11/M3 锁定卡不挂删除入口——与菜单注册表的「锁定卡不出现删除」同口径）。
+function NodeBar({ id, locked = false }) {
   const canvas = useContext(CanvasContext)
+  if (locked) return null
   return (
     <div className="node-bar">
       <button
@@ -33,21 +34,25 @@ function NodeBar({ id }) {
   )
 }
 
+// S11/M3 颜色标签：染卡边（覆盖各类型默认边色），无标签不注入样式
+const tintStyle = tint => (typeof tint === 'string' && tint !== '' ? { borderColor: tint } : undefined)
 
-// 右键菜单（C5.3）：节点卡 onContextMenu 打开，items 按卡类型组装（shot 卡禁用删除/复制）。
-function useNodeContextMenu(id, extraItems) {
+// S11/M3 折叠态小条：卡片收成一行标题，点击展开（走 patchNodeData，随画布持久化）。
+// 端口保留，折叠卡仍可连线。
+function CollapsedStrip({ id, label, tint, hub = false }) {
   const canvas = useContext(CanvasContext)
-  const [menu, setMenu] = useState(null)
-  const open = event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) }
-  const close = () => setMenu(null)
-  const items = useMemo(() => {
-    const base = [
-      { label: '复制节点', onClick: () => canvas?.addNodeCopy?.(id) },
-      { label: '删除节点', onClick: () => canvas?.deleteNodeById?.(id) },
-    ]
-    return [...(extraItems ?? []), ...base]
-  }, [canvas, id, extraItems])
-  return { open, close, menu, items }
+  return (
+    <div
+      className="node-card collapsed-card"
+      style={tintStyle(tint)}
+      title="点击展开"
+      onClick={() => canvas?.patchNodeData?.(id, { collapsed: false })}
+    >
+      <span className="collapsed-label nodrag">{label}</span>
+      <span className="collapsed-caret">▸</span>
+      <Ports hub={hub} />
+    </div>
+  )
 }
 
 const CHIP_ORDER = ['comment', 'replace', 'del', 'highlight']
@@ -69,15 +74,17 @@ function useSendState() {
   return [state, run]
 }
 
-export function ShotNode({ data }) {
+export function ShotNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const row = canvas?.rowsByNo?.[data.rxx] ?? null
   const card = canvas?.cards?.[data.rxx] ?? null
   const counts = canvas?.annoCounts?.[data.rxx] ?? {}
-  const annotations = (canvas?.annotations ?? []).filter(item => item.rxx === data.rxx)
+  const annotations = annotationsOfRxx(canvas?.annotations, data.rxx, canvas?.rowsByNo)
   const [composer, setComposer] = useState(null)
   const [panel, setPanel] = useState(null)
   const [sendState, runSend] = useSendState()
+  // S11/M3 折叠态：收成小条，点击展开
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={row?.no ?? data.rxx ?? '镜头'} tint={data.tint} />
 
   const onTextMouseUp = event => {
     const selection = window.getSelection()
@@ -88,18 +95,21 @@ export function ShotNode({ data }) {
       return
     }
     const rect = range.getBoundingClientRect()
-    setComposer({ x: rect.left, y: rect.bottom + 6, quote })
+    setComposer({ x: rect.left, y: rect.bottom + 6 })
   }
 
-  const submitComposer = ({ kind, text }) => {
+  // S11/M1 W3C 形状：卡片浮条批注锚定本期逐字稿（artifactId=''），host 按句号补 exact/prefix/suffix
+  const submitComposer = ({ type, text }) => {
+    const rowsList = Object.values(canvas?.rowsByNo ?? {})
+    const index = rowsList.findIndex(item => item?.no === data.rxx)
     const annotation = {
       id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      rxx: data.rxx,
-      kind,
-      quote: composer?.quote ?? '',
-      text,
+      target: {
+        artifactId: '',
+        selector: { start: index >= 0 ? index + 1 : 1, exact: '', prefix: '', suffix: '' },
+      },
+      body: { type, value: text, created: new Date().toISOString(), creator: 'human' },
       resolved: false,
-      createdAt: new Date().toISOString(),
     }
     setComposer(null)
     window.getSelection()?.removeAllRanges()
@@ -178,16 +188,13 @@ export function AiNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const inputs = canvas?.aiInputs?.[id] ?? 0
   const outputs = canvas?.aiOutputs?.[id] ?? []
+  // S11/M2 挂回副本标记：该卡复制自哪个 AI（继承技能/指令/会话）
+  const clonedFrom = typeof data?.clonedFrom === 'string' && data.clonedFrom !== '' ? data.clonedFrom : ''
   // 要求写在输入框或直接连上游素材（便签即要求）皆可，二者有其一即可处理。
   const runnable = (data.instruction ?? '').trim() !== '' || inputs > 0
   const [sendState, runSend] = useSendState()
   const conversation = (canvas?.conversations ?? []).find(item => item.id === data.conversation) ?? null
   const sessionId = conversation?.sessionId ?? null
-  const aiMenuExtra = useMemo(() => [
-    { label: '绑定会话', onClick: () => canvas?.openBindPanel?.(id) },
-    { label: '在会话中打开', onClick: () => canvas?.openSessionInWorkspace?.(sessionId) },
-  ], [canvas, id, sessionId])
-  const aiMenu = useNodeContextMenu(id, aiMenuExtra)
   const [drawerOpen, setDrawerOpen] = useState(false)
   // C2 迷你流：retain 快照节流拉取——抽屉关着挂 2s 轮询 tick（8s 节流），开着 10s 刷新
   const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollTick)
@@ -200,11 +207,16 @@ export function AiNode({ id, data }) {
         ? 'running'
         : flow?.failed === true ? 'failed' : 'idle'
   const statusInfo = CONV_STATUS[status]
+  // S11/M3 折叠态：收成小条，点击展开（必须放在全部 hooks 之后，避免折叠切换时 hooks 数量漂移）
+  if (data.collapsed === true) return <CollapsedStrip id={id} label="◆ AI 处理器" tint={data.tint} hub />
   return (
-    <div className="node-card ai-node" onContextMenu={aiMenu.open}>
-      <NodeBar id={id} />
+    <div className="node-card ai-node" style={tintStyle(data.tint)}>
+      <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
+        {clonedFrom !== '' ? (
+          <span className="ai-clone-from" title={`挂回副本：复制自 ${clonedFrom}（继承技能/指令/会话绑定）`}>复制自 {clonedFrom}</span>
+        ) : null}
         <span className="head-meta">{inputs} 路输入 · {outputs.length} 路输出</span>
       </div>
       <div className="conv-row">
@@ -284,7 +296,6 @@ export function AiNode({ id, data }) {
           onClose={() => setDrawerOpen(false)}
         />
       ) : null}
-      {aiMenu.menu ? <NodeContextMenu x={aiMenu.menu.x} y={aiMenu.menu.y} items={aiMenu.items} onClose={aiMenu.close} /> : null}
       <Ports hub />
     </div>
   )
@@ -317,12 +328,13 @@ export function UnknownNode({ data }) {
 }
 
 export function StickyNode({ id, data }) {
-  const stickyMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const text = typeof data?.text === 'string' ? data.text : ''
+  // S11/M3 折叠态：收成小条，点击展开
+  if (data.collapsed === true) return <CollapsedStrip id={id} label="便利贴" tint={data.tint} />
   return (
-    <div className="node-card sticky-node" onContextMenu={stickyMenu.open}>
-      <NodeBar id={id} />
+    <div className="node-card sticky-node" style={tintStyle(data.tint)}>
+      <NodeBar id={id} locked={data.locked === true} />
       <textarea
         className="sticky-text nodrag nowheel"
         value={text}
@@ -330,19 +342,19 @@ export function StickyNode({ id, data }) {
         onChange={event => canvas?.onNodeText?.(id, event.target.value.slice(0, 2000))}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
-      {stickyMenu.menu ? <NodeContextMenu x={stickyMenu.menu.x} y={stickyMenu.menu.y} items={stickyMenu.items} onClose={stickyMenu.close} /> : null}
       <Ports />
     </div>
   )
 }
 
 export function TextNode({ id, data }) {
-  const textMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const text = typeof data?.text === 'string' ? data.text : ''
+  // S11/M3 折叠态：收成小条，点击展开
+  if (data.collapsed === true) return <CollapsedStrip id={id} label="文本" tint={data.tint} />
   return (
-    <div className="node-card text-node" onContextMenu={textMenu.open}>
-      <NodeBar id={id} />
+    <div className="node-card text-node" style={tintStyle(data.tint)}>
+      <NodeBar id={id} locked={data.locked === true} />
       <textarea
         className="text-node-input nodrag nowheel"
         value={text}
@@ -350,7 +362,6 @@ export function TextNode({ id, data }) {
         onChange={event => canvas?.onNodeText?.(id, event.target.value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
-      {textMenu.menu ? <NodeContextMenu x={textMenu.menu.x} y={textMenu.menu.y} items={textMenu.items} onClose={textMenu.close} /> : null}
       <Ports />
     </div>
   )
@@ -359,7 +370,6 @@ export function TextNode({ id, data }) {
 // 素材节点（C8.1）：与产物节点同款预览形态——图片直显缩略/video 海报点击挂 controls/audio 条/文本弹预览浮层。
 // 素材路径是绝对路径：/studio/api/file 只收项目内相对路径，不在项目下（relPathUnder 为 null）保持路径卡。
 export function AssetNode({ id, data }) {
-  const assetMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const path = typeof data?.path === 'string' ? data.path : ''
   const base = path.split(/[\\/]/).pop() ?? path
@@ -377,9 +387,11 @@ export function AssetNode({ id, data }) {
     ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
     : ''
   const previewable = src !== '' && (isImage || isVideo || isAudio || isText)
+  // S11/M3 折叠态：收成小条，点击展开
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▤ 素材 · ${base || '未选择'}`} tint={data.tint} />
   return (
-    <div className="node-card asset-node" onContextMenu={assetMenu.open}>
-      <NodeBar id={id} />
+    <div className="node-card asset-node" style={tintStyle(data.tint)}>
+      <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="asset-title">▤ 素材</span>
         <span className="head-meta">{base || '未选择'}</span>
@@ -416,7 +428,6 @@ export function AssetNode({ id, data }) {
         onChange={event => canvas?.onAssetNote?.(id, event.target.value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
-      {assetMenu.menu ? <NodeContextMenu x={assetMenu.menu.x} y={assetMenu.menu.y} items={assetMenu.items} onClose={assetMenu.close} /> : null}
       <Ports />
     </div>
   )
@@ -564,8 +575,8 @@ function ArtifactFilePreview({ title, rel, absolutePath, onClose }) {
 
 // 产物节点形态：image 直显；video 首帧海报点击挂 controls；audio 条；text/transcript 点击弹预览；
 // file 等内嵌不了的类型弹「复制路径」浮层（T4 降级方案）；骨架失败态给重试（C7）。
+// S11/M3：逐句批注/挂回双挂法等菜单动作收敛进画布级注册表菜单（menu-registry），卡上不再挂菜单。
 export function ArtifactNode({ id, data }) {
-  const artMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const art = typeof data?.art === 'string' ? data.art : 'file'
   const rel = typeof data?.rel === 'string' ? data.rel : ''
@@ -599,9 +610,11 @@ export function ArtifactNode({ id, data }) {
     if (parent === undefined) return null
     return { v: versionOf(entry), pv: versionOf(parent), parentTitle: typeof parent.title === 'string' ? parent.title : '产物' }
   })()
+  // S11/M3 折叠态：收成小条，点击展开
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={title} tint={data.tint} />
   return (
-    <div className="node-card artifact-node" onContextMenu={artMenu.open}>
-      <NodeBar id={id} />
+    <div className="node-card artifact-node" style={tintStyle(data.tint)}>
+      <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="artifact-tag">{ART_LABEL[art] ?? '产物'}</span>
         <span className="artifact-title">{title}</span>
@@ -646,7 +659,6 @@ export function ArtifactNode({ id, data }) {
           onClose={() => setPreview(false)}
         />
       ) : null}
-      {artMenu.menu ? <NodeContextMenu x={artMenu.menu.x} y={artMenu.menu.y} items={artMenu.items} onClose={artMenu.close} /> : null}
       <Ports />
     </div>
   )
