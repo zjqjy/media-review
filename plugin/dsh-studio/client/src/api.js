@@ -110,6 +110,18 @@ export async function pickAsset() {
   return body
 }
 
+// 素材归档导入（A1）：把项目外选中的素材复制进项目 01_素材/外部导入/，返回项目内绝对/相对路径。
+export async function postImportAsset({ cwd, path }) {
+  const res = await fetch('/studio/api/import-asset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, path }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `素材导入失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function postImportScript({ cwd, mdPath, title }) {
   const res = await fetch('/studio/api/import-script', {
     method: 'POST',
@@ -119,4 +131,29 @@ export async function postImportScript({ cwd, mdPath, title }) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `逐字稿导入失败（HTTP ${res.status}）`)
   return body
+}
+
+// 读项目内文件全文（C1 文本素材全文内联）：host 只收项目内相对路径；超时/非 2xx 一律回 null，由调用方回退路径行。
+export async function fetchFileText(cwd, rel, timeoutMs = 3000) {
+  if (typeof cwd !== 'string' || cwd === '' || typeof rel !== 'string' || rel === '') return null
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(`/studio/api/file?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(rel)}`, { signal: controller.signal })
+    if (!res.ok) return null
+    return await res.text()
+  } catch { return null } finally {
+    clearTimeout(timer)
+  }
+}
+
+// 处理发起元素登记（C3 自动连线兜底）：处理发起前调用，host 记住 sessionId->nodeId。
+export async function postLastSource({ cwd, sessionId, nodeId }) {
+  try {
+    await fetch('/studio/api/last-source', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd, sessionId, nodeId }),
+    })
+  } catch { /* 登记失败不阻断处理；AI 显式传 sourceNodeId 仍是主路径 */ }
 }

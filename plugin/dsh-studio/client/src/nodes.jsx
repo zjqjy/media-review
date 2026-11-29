@@ -1,17 +1,53 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
-import { AnnotationComposer, AnnotationListPanel } from './annotate.jsx'
-import { KIND_LABEL } from './bridge.js'
+import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
+import { NodeContextMenu } from './context-menu.jsx'
+import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, relPathUnder } from './bridge.js'
+import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
 
-// 不分端口类型：loose 模式下左右把手都能起连线。
-function Ports() {
+// 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
+// 其余节点（sticky/text/asset/artifact 等）端口统一中性蓝——双向语义，不暗示方向。
+function Ports({ hub = false }) {
   return (
     <>
-      <Handle type="target" position={Position.Left} />
-      <Handle type="source" position={Position.Right} />
+      <Handle type="target" position={Position.Left} className={hub ? 'port-in' : 'port-any'} />
+      <Handle type="source" position={Position.Right} className={hub ? 'port-out' : 'port-any'} />
     </>
   )
+}
+
+// hover 工具条：卡右上角删除按钮，走 deleteNodeById 节点墓碑（shot 卡受脚本管理，不挂也不可删）。
+function NodeBar({ id }) {
+  const canvas = useContext(CanvasContext)
+  return (
+    <div className="node-bar">
+      <button
+        type="button"
+        className="nodrag"
+        title="删除"
+        onClick={() => canvas?.deleteNodeById?.(id)}
+      >🗑</button>
+    </div>
+  )
+}
+
+
+// 右键菜单（C5.3）：节点卡 onContextMenu 打开，items 按卡类型组装（shot 卡禁用删除/复制）。
+function useNodeContextMenu(id, extraItems) {
+  const canvas = useContext(CanvasContext)
+  const [menu, setMenu] = useState(null)
+  const open = event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) }
+  const close = () => setMenu(null)
+  const items = useMemo(() => {
+    const base = [
+      { label: '复制节点', onClick: () => canvas?.addNodeCopy?.(id) },
+      { label: '删除节点', onClick: () => canvas?.deleteNodeById?.(id) },
+    ]
+    return [...(extraItems ?? []), ...base]
+  }, [canvas, id, extraItems])
+  return { open, close, menu, items }
 }
 
 const CHIP_ORDER = ['comment', 'replace', 'del', 'highlight']
@@ -134,28 +170,42 @@ const CONV_STATUS = {
   none: { label: '未绑定', cls: 'idle' },
   running: { label: '运行中', cls: 'running' },
   idle: { label: '空闲', cls: 'idle' },
+  failed: { label: '失败', cls: 'failed' },
   dead: { label: '已失效', cls: 'dead' },
 }
 
 export function AiNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const inputs = canvas?.aiInputs?.[id] ?? 0
-  const runnable = (data.instruction ?? '').trim() !== '' && inputs > 0
+  const outputs = canvas?.aiOutputs?.[id] ?? []
+  // 要求写在输入框或直接连上游素材（便签即要求）皆可，二者有其一即可处理。
+  const runnable = (data.instruction ?? '').trim() !== '' || inputs > 0
   const [sendState, runSend] = useSendState()
   const conversation = (canvas?.conversations ?? []).find(item => item.id === data.conversation) ?? null
   const sessionId = conversation?.sessionId ?? null
+  const aiMenuExtra = useMemo(() => [
+    { label: '绑定会话', onClick: () => canvas?.openBindPanel?.(id) },
+    { label: '在会话中打开', onClick: () => canvas?.openSessionInWorkspace?.(sessionId) },
+  ], [canvas, id, sessionId])
+  const aiMenu = useNodeContextMenu(id, aiMenuExtra)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  // C2 迷你流：retain 快照节流拉取——抽屉关着挂 2s 轮询 tick（8s 节流），开着 10s 刷新
+  const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollTick)
   const snapshot = canvas?.ctx?.sessions?.list?.getSnapshot?.()
   const status = sessionId === null
     ? 'none'
     : snapshot?.byId?.[sessionId] === undefined
       ? 'dead'
-      : snapshot.byId[sessionId].running === true ? 'running' : 'idle'
+      : snapshot.byId[sessionId].running === true || flow?.running === true
+        ? 'running'
+        : flow?.failed === true ? 'failed' : 'idle'
   const statusInfo = CONV_STATUS[status]
   return (
-    <div className="node-card ai-node">
+    <div className="node-card ai-node" onContextMenu={aiMenu.open}>
+      <NodeBar id={id} />
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
-        <span className="head-meta">{inputs > 0 ? `${inputs} 路输入` : '输入按连线顺序'}</span>
+        <span className="head-meta">{inputs} 路输入 · {outputs.length} 路输出</span>
       </div>
       <div className="conv-row">
         <span className={`conv-dot conv-${statusInfo.cls}`} />
@@ -181,6 +231,17 @@ export function AiNode({ id, data }) {
           {conversation === null ? '绑定' : '重新绑定'}
         </button>
       </div>
+      {sessionId !== null ? (
+        <div className="ai-mini-row nodrag">
+          <span
+            className="ai-last-reply"
+            title={flow?.lastReply || '绑定会话的最新回复（节流刷新）'}
+          >{flow?.lastReply ? flow.lastReply : '（还没有回复）'}</span>
+          <button type="button" className="conv-link nodrag" onClick={() => setDrawerOpen(value => !value)}>
+            本轮对话 {drawerOpen ? '▾' : '▸'}
+          </button>
+        </div>
+      ) : null}
       <textarea
         className="ai-instruction nodrag nowheel"
         value={data.instruction ?? ''}
@@ -194,13 +255,37 @@ export function AiNode({ id, data }) {
           type="button"
           className="ai-run nodrag"
           disabled={!runnable || sendState !== 'idle'}
-          title={runnable ? '素材发往该元素绑定的会话' : '写一句要求，并从上游连入至少一条素材'}
+          title={runnable ? '素材发往该元素绑定的会话' : '写一句要求，或从上游连入至少一条素材'}
           onClick={() => runSend(() => canvas.processAiNode(id))}
         >
           {sendState === 'sent' ? '已发送 ✓': sendState === 'sending' ? '发送中…' : '» 处理'}
         </button>
       </div>
-      <Ports />
+      {outputs.length > 0 ? (
+        <div className="ai-outputs nodrag nowheel">
+          {outputs.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className="ai-out-chip"
+              title="在画布上定位该输出"
+              onClick={() => canvas?.locateNode?.(item.id)}
+            >{item.title}</button>
+          ))}
+        </div>
+      ) : null}
+      {drawerOpen && sessionId !== null ? (
+        <ConversationDrawer
+          ctx={canvas?.ctx}
+          sessionId={sessionId}
+          title={conversation?.title ?? ''}
+          lastCanvasPromptAt={canvas?.lastCanvasPromptAt?.(sessionId) ?? null}
+          onOpenSession={() => canvas?.openSessionInWorkspace?.(sessionId)}
+          onClose={() => setDrawerOpen(false)}
+        />
+      ) : null}
+      {aiMenu.menu ? <NodeContextMenu x={aiMenu.menu.x} y={aiMenu.menu.y} items={aiMenu.items} onClose={aiMenu.close} /> : null}
+      <Ports hub />
     </div>
   )
 }
@@ -232,10 +317,12 @@ export function UnknownNode({ data }) {
 }
 
 export function StickyNode({ id, data }) {
+  const stickyMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const text = typeof data?.text === 'string' ? data.text : ''
   return (
-    <div className="node-card sticky-node">
+    <div className="node-card sticky-node" onContextMenu={stickyMenu.open}>
+      <NodeBar id={id} />
       <textarea
         className="sticky-text nodrag nowheel"
         value={text}
@@ -243,16 +330,19 @@ export function StickyNode({ id, data }) {
         onChange={event => canvas?.onNodeText?.(id, event.target.value.slice(0, 2000))}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
+      {stickyMenu.menu ? <NodeContextMenu x={stickyMenu.menu.x} y={stickyMenu.menu.y} items={stickyMenu.items} onClose={stickyMenu.close} /> : null}
       <Ports />
     </div>
   )
 }
 
 export function TextNode({ id, data }) {
+  const textMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const text = typeof data?.text === 'string' ? data.text : ''
   return (
-    <div className="node-card text-node">
+    <div className="node-card text-node" onContextMenu={textMenu.open}>
+      <NodeBar id={id} />
       <textarea
         className="text-node-input nodrag nowheel"
         value={text}
@@ -260,21 +350,73 @@ export function TextNode({ id, data }) {
         onChange={event => canvas?.onNodeText?.(id, event.target.value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
+      {textMenu.menu ? <NodeContextMenu x={textMenu.menu.x} y={textMenu.menu.y} items={textMenu.items} onClose={textMenu.close} /> : null}
       <Ports />
     </div>
   )
 }
 
-export function AssetNode({ data }) {
+// 素材节点（C8.1）：与产物节点同款预览形态——图片直显缩略/video 海报点击挂 controls/audio 条/文本弹预览浮层。
+// 素材路径是绝对路径：/studio/api/file 只收项目内相对路径，不在项目下（relPathUnder 为 null）保持路径卡。
+export function AssetNode({ id, data }) {
+  const assetMenu = useNodeContextMenu(id)
+  const canvas = useContext(CanvasContext)
   const path = typeof data?.path === 'string' ? data.path : ''
   const base = path.split(/[\\/]/).pop() ?? path
+  const [mounted, setMounted] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [preview, setPreview] = useState(false)
+  const dot = path.lastIndexOf('.')
+  const ext = dot >= 0 ? path.slice(dot).toLowerCase() : ''
+  const isImage = IMAGE_EXTS.has(ext)
+  const isVideo = VIDEO_EXTS.has(ext)
+  const isAudio = AUDIO_EXTS.has(ext)
+  const isText = TEXT_ASSET_EXTS.has(ext)
+  const rel = relPathUnder(canvas?.cwd, path)
+  const src = rel !== null && rel !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
+    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
+    : ''
+  const previewable = src !== '' && (isImage || isVideo || isAudio || isText)
   return (
-    <div className="node-card asset-node">
+    <div className="node-card asset-node" onContextMenu={assetMenu.open}>
+      <NodeBar id={id} />
       <div className="node-head">
         <span className="asset-title">▤ 素材</span>
         <span className="head-meta">{base || '未选择'}</span>
       </div>
-      <div className="asset-path" title={path}>{path || '（无路径）'}</div>
+      {isImage && failed ? (
+        <div className="artifact-skeleton">
+          素材未就绪
+          <button type="button" className="artifact-retry nodrag" onClick={() => setFailed(false)}>重试</button>
+        </div>
+      ) : !previewable ? (
+        <div className="asset-path" title={path}>{path || '（无路径）'}</div>
+      ) : isImage ? (
+        <img className="artifact-media asset-media" src={src} alt={base} onError={() => setFailed(true)} />
+      ) : isVideo && mounted ? (
+        <video className="artifact-media" src={src} controls autoPlay />
+      ) : isVideo ? (
+        <div className="artifact-poster" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
+      ) : isAudio ? (
+        <audio className="artifact-audio" controls src={src} />
+      ) : (
+        <button
+          type="button"
+          className="artifact-filecard artifact-view"
+          title={`预览 ${path}`}
+          onClick={() => setPreview(true)}
+        >📄 {base}</button>
+      )}
+      {preview && isText ? <ArtifactTextPreview title={base} rel={rel} src={src} onClose={() => setPreview(false)} /> : null}
+      {/* A2 素材备注：给这条素材写要求/备注，随画布持久化并拼进发给 AI 的素材路 */}
+      <textarea
+        className="asset-note nodrag nowheel"
+        value={typeof data?.note === 'string' ? data.note : ''}
+        placeholder="给这条素材写要求/备注…"
+        onChange={event => canvas?.onAssetNote?.(id, event.target.value)}
+        onBlur={() => canvas?.onInstructionFlush?.(id)}
+      />
+      {assetMenu.menu ? <NodeContextMenu x={assetMenu.menu.x} y={assetMenu.menu.y} items={assetMenu.items} onClose={assetMenu.close} /> : null}
       <Ports />
     </div>
   )
@@ -282,25 +424,196 @@ export function AssetNode({ data }) {
 
 const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿' }
 
-// 产物节点四形态：image 直显；video 首帧做海报点击挂 controls；audio 条；file/transcript 图标卡。
-export function ArtifactNode({ data }) {
+// 轻量 markdown 渲染（C8.2）：先整体 HTML escape 再做有限替换（防 XSS），纯函数、零依赖。
+// 支持：标题 #~####、无序/有序列表、围栏代码块 ```、行内代码 `、粗体 **、引用 >。
+const MD_ESCAPE = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, ch => MD_ESCAPE[ch])
+}
+
+// 行内替换：输入已整体 escape，这里只注入自己的标签，用户内容不会变成裸 HTML。
+function mdInline(text) {
+  return text
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+}
+
+function renderMarkdown(source) {
+  const lines = escapeHtml(String(source)).split(/\r\n|\r|\n/)
+  const out = []
+  let listType = null
+  let inCode = false
+  let codeBuffer = []
+  const closeList = () => {
+    if (listType !== null) { out.push(`</${listType}>`); listType = null }
+  }
+  for (const line of lines) {
+    if (/^```/.test(line)) {
+      if (inCode) { out.push(`<pre><code>${codeBuffer.join('\n')}</code></pre>`); codeBuffer = []; inCode = false }
+      else { closeList(); inCode = true }
+      continue
+    }
+    if (inCode) { codeBuffer.push(line); continue }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line)
+    if (heading !== null) {
+      closeList()
+      out.push(`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`)
+      continue
+    }
+    const unordered = /^\s*[-*+]\s+(.*)$/.exec(line)
+    if (unordered !== null) {
+      if (listType !== 'ul') { closeList(); out.push('<ul>'); listType = 'ul' }
+      out.push(`<li>${mdInline(unordered[1])}</li>`)
+      continue
+    }
+    const ordered = /^\s*\d+[.、]\s*(.*)$/.exec(line)
+    if (ordered !== null) {
+      if (listType !== 'ol') { closeList(); out.push('<ol>'); listType = 'ol' }
+      out.push(`<li>${mdInline(ordered[1])}</li>`)
+      continue
+    }
+    // '>' 已被 escape 成 &gt;，按引用行识别
+    const quote = /^&gt;\s?(.*)$/.exec(line)
+    if (quote !== null) {
+      closeList()
+      out.push(`<blockquote>${mdInline(quote[1])}</blockquote>`)
+      continue
+    }
+    closeList()
+    out.push(line.trim() === '' ? '' : `<p>${mdInline(line)}</p>`)
+  }
+  if (inCode) out.push(`<pre><code>${codeBuffer.join('\n')}</code></pre>`)
+  closeList()
+  return out.join('\n')
+}
+
+// 绝对路径拼接（仅展示/复制用，Windows 下混用分隔符可被系统接受）。
+function joinPath(cwdValue, relValue) {
+  return `${String(cwdValue).replace(/[\\/]+$/, '')}/${String(relValue).replace(/^[\\/]+/, '')}`
+}
+
+// 文本/逐字稿产物预览浮层：host 静态服务读全文，轻量 md 渲染；失败态（非 2xx/超时）给「重试」，点外/Esc 关闭。
+function ArtifactTextPreview({ title, rel, src, onClose }) {
+  const [content, setContent] = useState(null)
+  const [error, setError] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const boxRef = useRef(null)
+  useDismiss(boxRef, onClose)
+  useEffect(() => {
+    let alive = true
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
+    setContent(null)
+    setError(null)
+    fetch(src, { signal: controller.signal })
+      .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(text => { if (alive) setContent(text) })
+      .catch(err => { if (alive) setError(err?.name === 'AbortError' ? '读取超时' : err?.message ?? String(err)) })
+      .finally(() => clearTimeout(timer))
+    return () => { alive = false; clearTimeout(timer) }
+  }, [src, attempt])
+  return createPortal(
+    <div className="artifact-preview" ref={boxRef}>
+      <div className="artifact-preview-head">
+        <span className="artifact-preview-title">{title}</span>
+        <span className="artifact-preview-rel">{rel}</span>
+        <button type="button" className="artifact-preview-close" aria-label="关闭预览" onClick={onClose}>✕</button>
+      </div>
+      {error !== null ? (
+        <div className="artifact-preview-note">
+          读取失败：{error}
+          <button type="button" className="artifact-retry" onClick={() => setAttempt(value => value + 1)}>重试</button>
+        </div>
+      ) : content === null ? (
+        <div className="artifact-preview-note">读取中…</div>
+      ) : (
+        <div className="artifact-preview-body artifact-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
+      )}
+    </div>,
+    document.body,
+  )
+}
+
+// file 类产物降级预览（T4）：不支持内嵌的类型给绝对路径展示 + 「复制路径」；「系统打开」进后置池不做。
+function ArtifactFilePreview({ title, rel, absolutePath, onClose }) {
+  const canvas = useContext(CanvasContext)
+  const boxRef = useRef(null)
+  useDismiss(boxRef, onClose)
+  const copy = () => {
+    navigator.clipboard?.writeText(absolutePath)
+      .then(() => canvas?.notify?.('产物路径已复制'))
+      .catch(() => canvas?.notify?.('复制失败：剪贴板不可用'))
+  }
+  return createPortal(
+    <div className="artifact-preview" ref={boxRef}>
+      <div className="artifact-preview-head">
+        <span className="artifact-preview-title">{title}</span>
+        <span className="artifact-preview-rel">{rel}</span>
+        <button type="button" className="artifact-preview-close" aria-label="关闭预览" onClick={onClose}>✕</button>
+      </div>
+      <div className="artifact-preview-note">该类型不支持内嵌预览，可复制路径后在外部打开。</div>
+      <div className="artifact-preview-copy">
+        <code className="artifact-preview-path">{absolutePath}</code>
+        <button type="button" className="artifact-copy-btn nodrag" onClick={copy}>复制路径</button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+// 产物节点形态：image 直显；video 首帧海报点击挂 controls；audio 条；text/transcript 点击弹预览；
+// file 等内嵌不了的类型弹「复制路径」浮层（T4 降级方案）；骨架失败态给重试（C7）。
+export function ArtifactNode({ id, data }) {
+  const artMenu = useNodeContextMenu(id)
   const canvas = useContext(CanvasContext)
   const art = typeof data?.art === 'string' ? data.art : 'file'
   const rel = typeof data?.rel === 'string' ? data.rel : ''
   const title = typeof data?.title === 'string' && data.title !== '' ? data.title : '产物'
   const [mounted, setMounted] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [preview, setPreview] = useState(false)
   const src = rel !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
     ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
     : ''
+  const previewable = (art === 'text' || art === 'transcript') && src !== ''
+  // C9 谱系徽章：episode.artifacts 按 rel 定位本产物，沿 derivedFrom 计链长 → 「v2 ← v1」；无派生不显示。
+  const lineage = (() => {
+    const artifacts = Array.isArray(canvas?.artifacts) ? canvas.artifacts : []
+    if (rel === '' || artifacts.length === 0) return null
+    const entry = artifacts.find(item => item !== null && typeof item === 'object' && item.rel === rel)
+    if (entry === undefined || typeof entry.derivedFrom !== 'string' || entry.derivedFrom === '') return null
+    const byId = new Map(artifacts.map(item => [item?.id, item]))
+    const versionOf = item => {
+      let version = 1
+      const seen = new Set([item?.id])
+      let cursor = byId.get(typeof item?.derivedFrom === 'string' ? item.derivedFrom : '')
+      while (cursor !== undefined && seen.has(cursor.id) === false && seen.size < 64) {
+        seen.add(cursor.id)
+        version += 1
+        cursor = byId.get(typeof cursor?.derivedFrom === 'string' ? cursor.derivedFrom : '')
+      }
+      return version
+    }
+    const parent = byId.get(entry.derivedFrom)
+    if (parent === undefined) return null
+    return { v: versionOf(entry), pv: versionOf(parent), parentTitle: typeof parent.title === 'string' ? parent.title : '产物' }
+  })()
   return (
-    <div className="node-card artifact-node">
+    <div className="node-card artifact-node" onContextMenu={artMenu.open}>
+      <NodeBar id={id} />
       <div className="node-head">
         <span className="artifact-tag">{ART_LABEL[art] ?? '产物'}</span>
         <span className="artifact-title">{title}</span>
+        {lineage !== null ? (
+          <span className="artifact-lineage" title={`改写自 ${lineage.parentTitle}`}>v{lineage.v} ← v{lineage.pv}</span>
+        ) : null}
       </div>
       {src === '' || failed ? (
-        <div className="artifact-skeleton">产物未就绪</div>
+        <div className="artifact-skeleton">
+          产物未就绪
+          {failed ? <button type="button" className="artifact-retry nodrag" onClick={() => setFailed(false)}>重试</button> : null}
+        </div>
       ) : art === 'image' ? (
         <img className="artifact-media" src={src} alt={title} onError={() => setFailed(true)} />
       ) : art === 'video' && mounted ? (
@@ -309,9 +622,31 @@ export function ArtifactNode({ data }) {
         <div className="artifact-poster" role="button" tabIndex={0} onClick={() => setMounted(true)}>▶ 播放</div>
       ) : art === 'audio' ? (
         <audio className="artifact-audio" controls src={src} />
+      ) : previewable ? (
+        <button
+          type="button"
+          className="artifact-filecard artifact-view"
+          title={`预览 ${rel}`}
+          onClick={() => setPreview(true)}
+        >📄 {ART_LABEL[art] ?? '产物'} · {rel}</button>
       ) : (
-        <div className="artifact-filecard" title={rel}>{ART_LABEL[art] ?? '产物'} · {rel}</div>
+        <button
+          type="button"
+          className="artifact-filecard artifact-view"
+          title="查看路径信息"
+          onClick={() => setPreview(true)}
+        >{ART_LABEL[art] ?? '产物'} · {rel}</button>
       )}
+      {preview && previewable ? <ArtifactTextPreview title={title} rel={rel} src={src} onClose={() => setPreview(false)} /> : null}
+      {preview && !previewable ? (
+        <ArtifactFilePreview
+          title={title}
+          rel={rel}
+          absolutePath={typeof canvas?.cwd === 'string' && canvas.cwd !== '' && rel !== '' ? joinPath(canvas.cwd, rel) : rel}
+          onClose={() => setPreview(false)}
+        />
+      ) : null}
+      {artMenu.menu ? <NodeContextMenu x={artMenu.menu.x} y={artMenu.menu.y} items={artMenu.items} onClose={artMenu.close} /> : null}
       <Ports />
     </div>
   )

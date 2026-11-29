@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectAiMaterials } from '../client/src/bridge.js'
+import { collectAiMaterials, relPathUnder } from '../client/src/bridge.js'
 
-test('collectAiMaterials：便签/文本纳入素材，80 字截断与空便签占位', () => {
+test('collectAiMaterials：便签/文本纳入素材（类型徽章前缀），80 字截断与空便签占位', async () => {
   const episode = { script: { rows: [] }, cards: {}, annotations: [] }
   const nodes = [
     { id: 'ai1', type: 'ai', data: {} },
@@ -15,15 +15,18 @@ test('collectAiMaterials：便签/文本纳入素材，80 字截断与空便签�
     { source: 't1', target: 'ai1' },
     { source: 's2', target: 'ai1' },
   ]
-  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
-  assert.equal(materials.length, 3)
-  assert.equal(materials[0], `[便签] ${'记'.repeat(80)}`)
-  assert.equal(materials[1], '[便签] 文本内容')
-  assert.equal(materials[2], '[便签] （空）')
+  const { perInput, promptMaterials, skipped } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.equal(promptMaterials.length, 3)
+  assert.equal(promptMaterials[0], `[便签] ${'记'.repeat(80)}`)
+  assert.equal(promptMaterials[1], '[文本] 文本内容')
+  assert.equal(promptMaterials[2], '[便签] （空）')
   assert.equal(skipped, 0)
+  // 输入全貌 perInput：便签/文本浮层给全文（prompt 行保持 80 字截断）
+  assert.equal(perInput[1].kind, '文本')
+  assert.equal(perInput[1].body, '文本内容')
 })
 
-test('collectAiMaterials：素材节点纳入清单（basename · 路径）', () => {
+test('collectAiMaterials：媒体素材路径行带类型说明', async () => {
   const episode = { script: { rows: [] }, cards: {}, annotations: [] }
   const nodes = [
     { id: 'ai1', type: 'ai', data: {} },
@@ -34,12 +37,13 @@ test('collectAiMaterials：素材节点纳入清单（basename · 路径）', ()
     { source: 'asset1', target: 'ai1' },
     { source: 'weird', target: 'ai1' },
   ]
-  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
-  assert.deepEqual(materials, ['[素材] 开场视频.mp4 · F:\\素材库\\开场视频.mp4'])
+  const { perInput, promptMaterials, skipped } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.deepEqual(promptMaterials, ['[素材] 开场视频.mp4 · F:\\素材库\\开场视频.mp4（视频素材：AI 收到的是路径，无法直接读取画面内容）'])
   assert.equal(skipped, 1)
+  assert.equal(perInput[0].isMedia, true)
 })
 
-test('collectAiMaterials：容器展开成员并带标题前缀；直连成员也带前缀；图片素材附查看提示', () => {
+test('collectAiMaterials：容器展开成员并带标题前缀；直连成员也带前缀；图片素材附查看提示', async () => {
   const episode = { script: { rows: [] }, cards: {}, annotations: [] }
   const nodes = [
     { id: 'g1', type: 'group', data: { title: '容器 1', members: ['s1', 't1'] } },
@@ -53,24 +57,24 @@ test('collectAiMaterials：容器展开成员并带标题前缀；直连成员�
     { source: 'g1', target: 'ai1' },
     { source: 'asset2', target: 'ai1' },
   ]
-  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
-  assert.deepEqual(materials, [
+  const { promptMaterials, skipped } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.deepEqual(promptMaterials, [
     '[容器 1] [便签] 组内便签',
-    '[容器 1] [便签] 组内文本',
-    '[素材] 配音.mp3 · F:\\素材\\配音.mp3',
+    '[容器 1] [文本] 组内文本',
+    '[素材] 配音.mp3 · F:\\素材\\配音.mp3（音频素材：内容未内联。若需理解内容，先用 media skill 的转录工具（whisper）得到文字再看，不要凭路径猜内容）',
   ])
   assert.equal(skipped, 0)
 
-  const direct = collectAiMaterials({
+  const direct = await collectAiMaterials({
     id: 'ai1',
     nodes,
     edges: [{ source: 'asset1', target: 'ai1' }],
     episode,
   })
-  assert.deepEqual(direct.materials, ['[容器 1] [素材] 海报.png · F:\\素材\\海报.png（可用 Read 工具查看图片内容）'])
+  assert.deepEqual(direct.promptMaterials, ['[容器 1] [素材] 海报.png · F:\\素材\\海报.png（图片素材：AI 收到的是路径，可用 Read 工具查看图片内容）'])
 })
 
-test('collectAiMaterials：镜头组/成品段/未知混合', () => {
+test('collectAiMaterials：镜头组/成品段/未知混合', async () => {
   const episode = {
     script: { rows: [{ no: 'R01', voice: '口播词' }] },
     cards: { R01: { design: '设计稿' } },
@@ -87,11 +91,146 @@ test('collectAiMaterials：镜头组/成品段/未知混合', () => {
     { source: 'd1', target: 'ai1' },
     { source: 'weird', target: 'ai1' },
   ]
-  const { materials, skipped } = collectAiMaterials({ id: 'ai1', nodes, edges, episode })
-  assert.equal(materials.length, 2)
-  assert.match(materials[0], /\[R01\] 口播：口播词/)
-  assert.match(materials[0], /画面设计：设计稿/)
-  assert.match(materials[0], /未决批注：\n\[评\] q → t/)
-  assert.equal(materials[1], '[R01] 成品段')
+  const { promptMaterials, skipped } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.equal(promptMaterials.length, 2)
+  assert.match(promptMaterials[0], /\[R01\] 口播：口播词/)
+  assert.match(promptMaterials[0], /画面设计：设计稿/)
+  assert.match(promptMaterials[0], /未决批注：\n\[评\] q → t/)
+  assert.equal(promptMaterials[1], '[R01] 成品段')
   assert.equal(skipped, 1)
+})
+
+test('collectAiMaterials：项目内 .md 文本素材全文内联（prompt 行与 perInput 同源）', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => '这是全文' })
+  try {
+    const { perInput, promptMaterials } = await collectAiMaterials({
+      id: 'ai1',
+      nodes: [
+        { id: 'ai1', type: 'ai', data: {} },
+        { id: 'a1', type: 'asset', data: { path: 'D:\\proj\\docs\\笔记.md' } },
+      ],
+      edges: [{ source: 'a1', target: 'ai1' }],
+      episode: { script: { rows: [] }, cards: {}, annotations: [] },
+      cwd: 'D:\\proj',
+    })
+    assert.equal(promptMaterials[0], '[素材] 笔记.md · 全文:\n这是全文')
+    assert.equal(perInput[0].kind, '素材')
+    assert.equal(perInput[0].body, '这是全文')
+    assert.equal(perInput[0].isMedia, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('collectAiMaterials：文本素材不在项目下/读取失败回退路径行', async () => {
+  const episode = { script: { rows: [] }, cards: {}, annotations: [] }
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'a1', type: 'asset', data: { path: 'F:\\素材库\\笔记.md' } },
+  ]
+  const edges = [{ source: 'a1', target: 'ai1' }]
+  const { perInput, promptMaterials } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode, cwd: 'D:\\proj' })
+  assert.match(promptMaterials[0], /^\[素材\] 笔记\.md · F:\\素材库\\笔记\.md（读取失败，仅路径）$/)
+  assert.equal(perInput[0].body, 'F:\\素材库\\笔记.md')
+  assert.equal(perInput[0].isMedia, false)
+})
+
+test('collectAiMaterials：产物连回 AI 作输入——文本产物全文内联（上轮输出徽章），不再 skip', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => '上一轮的宣传语全文' })
+  try {
+    const { perInput, promptMaterials, skipped } = await collectAiMaterials({
+      id: 'ai1',
+      nodes: [
+        { id: 'ai1', type: 'ai', data: {} },
+        { id: 'n1', type: 'artifact', data: { art: 'text', title: '宣传语', rel: '02_AI产出/t1/v1.md' } },
+      ],
+      edges: [{ id: 'e1', source: 'n1', target: 'ai1' }],
+      episode: { script: { rows: [] }, cards: {}, annotations: [] },
+      cwd: 'D:\proj',
+    })
+    assert.equal(skipped, 0, 'artifact 路不再 skip')
+    assert.equal(promptMaterials[0], '[上轮输出] 宣传语 · 全文:\n上一轮的宣传语全文')
+    assert.equal(perInput[0].kind, '上轮输出')
+    assert.equal(perInput[0].title, '宣传语')
+    assert.equal(perInput[0].body, '上一轮的宣传语全文')
+    assert.equal(perInput[0].isMedia, false)
+    assert.equal(perInput[0].edgeId, 'e1', 'perInput 带边 id（per-wire 本路要求对齐用）')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('collectAiMaterials：媒体产物作输入给路径行带类型说明；读取失败回退路径', async () => {
+  const episode = { script: { rows: [] }, cards: {}, annotations: [] }
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'n1', type: 'artifact', data: { art: 'video', title: '宣传片', rel: '02_AI产出/t1/v1.mp4' } },
+    { id: 'n2', type: 'artifact', data: { art: 'text', title: '旧文案', rel: '02_AI产出/t2/v2.md' } },
+  ]
+  const edges = [
+    { source: 'n1', target: 'ai1' },
+    { source: 'n2', target: 'ai1' },
+  ]
+  const { perInput, promptMaterials } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode, cwd: 'D:\proj' })
+  assert.equal(promptMaterials[0], '[上轮输出] 宣传片 · 02_AI产出/t1/v1.mp4（视频素材：AI 收到的是路径，无法直接读取画面内容）')
+  assert.equal(perInput[0].isMedia, true)
+  assert.match(promptMaterials[1], /^\[上轮输出\] 旧文案 · 02_AI产出\/t2\/v2\.md（读取失败，仅路径）$/, '文本产物读失败回退路径行')
+  assert.equal(perInput[1].isMedia, false)
+})
+
+test('relPathUnder：项目内绝对路径（两种分隔符/大小写）归一为相对路径，项目外回 null', () => {
+  assert.equal(relPathUnder('D:\\proj', 'D:\\proj\\01_素材\\a.mp4'), '01_素材/a.mp4')
+  assert.equal(relPathUnder('D:\\proj\\', 'D:/proj/01_素材/a.mp4'), '01_素材/a.mp4')
+  assert.equal(relPathUnder('D:\\Proj', 'd:\\proj\\b.md'), 'b.md', 'Windows 盘符大小写不敏感')
+  assert.equal(relPathUnder('D:\\proj', 'E:\\other\\a.mp4'), null)
+  assert.equal(relPathUnder('D:\\proj', 'D:\\project\\a.mp4'), null, '前缀目录名部分重合不算在内')
+  assert.equal(relPathUnder('D:\\proj', '01_素材/a.mp4'), '01_素材/a.mp4', '已相对路径直接透传')
+  assert.equal(relPathUnder('', 'D:\\proj\\a.mp4'), null)
+  assert.equal(relPathUnder('D:\\proj', ''), null)
+})
+
+test('collectAiMaterials：素材备注（A2）拼进媒体素材路末尾，输入全貌浮层同源可见', async () => {
+  const episode = { script: { rows: [] }, cards: {}, annotations: [] }
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'a1', type: 'asset', data: { path: 'F:\\素材\\开场视频.mp4', note: ' 前 3 秒要压暗  ' } },
+    { id: 'a2', type: 'asset', data: { path: 'F:\\素材\\配音.mp3' } },
+  ]
+  const edges = [
+    { source: 'a1', target: 'ai1' },
+    { source: 'a2', target: 'ai1' },
+  ]
+  const { perInput, promptMaterials } = await collectAiMaterials({ id: 'ai1', nodes, edges, episode })
+  assert.equal(
+    promptMaterials[0],
+    '[素材] 开场视频.mp4 · F:\\素材\\开场视频.mp4（视频素材：AI 收到的是路径，无法直接读取画面内容）\n素材备注：前 3 秒要压暗',
+    '备注 trim 后拼在行末',
+  )
+  assert.equal(promptMaterials[1].includes('素材备注'), false, '空备注不拼段')
+  assert.equal(perInput[0].body.endsWith('\n素材备注：前 3 秒要压暗'), true, '浮层卡 body 末尾同源')
+  assert.equal(perInput[1].body.includes('素材备注'), false)
+})
+
+test('collectAiMaterials：文本素材全文内联时备注拼在全文后（不吞正文）', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, text: async () => '调研笔记正文' })
+  try {
+    const { perInput, promptMaterials } = await collectAiMaterials({
+      id: 'ai1',
+      nodes: [
+        { id: 'ai1', type: 'ai', data: {} },
+        { id: 'a1', type: 'asset', data: { path: 'D:\\proj\\docs\\笔记.md', note: '重点看第三节' } },
+      ],
+      edges: [{ source: 'a1', target: 'ai1' }],
+      episode: { script: { rows: [] }, cards: {}, annotations: [] },
+      cwd: 'D:\\proj',
+    })
+    assert.equal(promptMaterials[0], '[素材] 笔记.md · 全文:\n调研笔记正文\n素材备注：重点看第三节')
+    assert.equal(perInput[0].body, '调研笔记正文\n素材备注：重点看第三节')
+    assert.equal(perInput[0].isMedia, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

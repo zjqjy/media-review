@@ -12,10 +12,19 @@ test('client 产物存在、非空且体量达 React+React Flow 打包规模', (
   assert.ok(bundle.length > 50 * 1024, `dist/client.js 应大于 50KB，实际 ${bundle.length} 字节`)
 })
 
-test('client 产物是 dsh-studio 的 ModuleLoader 入口', () => {
-  assert.ok(bundle.includes('__ModuleLoader__.load'), '应包含 __ModuleLoader__.load 入口调用')
-  assert.ok(bundle.includes('dsh-studio'), '应包含插件 id dsh-studio')
+test('client 产物是 rc.5 PendingScript 直载的自执行 IIFE（幂等）', () => {
+  // rc.5 对第三方 dsh.client 插件=PendingScript 裸脚本直接执行且可能 eval 两次（console 实锤：
+  // CJS 产物炸 exports is not defined；非闭包形态炸 Identifier already declared）。
+  // 契约=自执行 IIFE+幂等守卫，禁 exports/module。
+  assert.ok(!bundle.includes('__dshStudioBooted'), '不得用 boot 守卫（守卫会让 unmount 后的第二次 eval 无法自愈，overlay 消失不恢复）')
+  assert.ok(bundle.includes('__ModuleLoader__.load'), '应自调 __ModuleLoader__.load（PendingScript 直载路径，双 eval 靠 apply 幂等自愈）')
+  assert.ok(!/^exports\./m.test(bundle) && !bundle.includes('exports.apply='), '不得依赖 exports 全局（裸脚本未定义）')
+  assert.ok(!bundle.includes('module.exports='), '不得依赖 module 全局')
   assert.ok(bundle.includes('studio: client overlay'), '应包含卸载清理 effect 标记')
+})
+
+test('client 产物是可解析的 IIFE 脚本（node --check）', () => {
+  execFileSync(process.execPath, ['--check', distFile])
 })
 
 test('client 产物包含 React 与 React Flow 产物特征', () => {
@@ -29,10 +38,6 @@ test('client 产物携带中文 UI 文案与 API 路径', () => {
   for (const text of ['工作台', '对话', 'AI 处理器', 'studio/api/canvas']) {
     assert.ok(bundle.includes(text), `应包含文案/路径：${text}`)
   }
-})
-
-test('client 产物是可解析的 IIFE 脚本（node --check）', () => {
-  execFileSync(process.execPath, ['--check', distFile])
 })
 
 test('client 产物携带发 AI 桥、prompt 模板与工具回写特征（M4）', () => {
@@ -54,7 +59,7 @@ test('client 产物携带打开/新建项目、目录浏览与多会话特征', 
 })
 
 test('client 产物携带素材节点与发送前预览特征', () => {
-  for (const text of ['+ 素材', '发送预览（可直接编辑）', '项目目录：']) {
+  for (const text of ['+ 素材', '发送预览（可直接编辑）', '发送预览 · 输入全貌', '项目目录：']) {
     assert.ok(bundle.includes(text), `应包含素材/预览特征：${text}`)
   }
 })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveFlow, flowToCanvas, mergeCanvas, selectDeletable } from '../client/src/graph.js'
+import { deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, selectDeletable } from '../client/src/graph.js'
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
 
@@ -98,6 +98,26 @@ test('graph：asset 节点渲染路径并 round-trip 落盘', () => {
   assert.deepEqual(back.nodes.asset1, { kind: 'asset', path: 'F:\\素材\\clip.mp4', x: 9, y: 8 })
 })
 
+test('graph：asset 素材备注 note round-trip（A2）', () => {
+  const canvas = {
+    nodes: {
+      asset1: { kind: 'asset', path: 'D:\\proj\\01_素材\\外部导入\\海报.png', note: '色调偏冷，压暗一点', x: 1, y: 2 },
+      asset2: { kind: 'asset', path: 'D:\\proj\\02.mp4', x: 3, y: 4 },
+    },
+    edges: [],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const withNote = nodes.find(node => node.id === 'asset1')
+  assert.equal(withNote.data.note, '色调偏冷，压暗一点')
+  const withoutNote = nodes.find(node => node.id === 'asset2')
+  assert.equal(withoutNote.data.note, '', '无 note 落卡时缺省空串')
+  const back = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(back.nodes.asset1.note, '色调偏冷，压暗一点')
+  assert.equal('note' in back.nodes.asset2, false, '清空/无备注不写 note 字段（落盘不残留）')
+})
+
 test('graph：容器 round-trip（group + 成员 parentId）', () => {
   const canvas = {
     nodes: {
@@ -191,4 +211,70 @@ test('mergeCanvas：边集并集去重 + guideDismissed 任一为真', () => {
   assert.deepEqual(pairs, ['a->b', 'b->c', 'c->d'])
   assert.equal(merged.guideDismissed, true)
   assert.deepEqual(mergeCanvas({ nodes: {}, edges: [], camera: { x: 0, y: 0, zoom: 1 } }, remote).guideDismissed, true)
+})
+
+test('lineageEdgeKeysToDrop：只摘 AI→上游产物输出边，产物连回 AI 的输入边不碰', () => {
+  const artifacts = [
+    { id: 'v1', rel: '02_AI产出/t1/v1.md', origin: { nodeId: 'ai1' } },
+    { id: 'v2', rel: '02_AI产出/t2/v2.md', derivedFrom: 'v1', origin: { nodeId: 'ai1' } },
+  ]
+  const nodes = [
+    { id: 'ai1', type: 'ai', data: {} },
+    { id: 'n1', type: 'artifact', data: { rel: '02_AI产出/t1/v1.md' } },
+    { id: 'n2', type: 'artifact', data: { rel: '02_AI产出/t2/v2.md' } },
+    { id: 's1', type: 'sticky', data: {} },
+  ]
+  const edges = [
+    { id: 'e1', source: 'ai1', target: 'n1' },   // AI→旧版输出边：该摘
+    { id: 'e2', source: 'ai1', target: 'n2' },   // AI→新版输出边：保留
+    { id: 'e3', source: 'n1', target: 'ai1' },   // 用户手连输入边（产物连回 AI）：不碰
+    { id: 'e4', source: 's1', target: 'n1' },    // 非 AI 来源（便签→旧产物）：不碰
+  ]
+  const drop = lineageEdgeKeysToDrop(artifacts, nodes, edges)
+  assert.deepEqual([...drop], ['ai1->n1'])
+})
+
+test('lineageEdgeKeysToDrop：origin 缺省时取「连到新产物的 AI 节点」；无派生/节点缺失返回空集', () => {
+  const artifacts = [
+    { id: 'v1', rel: 'r1' },
+    { id: 'v2', rel: 'r2', derivedFrom: 'v1' },
+  ]
+  const nodes = [
+    { id: 'ai2', type: 'ai', data: {} },
+    { id: 'n1', type: 'artifact', data: { rel: 'r1' } },
+    { id: 'n2', type: 'artifact', data: { rel: 'r2' } },
+  ]
+  const edges = [{ id: 'e', source: 'ai2', target: 'n2' }]
+  assert.deepEqual([...lineageEdgeKeysToDrop(artifacts, nodes, edges)], ['ai2->n1'])
+  assert.equal(lineageEdgeKeysToDrop([{ id: 'v1', rel: 'r1' }], nodes, edges).size, 0, '无 derivedFrom 不摘')
+  assert.equal(lineageEdgeKeysToDrop([], nodes, edges).size, 0, '空清单不摘')
+  assert.equal(
+    lineageEdgeKeysToDrop(artifacts, [{ id: 'ai2', type: 'ai', data: {} }], edges).size, 0,
+    '产物节点不在画布上时不摘',
+  )
+})
+
+test('graph：边注 note 在 deriveFlow/flowToCanvas 双向往返（C1.4）', () => {
+  const canvas = {
+    nodes: { s1: { kind: 'sticky', text: '', x: 0, y: 0 }, ai1: { kind: 'ai', x: 100, y: 100 } },
+    edges: [{ from: 's1', to: 'ai1', seq: 0, note: '只要前五秒' }],
+    positions: {},
+    camera: CAMERA,
+  }
+  const { edges } = deriveFlow(canvas)
+  assert.equal(edges[0].data.note, '只要前五秒')
+  const doc = flowToCanvas(
+    [{ id: 's1', type: 'sticky', position: { x: 0, y: 0 }, data: { text: '' } }],
+    [{ id: 'e:s1->ai1', source: 's1', target: 'ai1', type: 'studio', data: { note: '剪辑快一点' } }],
+    CAMERA,
+    {},
+  )
+  assert.equal(doc.edges[0].note, '剪辑快一点')
+  const plain = flowToCanvas(
+    [{ id: 's1', type: 'sticky', position: { x: 0, y: 0 }, data: { text: '' } }],
+    [{ id: 'e:s1->ai1', source: 's1', target: 'ai1', type: 'studio' }],
+    CAMERA,
+    {},
+  )
+  assert.equal('note' in plain.edges[0], false, '无 note 不写字段')
 })

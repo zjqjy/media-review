@@ -59,7 +59,16 @@ export function deriveFlow(canvas) {
     } else if (node.kind === 'sticky' || node.kind === 'text') {
       nodes.push({ id, type: node.kind, position, data: { text: typeof node.text === 'string' ? node.text : '' } })
     } else if (node.kind === 'asset') {
-      nodes.push({ id, type: 'asset', position, data: { path: typeof node.path === 'string' ? node.path : '' } })
+      nodes.push({
+        id,
+        type: 'asset',
+        position,
+        data: {
+          path: typeof node.path === 'string' ? node.path : '',
+          // A2 素材备注：canvas 节点 note 字段随 round-trip 往返
+          note: typeof node.note === 'string' ? node.note : '',
+        },
+      })
     } else if (node.kind === 'artifact') {
       nodes.push({
         id,
@@ -113,7 +122,15 @@ export function deriveFlow(canvas) {
     const key = `${source}->${target}`
     if (!known.has(source) || !known.has(target) || seen.has(key)) continue
     seen.add(key)
-    edges.push({ id: `e:${key}:${index}`, source, target })
+    // id 不带 index：index 会随合并重排，id 漂移会丢边选中态（边删不掉的根因之一）
+    // C1.4 边注：canvas 边的 note 字段挂到 RF edge.data.note（每路本路要求）
+    edges.push({
+      id: `e:${key}`,
+      source,
+      target,
+      type: 'studio',
+      ...(typeof edge.note === 'string' && edge.note !== '' ? { data: { note: edge.note } } : {}),
+    })
   }
   const raw = canvas?.camera
   const camera = raw !== null && typeof raw === 'object'
@@ -142,7 +159,10 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
     } else if (node.type === 'sticky' || node.type === 'text') {
       doc.nodes[node.id] = { kind: node.type, text: typeof node.data?.text === 'string' ? node.data.text : '', ...position }
     } else if (node.type === 'asset') {
-      doc.nodes[node.id] = { kind: 'asset', path: typeof node.data?.path === 'string' ? node.data.path : '', ...position }
+      const entry = { kind: 'asset', path: typeof node.data?.path === 'string' ? node.data.path : '', ...position }
+      // A2 素材备注：非空才写 note 字段（清空后落盘不残留）
+      if (typeof node.data?.note === 'string' && node.data.note !== '') entry.note = node.data.note
+      doc.nodes[node.id] = entry
     } else if (node.type === 'artifact') {
       const entry = {
         kind: 'artifact',
@@ -167,7 +187,12 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
       doc.nodes[node.id] = { ...(rawNodes?.[node.id] ?? { kind: node.data?.kind ?? 'unknown' }), ...position }
     }
   }
-  for (const edge of edges) doc.edges.push({ from: edge.source, to: edge.target, seq: doc.edges.length })
+  for (const edge of edges) {
+    const entry = { from: edge.source, to: edge.target, seq: doc.edges.length }
+    // C1.4 边注：RF edge.data.note 序列化回 canvas 边的 note 字段（persist/轮询链路照边走）
+    if (typeof edge.data?.note === 'string' && edge.data.note !== '') entry.note = edge.data.note
+    doc.edges.push(entry)
+  }
   for (const node of nodes) {
     const entry = doc.nodes[node.id]
     if (entry !== undefined && typeof node.parentId === 'string' && node.parentId !== '' && node.parentId in doc.nodes) {
@@ -197,4 +222,46 @@ export function mergeCanvas(local, remote) {
   for (const [id, position] of Object.entries(local?.positions ?? {})) out.positions[id] = position
   out.guideDismissed = local?.guideDismissed === true || remote?.guideDismissed === true
   return out
+}
+
+// C9 一条线原则（客户端兜底）：host 写派生产物时已删 AI→旧版产物输出边，但 mergeCanvas 的边集是
+// 并集语义，本地旧边会复活。此函数按 episode.artifacts 的 derivedFrom 算出应摘除的边 key
+// （`${source}->${target}`）：只删 from=AI节点 to=上游产物 方向的输出边；用户手连的输入边
+// （to=AI，如产物连回 AI 作输入）不受影响。发起元素优先 origin.nodeId，缺省（回退兜底路径）
+// 取「连到新产物的 AI 节点」。
+export function lineageEdgeKeysToDrop(artifacts, nodes, edges) {
+  const drop = new Set()
+  const rows = Array.isArray(artifacts) ? artifacts : []
+  if (rows.length === 0) return drop
+  const nodeByRel = new Map()
+  const aiIds = new Set()
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    if (node === null || typeof node !== 'object') continue
+    if (node.type === 'artifact' && typeof node.data?.rel === 'string' && node.data.rel !== '') {
+      nodeByRel.set(node.data.rel, node.id)
+    }
+    if (node.type === 'ai' && typeof node.id === 'string') aiIds.add(node.id)
+  }
+  if (nodeByRel.size === 0) return drop
+  for (const item of rows) {
+    if (item === null || typeof item !== 'object') continue
+    const derivedFrom = typeof item.derivedFrom === 'string' ? item.derivedFrom : ''
+    const rel = typeof item.rel === 'string' ? item.rel : ''
+    if (derivedFrom === '' || rel === '') continue
+    const upstream = rows.find(row => row !== null && typeof row === 'object' && row.id === derivedFrom)
+    const newId = nodeByRel.get(rel)
+    const upId = nodeByRel.get(typeof upstream?.rel === 'string' ? upstream.rel : '')
+    if (upstream === undefined || newId === undefined || upId === undefined) continue
+    const origins = new Set()
+    const explicitOrigin = typeof item.origin?.nodeId === 'string' ? item.origin.nodeId : ''
+    if (explicitOrigin !== '' && aiIds.has(explicitOrigin)) origins.add(explicitOrigin)
+    if (origins.size === 0) {
+      for (const edge of Array.isArray(edges) ? edges : []) {
+        if (edge === null || typeof edge !== 'object') continue
+        if (edge.target === newId && aiIds.has(edge.source) === true) origins.add(edge.source)
+      }
+    }
+    for (const origin of origins) drop.add(`${origin}->${upId}`)
+  }
+  return drop
 }

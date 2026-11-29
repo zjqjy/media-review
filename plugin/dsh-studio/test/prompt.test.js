@@ -68,3 +68,40 @@ test('buildAiNodePrompt：无 hint 只写 id；无 skill 不注入', () => {
   const without = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
   assert.ok(!without.includes('【技能指令】'))
 })
+
+test('buildAiNodePrompt：结构化 wires——【总要求】+每路输入块（本路要求有则写）', () => {
+  const text = buildAiNodePrompt({
+    instruction: '剪成 15s',
+    materials: ['x'],
+    wires: [
+      { kind: '素材', title: 'a.mp4', body: '[素材] a.mp4 · F:\a.mp4', note: '只要前五秒' },
+      { kind: '上轮输出', title: '宣传语', body: '[上轮输出] 宣传语 · 全文:\n第一版', note: '  ' },
+    ],
+    skipped: 0,
+    projectCwd: 'F:\emedai',
+  })
+  assert.ok(text.startsWith('【总要求】剪成 15s'), '总要求段领头')
+  assert.ok(text.includes('【输入1 · 素材 · a.mp4 · 本路要求:只要前五秒】\n[素材] a.mp4 · F:\a.mp4'))
+  assert.ok(text.includes('【输入2 · 上轮输出 · 宣传语】\n[上轮输出]'), '空白本路要求不写小节')
+  assert.ok(!text.includes('引用素材（按连线顺序）'), '结构化路径不走扁平行清单')
+  assert.ok(text.endsWith('\n项目目录：F:\emedai'))
+})
+
+test('buildAiNodePrompt：既有产物清单——有产物才生成且列在【回写定位】之后', () => {
+  const without = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
+  assert.ok(!without.includes('既有产物清单'), '清单为空不生成该段')
+  const text = buildAiNodePrompt({
+    instruction: '改写',
+    materials: [],
+    skipped: 0,
+    sourceNodeId: 'ai1',
+    projectCwd: 'F:\emedai',
+    artifacts: [
+      { id: 'v1', title: '宣传语', turn: 't1' },
+      { id: 'v2', title: '说人话版', turn: 't2' },
+    ],
+  })
+  assert.ok(text.includes('既有产物清单（若本轮是改写/换说法/扩写其中之一，传 sourceArtifactId=<其 id>）：\n1. v1 · 宣传语(t1)\n2. v2 · 说人话版(t2)'))
+  assert.ok(text.indexOf('【回写定位】') < text.indexOf('既有产物清单'), '清单在回写定位段之后')
+  assert.ok(text.endsWith('\n项目目录：F:\emedai'))
+})
