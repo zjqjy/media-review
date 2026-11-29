@@ -1,6 +1,6 @@
 {
   "name": "dsh-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "自媒体一条视频的常驻无限画布工作台：人批注、会话干活、零切换。",
   "type": "module",
   "main": "index.js",
@@ -15,6 +15,7 @@
     "client",
     "dist",
     "lib",
+    "docs",
     "cordis.patch.yml",
     "README.md"
   ],
@@ -32,7 +33,8 @@
     "vite": "^7.0.0"
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.19.0",
+    "dsh": ">=0.2.2-rc.5"
   },
   "license": "MIT",
   "dsh": {
