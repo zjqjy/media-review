@@ -32,6 +32,7 @@ export const SHORTCUT_ROWS = [
   { keys: '滚轮', action: '缩放画布' },
   { keys: 'Delete / Backspace', action: '删除选中元素与连线' },
   { keys: 'Ctrl（⌘）+ Z', action: '撤销最近一次删除（内存栈，刷新即清）' },
+  { keys: 'Ctrl（⌘）+ V', action: '粘贴：截图/文件→素材卡、网址→网页卡、文字→便签' },
   { keys: '拖动连线端点', action: '重连到其他元素（连线错了不用删了重连）' },
   { keys: '双击空白', action: '新建便利贴' },
   { keys: '右键', action: '元素/空白处上下文菜单' },

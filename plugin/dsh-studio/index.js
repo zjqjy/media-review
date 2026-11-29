@@ -21,8 +21,10 @@ const MAX_BODY_BYTES = 256 * 1024
 // S15-A 剪贴板上传上限：截图/文件粘贴 20MB（超限 413，client 侧先行提示）
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 // S15-B 更新自检源：私有源 packument（host 侧 fetch 免浏览器 CSP/CORS——client 页面跨域 fetch 私有源
-// 会被页面安全策略拦掉，表现为「检查不到新版本」；走同源代理端点彻底绕开）
-const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-studio'
+// 会被页面安全策略拦掉，表现为「检查不到新版本」；走同源代理端点彻底绕开）。
+// P39：包名改 scoped（@embedai/dsh-studio）——非 scoped 的 dsh-studio 在公共 npm 被占位（0.0.1），
+// 客户端 pnpm 缓存/解析边路场景会混入占位包，scoped 名从根源隔离。
+const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/@embedai%2fdsh-studio'
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
