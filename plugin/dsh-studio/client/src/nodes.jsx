@@ -519,7 +519,7 @@ export function AssetNode({ id, data }) {
 }
 
 // S13-T1：显示标签补 pdf（host 按扩展名硬推断的真实类型；表外类型仍兜底「产物」）
-const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿', pdf: 'PDF' }
+const ART_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', transcript: '逐字稿', pdf: 'PDF', html: '网页' }
 
 // 轻量 markdown 渲染（C8.2）：先整体 HTML escape 再做有限替换（防 XSS），纯函数、零依赖。
 // 支持：标题 #~####、无序/有序列表、围栏代码块 ```、行内代码 `、粗体 **、引用 >。
@@ -588,6 +588,23 @@ function renderMarkdown(source) {
 // 绝对路径拼接（仅展示/复制用，Windows 下混用分隔符可被系统接受）。
 function joinPath(cwdValue, relValue) {
   return `${String(cwdValue).replace(/[\\/]+$/, '')}/${String(relValue).replace(/^[\\/]+/, '')}`
+}
+
+// P34 图片大图预览浮层：卡面限高后的原图全览（滚动查看），点外/Esc 关闭——与文本预览同壳。
+function ArtifactImagePreview({ title, rel, src, onClose }) {
+  const boxRef = useRef(null)
+  useDismiss(boxRef, onClose)
+  return createPortal(
+    <div className="artifact-preview" ref={boxRef}>
+      <div className="artifact-preview-head">
+        <span className="artifact-preview-title">{title}</span>
+        <span className="artifact-preview-rel">{rel}</span>
+        <button type="button" className="artifact-preview-close" aria-label="关闭预览" onClick={onClose}>✕</button>
+      </div>
+      <div className="artifact-imgfull"><img src={src} alt={title} /></div>
+    </div>,
+    document.body,
+  )
 }
 
 // 文本/逐字稿产物预览浮层：host 静态服务读全文，轻量 md 渲染；失败态（非 2xx/超时）给「重试」，点外/Esc 关闭。
@@ -714,8 +731,23 @@ export function ArtifactNode({ id, data }) {
           产物未就绪
           {failed ? <button type="button" className="artifact-retry nodrag" onClick={() => setFailed(false)}>重试</button> : null}
         </div>
+      ) : art === 'html' ? (
+        // P34 网页产物：卡面直接实时渲染（限高可滚），不用截图当图片。
+        // nodrag=卡内滚动不拖卡；nowheel=iframe 里滚轮滚页面不缩放画布；sandbox 无 allow-scripts（纯样式页安全）。
+        <div className="artifact-htmlwrap nodrag nowheel">
+          <iframe className="artifact-iframe" src={src} sandbox="allow-same-origin" title={title} loading="lazy" />
+          <span className="artifact-htmlhint">网页实时渲染 · 滚轮/拖动条查看</span>
+        </div>
       ) : art === 'image' ? (
-        <img className="artifact-media" src={src} alt={title} onError={() => setFailed(true)} />
+        // P34 图片限高：全页截图不再撑爆画布；点击弹大图预览
+        <img
+          className="artifact-media artifact-imgcap"
+          src={src}
+          alt={title}
+          title="点击查看大图"
+          onClick={() => setPreview(true)}
+          onError={() => setFailed(true)}
+        />
       ) : art === 'video' && mounted ? (
         <video className="artifact-media nodrag" src={src} controls autoPlay />
       ) : art === 'video' ? (
@@ -738,6 +770,10 @@ export function ArtifactNode({ id, data }) {
         >{ART_LABEL[art] ?? '产物'} · {rel}</button>
       )}
       {preview && previewable ? <ArtifactTextPreview title={title} rel={rel} src={src} onClose={() => setPreview(false)} /> : null}
+      {preview && art === 'image' ? (
+        // P34 大图预览浮层：限高卡的原图全览
+        <ArtifactImagePreview title={title} rel={rel} src={src} onClose={() => setPreview(false)} />
+      ) : null}
       {preview && !previewable ? (
         <ArtifactFilePreview
           title={title}
