@@ -1,9 +1,24 @@
 {
   "step": "S12",
-  "name": "P18 中段：AI 画布感知契约（图卡+注入时机）+ prompt 契约矩阵 + 鼠标键盘契约",
+  "name": "P18 中段：AI 画布感知契约（脏标记+现拉+图卡 / 查询工具+阶段资产包 / 鼠标键盘重映射+死区修复）",
   "status": "planned",
   "branch": "feature/dsh-studio",
-  "prerequisite": "开工前先做现成仓库调研（n8n / ComfyUI / tldraw Make Real / Flora / Krea / NodeTool：图上下文注入 + 结构化回填设计）",
+  "discussion_id": "20261129-ai-canvas-contract",
+  "plan": "plan.md",
+  "milestone": "N1",
+  "milestones": {
+    "N1": "pending（脏标记+现拉+图卡组装）",
+    "N2": "pending（studio_get_canvas 查询工具+阶段资产包注入）",
+    "N3": "pending（鼠标键盘重映射+拖动死区修复）"
+  },
+  "r0": {
+    "S12-R0-1": "已答（过图确认）：注入时机=A 脏标记+按需现拉；否决 B 变更即推（刷屏+token×N）与 C 手动同步钮（靠记性）",
+    "S12-R0-2": "已答：图卡内容=A 邻域视角；用户补充 AI 主动查询工具（studio_get_canvas 方向）",
+    "S12-R0-3": "已答（过图确认）：prompt 组织=A 阶段资产包+意图优先；否决 B 二维矩阵与 C 文案重写",
+    "S12-R0-4": "已答：交互=A Figma/tldraw 式（框选/空格或中键平移/滚轮缩放/拖动把手重分配）；死区修复随项必做"
+  },
+  "r0_summary": "已确认（2026-11-29）：三件=感知契约（脏标记+现拉+图卡+查询工具）/prompt 资产包/交互重映射；验证=脏点+现拉最新态+交互四件+资产包注入",
+  "prerequisite": "已完成：仓库调研初报（n8n 运行时拉取/NodeTool stale-flag+实体描述符/tldraw make-real 已闭源/ComfyUI typed-slot）",
   "updated": "2026-11-29",
   "stage": "planned",
   "feature": "S12-ai-canvas-contract",

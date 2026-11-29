@@ -1,16 +1,17 @@
 {
   "step": "S11",
   "name": "P18 困难核：阶段感知交互层首期（阶段视图浮层 + 谱系递进链 + 右键菜单全量 + shoot 原生读 episode）",
-  "status": "planned",
+  "status": "dev-done",
   "branch": "feature/dsh-studio",
   "discussion_id": "20261129-stage-interaction",
   "plan": "plan.md",
-  "milestone": "M1",
+  "milestone": "verify",
   "milestones": {
-    "M1": "pending（阶段视图浮层 + annotations 域 W3C 形状）",
-    "M2": "pending（谱系递进链：挂回双挂法+自动带批注）",
-    "M3": "pending（右键菜单全量 14 项）",
-    "M4": "pending（shoot 原生读 episode）"
+    "M1": "done（157/157 绿+build 成功；未 commit）",
+    "M2": "done（170/170 绿+build 成功；挂回双挂法/批注自动变本路要求/副本徽章/链右生长；残留：镜头卡 origin 持久化、lastSource per-session 化；未 commit）",
+    "M3": "done（192/192 绿+build 成功；菜单注册表化收敛双菜单合一+16 类动作×8 元素类型+host 三端点 open-path/diff-artifacts/rollback-artifact（append-only 晋升谱系）+用技能处理入口+锁定/染色/折叠；残留：重跑 prompt 内存登记、rollback rev 口径同 conversations；未 commit）",
+    "M4": "done（504/504 unittest 绿；素材回收/剪辑交接原生读 episode 零兼容层；呈现批注语义映射表落 SKILL.md；旧面板链路退役归 S10 收官批；未 commit）",
+    "verify": "pending（宿主真流线复验：plan.md 验收脚本全走查 → /em verify s11 → 分批 commit 入库）"
   },
   "r0": {
     "R0-1": "已答：载体 A 画布内浮层 + 半透明对照态；「引擎复用 draft」收窄为代码逻辑层，无网页",
@@ -28,7 +29,7 @@
     "难点6-逐字稿解析": "定稿：host 复用 draft_blocks.py；client Intl.Segmenter（Baseline 2024-04）兜底"
   },
   "updated": "2026-11-29",
-  "stage": "planned",
+  "stage": "dev-done",
   "feature": "S11-stage-interaction",
   "parent": "P18 拆分三步（困难→简单）"
 }

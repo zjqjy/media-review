@@ -12,8 +12,8 @@
 | S8 | video-shotcraft 实测（AI画面/动效调研：demo冒烟+真素材技能化→集成建议） | ✅ 已验收收录（shotcraft 纯动画方向；S10 motion 落地）· 已归档 `../history/S8-video-shotcraft-test/` | `../history/S8-video-shotcraft-test/` |
 | S9 | video-talkcraft 实测（口播正解候选：预剪→字级时间戳→渲染） | ✅ 实测完成·用户裁定**不收录留档**（观感不合意；许可红线随不收录消解；9 条 Win 坑解法可继承） | `S9-talkcraft-test/` |
 | S10 | dsh-studio DSH 原生画布工作台插件（全屏接管/点评闭环/多会话/技能选择器/回写 v2；contract v3 四向交互） | 🔄 contract v3 A/B/C 三批全落地（146 测试绿+p2p 90s 成片全流程实做，改动未入库待用户复验分批 commit）；P18 十项已拆 S11~S13 三步承接 | `S10-dsh-studio/` |
-| S11 | P18-困难核：阶段感知交互层首期（阶段视图浮层+谱系递进链+右键菜单 14 项+shoot 原生读 episode） | 📋 计划落盘（plan.md M1~M4，六难点社区调研定稿）· 待开工 M1 | `S11-stage-interaction/` |
-| S12 | P18-中段：AI 画布感知契约（图卡+注入时机）+ prompt 契约矩阵 + 鼠标键盘契约 | 📋 占位（开工前先做现成仓库调研） | `S12-ai-canvas-contract/` |
-| S13 | P18-收尾：产物回挂类型修正（可提前热修）+ 音轨阶段槽位 | 📋 占位 | `S13-p18-cleanup/` |
+| S11 | P18-困难核：阶段感知交互层首期（阶段视图浮层+谱系递进链+右键菜单全量+shoot 原生读 episode） | ✅ 开发完成（M1~M4 全 done：192 插件测试+504 python 测试全绿，四个子 agent 串行交付 lead 逐一复核）· 待宿主真流线复验 → /em verify s11 → 分批入库 | `S11-stage-interaction/` |
+| S12 | P18-中段：AI 画布感知契约（脏标记+现拉图卡/查询工具+阶段资产包/鼠标键盘重映射+死区修复） | 📋 计划落盘（plan.md N1~N3，R0 四问定稿，调研背书）· 待开工（排 S11 后） | `S12-ai-canvas-contract/` |
+| S13 | P18-收尾：kind 修正（可提前热修）+ 预览登记表围栏 + 素材整理三层约定/工具/晋升制（音轨阶段已撤销） | 📋 计划落盘（R0 五问定稿）· 待开工（排 S12 后） | `S13-p18-cleanup/` |
 
 <!-- 完成的步骤整目录由 /em result 提示 mv 到 history/（LIFECYCLE #8） -->
