@@ -1,4 +1,7 @@
 # Verdaccio 私域源配置（S14）：读=匿名（私域半开放），发布=必须登录（htpasswd 账号由服务器手动生成，max_users -1 关闭自助注册）。
+# ⚠ 必须挂 npmjs 上游（S14 实测教训）：插件管理器安装 = 在 profile 目录跑 `pnpm add <包名> --registry=本源`，
+# 会把整棵依赖树从本源重解析（profile 里 dsh-synapse/ds-harness-remote 等公共包没有上游就 404）。
+# 上游走 npmmirror（北京服务器快）；本源已有的包（dsh-studio）本地优先，不受上游影响。
 storage: /verdaccio/storage/data
 web:
   title: embedai plugin registry
@@ -6,14 +9,21 @@ auth:
   htpasswd:
     file: /verdaccio/storage/htpasswd
     max_users: -1
+uplinks:
+  npmjs:
+    url: https://registry.npmmirror.com/
+    timeout: 30s
+    maxage: 2m
 packages:
   '@*/*':
     access: $all
     publish: $authenticated
+    proxy: npmjs
   '**':
     access: $all
     publish: $authenticated
-# 不挂 npmjs 上游——本源只服务自有包，不做公共缓存（省 2核2G 的磁盘与内存）
+    proxy: npmjs
+# 发布不受上游影响：本源已有的包直接本地答（verdaccio 拒绝覆盖式发布同名上游包，dsh-studio 本地已有 → 安全）
 log:
   type: file
   path: /verdaccio/storage/verdaccio.log

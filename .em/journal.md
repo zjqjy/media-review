@@ -555,3 +555,9 @@
 - 证书: Let's Encrypt ECC（acme.sh cron 自动续期）; npm.conf 完整 vhost 激活; 公网验证: 本机 npm view dsh-studio --registry https://npm.embedai.top/ 元数据正常
 - 用户侧实锚「卸载后入口还在」: profile package.json 的 dsh.profile.bundles 已无 dsh-studio（卸载生效,host 热卸载→画布 PUT 405=静态处理器接管）; 入口残留=页面已加载的 client 代码,刷新即消; node_modules Junction 是安装残留（已清,不影响源安装同名包）
 - 发布凭据终态: 服务器 /root/.verdaccio-publish-pass（明文,600）+ /root/.verdaccio-basic（base64,600）; 本机 ~/.npmrc _auth 行; 401 拦匿名写/409 版本保护实测
+
+## [2026-11-29 23:00] 会话续: S14 收尾——好友安装 404 根因修复（Verdaccio 挂 npmmirror 上游）
+- 现象:添加插件对话框 pnpm add dsh-studio --registry=本源 → ERR_PNPM_FETCH_404 dsh-synapse（还有 ds-harness-remote/@deepseek-ai/dsh-subagent-* 全 404）
+- 根因:插件管理器安装=在 profile 目录跑 pnpm add --registry=本源 → 整棵依赖树从本源重解析（profile 的公共依赖也要走本源），而 Verdaccio 当初省资源没挂上游 → 非自有包全 404
+- 修复:verdaccio.yaml 加 uplinks npmjs→registry.npmmirror.com（北京快）+ packages proxy: npmjs;本源已有的 dsh-studio 本地优先不受影响;容器 restart 后逐包验证全 200（含公网路径）
+- 教训:私有 Verdaccio 只服务自有包的前提是「安装命令只拉自有包」——DSH 插件管理器的安装语义是整树重解析,上游必挂
