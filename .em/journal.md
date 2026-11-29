@@ -536,3 +536,9 @@
 - 入库:f7248de 测试基建/60f77e4 P29~P33 插件修复/d5ded23 账本/e976394 好友安装说明
 - 分享包:%TEMP%\dsh-studio-share.zip(418KB,71 项,顶层 dsh-studio/+好友安装说明.md,零 node_modules——host 零第三方依赖+client 单文件已验证);解压模拟安装:node --check 全过+manifest 完整
 - 待办:好友装回反馈;上 npm/市场索引等好友轮反馈后再说
+
+## [2026-11-29 21:45] 会话续: /em new S14 立项——插件发布管线（服务器私域+审核门禁），R0~R3 全程确认落盘
+- R0 四问：私域=半开放（匿名读，URL 私发不加 token）/审核=硬门禁+可疑逐条复核/接入=npm.embedai.top 域名 https（备案已下）/服务器=阿里云轻量 2核2G Docker 现成（vault 卡《服务器密钥与配置速查》实锚，frps/RustDesk 同机）
+- R1 方案 A 选定：Node 发布命令（同栈零新语言）+ docker-compose（Verdaccio+Caddy 自动 https）；B 手动发布违反门禁拍板、C GitHub Actions 杀鸡用牛刀
+- R2 拆分：S14-A release.mjs+敏感规则表+单测 / B deploy 件 / C 真发+端到端 / D 好友接入+vault 沉淀
+- 产物：features/S14-release-pipeline/{plan,README,status.json} + state/README/journal 同步

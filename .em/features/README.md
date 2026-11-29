@@ -15,5 +15,6 @@
 | S11 | P18-困难核：阶段感知交互层首期（阶段视图浮层+谱系递进链+右键菜单全量+shoot 原生读 episode） | ✅ 开发完成（M1~M4 全 done：192 插件测试+504 python 测试全绿，四个子 agent 串行交付 lead 逐一复核）· 待宿主真流线复验 → /em verify s11 → 分批入库 | `S11-stage-interaction/` |
 | S12 | P18-中段：AI 画布感知契约（脏标记+现拉图卡/查询工具+阶段资产包/鼠标键盘重映射+死区修复） | ✅ 开发完成（N1~N3 全 done：228 插件测试全绿）· 待宿主真流线复验 → /em verify s12 → 分批入库 | `S12-ai-canvas-contract/` |
 | S13 | P18-收尾：kind 修正（可提前热修）+ 预览登记表围栏 + 素材整理三层约定/工具/晋升制（音轨阶段已撤销） | ✅ 开发完成（T1~T3 全 done：246 插件测试+504 python 测试全绿）· 待宿主复验 → /em verify s13 → 分批入库 | `S13-p18-cleanup/` |
+| S14 | 插件发布管线：服务器私域分发（npm.embedai.top + Verdaccio/Caddy Docker）+ 发布命令审核门禁（敏感规则表硬拒+可疑复核） | 🔄 立项完成（R3 已落盘：方案 A 选定，S14-A~D 待开发） | `S14-release-pipeline/` |
 
 <!-- 完成的步骤整目录由 /em result 提示 mv 到 history/（LIFECYCLE #8） -->
