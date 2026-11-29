@@ -2,7 +2,7 @@
     "step":  "S14",
     "slug":  "release-pipeline",
     "grade":  "standard",
-    "current":  "S14-C（待 DNS）",
+    "current":  "done",
     "milestones":  {
                        "R0":  "done（4 问澄清：半开放私域/硬门禁+复核/npm.embedai.top https+Docker；摘要已确认）",
                        "R1":  "done（方案 A 选定：Node 发布命令 + Docker Compose Verdaccio+Caddy）",
@@ -10,7 +10,7 @@
                        "R3":  "done（plan/README/status 落盘）",
                        "A":  "done（release.mjs+规则表+7 单测，256 全绿；真实包扫描零误报）",
                        "B":  "done（deploy/ 四件+实锚改设计：复用宿主 nginx，Verdaccio 容器已在服务器 127.0.0.1:4873 运行）",
-                       "C":  "done-partial（真发 0.2.0 已入源经 ssh 隧道全验证；公共 https 待 DNS A 记录）",
+                       "C":  "done（公网 https 200+npm view 元数据正常+版本保护/凭据轮换验证；待好友实测装包）",
                        "D":  "done（docs/好友接入.md；vault 方法论卡待好友反馈后沉淀）"
                    }
 }

@@ -549,3 +549,9 @@
 - S14-C 踩坑实录: max_users=-1 时 PUT /-/user 对已存在用户也 409（token 路线全断）→ 改 npmrc _auth=base64(user:pass) Basic 认证（htpasswd 插件直校验）; 发布经 ssh 隧道端到端成功: 0.2.0 入源/元数据+engines 正确/重复发布 409 版本保护/凭据轮换（诊断中 token 暴露过→已换新）
 - 交付: deploy/{docker-compose,verdaccio.yaml,nginx-npm.conf,部署SOP}+docs/好友接入.md+scripts/{release.mjs,sensitive-rules.json}（commit 71605be）
 - 待用户: 阿里云 DNS 加 npm A 记录→跑 SOP 第 3~4 步（acme 签证+nginx reload）→https://npm.embedai.top/ 即活
+
+## [2026-11-29 22:50] 会话续: S14 全链闭环——npm.embedai.top 公网 200，0.2.0 可从源安装
+- DNS 生效（用户加 npm A 记录）→ 激活三坑连过: ①服务器 dig@223.5.5.5 不通改系统解析 ②acme.sh 非交互 PATH 找不到→全路径 /root/.acme.sh/acme.sh ③webroot 404→本机惯例 root 是 /var/www/acme（api/derp 同款）+先装 80-only 验证 vhost 再签（完整 vhost 没证书 nginx -t 都过不了）
+- 证书: Let's Encrypt ECC（acme.sh cron 自动续期）; npm.conf 完整 vhost 激活; 公网验证: 本机 npm view dsh-studio --registry https://npm.embedai.top/ 元数据正常
+- 用户侧实锚「卸载后入口还在」: profile package.json 的 dsh.profile.bundles 已无 dsh-studio（卸载生效,host 热卸载→画布 PUT 405=静态处理器接管）; 入口残留=页面已加载的 client 代码,刷新即消; node_modules Junction 是安装残留（已清,不影响源安装同名包）
+- 发布凭据终态: 服务器 /root/.verdaccio-publish-pass（明文,600）+ /root/.verdaccio-basic（base64,600）; 本机 ~/.npmrc _auth 行; 401 拦匿名写/409 版本保护实测

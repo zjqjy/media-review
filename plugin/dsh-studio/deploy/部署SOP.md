@@ -24,13 +24,15 @@ docker compose up -d
 docker logs verdaccio --tail 5   # 应无 fatal
 curl -s http://127.0.0.1:4873/ | head -3   # 应返回 HTML
 
-# 3. 证书（acme.sh http 验证——依赖 DNS 已生效）
-acme.sh --issue -d npm.embedai.top -w /var/www/html --server letsencrypt
+# 3. 证书（acme.sh http 验证——依赖 DNS 已生效；⚠ 本机 webroot 惯例是 /var/www/acme，不是 /var/www/html）
+acme.sh --issue -d npm.embedai.top -w /var/www/acme --server letsencrypt
 mkdir -p /etc/nginx/ssl
 acme.sh --install-cert -d npm.embedai.top \
   --fullchain-file /etc/nginx/ssl/npm.embedai.top.fullchain.cer \
   --key-file /etc/nginx/ssl/npm.embedai.top.key \
   --reloadcmd "systemctl reload nginx"
+# 顺序注意：先装 http-only 验证 vhost（80）再签——完整 vhost 的 443 块没证书时 nginx -t 直接失败。
+# 本机已激活（2026-11-29），此节仅作重装/迁移参考。
 
 # 4. nginx vhost
 cp nginx-npm.conf /etc/nginx/conf.d/npm.conf
@@ -54,10 +56,10 @@ echo "$PASS" > /root/.verdaccio-publish-pass && chmod 600 /root/.verdaccio-publi
 
 ## 验证清单
 
-- [ ] `docker ps` 显示 verdaccio Up、内存占用 ~150MB（`docker stats --no-stream verdaccio`）
-- [ ] `https://npm.embedai.top/` 浏览器打开 200（Verdaccio Web UI）
-- [ ] 本机 `npm view dsh-studio --registry https://npm.embedai.top/` 能回元数据（发布后）
-- [ ] 好友端：添加插件 → 自定义地址 `https://npm.embedai.top/` → 包名 `dsh-studio` → 装上
+- [x] `https://npm.embedai.top/` 200（2026-11-29 激活，Let's Encrypt ECC 证书，acme.sh cron 自动续期）
+- [x] `dsh-studio@0.2.0` 已入源（公网 `npm view` 元数据正常）
+- [x] 重复发布 409 版本保护、发布凭据 Basic 认证（401 拦匿名写）
+- [ ] 好友端：添加插件 → 自定义地址 `https://npm.embedai.top/` → 包名 `dsh-studio` → 装上（待好友实测）
 
 ## 日常运维
 
