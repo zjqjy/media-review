@@ -542,3 +542,10 @@
 - R1 方案 A 选定：Node 发布命令（同栈零新语言）+ docker-compose（Verdaccio+Caddy 自动 https）；B 手动发布违反门禁拍板、C GitHub Actions 杀鸡用牛刀
 - R2 拆分：S14-A release.mjs+敏感规则表+单测 / B deploy 件 / C 真发+端到端 / D 好友接入+vault 沉淀
 - 产物：features/S14-release-pipeline/{plan,README,status.json} + state/README/journal 同步
+
+## [2026-11-29 22:30] 会话续: S14 全子步骤落地（goal: 完成S14）——A/B/D 完成，C 差 DNS 一步
+- S14-A release.mjs 审核门禁: pack→tarball 全文扫描（hard 9+文件名 2/suspicious 7 条数据驱动规则表）→硬命中拒发（命中点遮蔽不回显密钥）/可疑逐条 --allow→publish→好友指引; build 新鲜度门（src 比 dist 新拒发）; 7 单测+256 全绿; 真实包扫描零误报
+- 实锚三发现（vault 卡过时处）: ①服务器 80/443 已被宿主 nginx 占（umami 2 周前上,卡没记）→ 放弃 Caddy,复用 nginx+acme.sh,Verdaccio 只听 127.0.0.1:4873 ②npm 子域 DNS 无记录（embedai.top 主域 A 正常）③服务器有 aliyun CLI 但未配凭据→DNS 加记录留给用户（控制台两步）
+- S14-C 踩坑实录: max_users=-1 时 PUT /-/user 对已存在用户也 409（token 路线全断）→ 改 npmrc _auth=base64(user:pass) Basic 认证（htpasswd 插件直校验）; 发布经 ssh 隧道端到端成功: 0.2.0 入源/元数据+engines 正确/重复发布 409 版本保护/凭据轮换（诊断中 token 暴露过→已换新）
+- 交付: deploy/{docker-compose,verdaccio.yaml,nginx-npm.conf,部署SOP}+docs/好友接入.md+scripts/{release.mjs,sensitive-rules.json}（commit 71605be）
+- 待用户: 阿里云 DNS 加 npm A 记录→跑 SOP 第 3~4 步（acme 签证+nginx reload）→https://npm.embedai.top/ 即活
