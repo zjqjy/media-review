@@ -530,3 +530,9 @@
 - 复核:249/249 绿+build 成功;CDP 刷新复核新 bundle 已装载(design-empty 瘦身规则进 CSSOM)
 - 待用户复验:镜头卡 hover 🗑/右键删除/Delete 键均可删(Ctrl+Z 可撤);卡头只剩「R01 第 1 拍·冷开场」短分节(悬停看全文);未设计收成一行
 
+
+## [2026-11-29 21:00] 会话续: 分发准备——P19~P33+账本入库（4 commits）+好友分享包就绪
+- 测试基建修复:capture 子进程钉 UTF-8 stdio+utf-8 解码成对(管道缺省跟 GBK locale 走,复现实锤:子进程 reconfigure utf-8 输出 UTF-8 字节→父 GBK 解码 reader 线程崩 stdout=None;失败面漂移 13→6→0=编码随机性非代码回归),504+249 双绿
+- 入库:f7248de 测试基建/60f77e4 P29~P33 插件修复/d5ded23 账本/e976394 好友安装说明
+- 分享包:%TEMP%\dsh-studio-share.zip(418KB,71 项,顶层 dsh-studio/+好友安装说明.md,零 node_modules——host 零第三方依赖+client 单文件已验证);解压模拟安装:node --check 全过+manifest 完整
+- 待办:好友装回反馈;上 npm/市场索引等好友轮反馈后再说

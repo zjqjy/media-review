@@ -1,17 +1,17 @@
-# state.md — 项目当前状态（rec 默认只读这个）
+﻿# state.md — 项目当前状态（rec 默认只读这个）
 
 > ⚡ ≤50 行单一恢复源；详细历史按需查 features/、decisions.md、problem-log.md
 
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + feature/dsh-studio 分支：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S11 ✅ S12 ✅ S13 ✅ 开发完成，进入用户真流线复验修 bug 轮**（P19~P33 连修 15 项，249 插件测试+504 python 全绿；**全部改动未 commit**）∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S11 ✅ S12 ✅ S13 ✅ 开发完成，进入用户真流线复验修 bug 轮**（P19~P33 连修 15 项，249 插件测试+504 python 全绿；已入库（f7248de 测试基建/60f77e4 P29~P33/d5ded23 账本/e976394 安装说明））∥ S10-dsh-studio 🔄 收官段（contract v3 已入库，待合并 main）∥ S8 ✅ S9 ✅ S7 🔄 E 终审待用户 ∥ S6 🔄 E 真发待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-11-29
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
 1. **用户复验中**（P19~P33 修复待确认）：挂回落位/浮层头部布局/右键新建 AI 绑定/视频有声+seek/系统打开/容器与卡片缩放/删除撤销 Ctrl+Z/**连线端点重连可抓（P29 半径 24+hover 显形）**/**框选 Delete 可删产物与容器（P30，删容器=解散）**/**媒体产物右键挂回挂到 AI（P31）**/**镜头卡可删（P32 摘卡不动画稿）+卡头分节名降噪（P33）**/容器解散不复活/插件崩溃已修
-2. **复验通过后 commit**：S12+S13 开发改动 + P19~P33 修复（含 plugin/dsh-studio、.em 账本）一次性分批入库
+2. **分发**：好友分享包已打好（%TEMP%\dsh-studio-share.zip，418KB 含安装说明）；好友反馈后再定 npm/市场索引
 3. **/em verify s11 / s12 / s13** 各自验收 → 归档
 4. S10 收官后合并 main 前同步 CLAUDE.md（提交风格：克制无 AI 前缀）
 5. S7 收尾（用户）→ /em verify s7；S6-E 首次真实发布（用户在场）→ /em verify s6
