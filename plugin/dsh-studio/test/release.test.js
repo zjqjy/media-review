@@ -97,3 +97,16 @@ test('release：build 新鲜度门——client/src 比 dist 新则拒发，--ski
   const skipped = run(dir) // 带 --skip-stale
   assert.equal(skipped.status, 0, skipped.stdout + skipped.stderr)
 })
+
+test('release：更新日志门——有 docs/DETAIL.zh.md 时必须含本版本条目', t => {
+  const withDoc = makeFixture(t, {
+    'docs/DETAIL.zh.md': '# 工作台\n\n## 更新日志\n\n### v1.0.0（2026-11-29）\n\n- 初版\n',
+    'lib/ok.js': 'export const ok = 1\n',
+  })
+  const ok = run(withDoc) // 包版本 1.0.0，日志有 v1.0.0 → 过
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+  fs.writeFileSync(path.join(withDoc, 'package.json'), JSON.stringify({ name: 'fixture-pkg', version: '1.1.0', type: 'module' }))
+  const missing = runNoSkipStale(withDoc)
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr)
+  assert.match(missing.stderr, /v1\.1\.0 的更新说明/)
+})

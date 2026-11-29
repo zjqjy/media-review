@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Studio canvas (dsh-studio)",
+    "description": "A persistent infinite-canvas workbench for one-video production. Entry: the \"Chat | Workbench\" capsule at the top of a session. Capabilities: script shot cards with line annotations, AI processors wired on canvas, clipboard paste (screenshots/files become asset cards, URLs become live web previews, text becomes sticky notes), live web and HTML artifact rendering, lineage hang-back for iteration, and new-version update notices. Uninstalling never touches project data (kept in the .studio/ directory).",
+    "detail": "docs/DETAIL.md"
+  }
+}
