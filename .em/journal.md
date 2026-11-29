@@ -579,3 +579,10 @@
 - S15-B 更新自检: update-check.js（REGISTRY_URL 常量+latest 对比 isNewerVersion+1h 缓存 localStorage）;画布右上浮条「🆕 x.y.z 可用」→去更新引导面板（关=本会话不再提示）;2 单测
 - 0.3.0 发布: 门禁扫描零可疑→公网入源;262/262 测试绿
 - 待用户: 插件面板更新到 0.3.0→重启→三项粘贴实测（截图/URL/文字）
+
+## [2026-11-29 23:59] 会话续: P35 插件详情页上线（0.3.1 发布）——面板标题/描述/图标/使用文档/每版更新日志
+- 用户诉求:详情页还是 README 里程碑流水账,要每版本更新说明+使用方法
+- 机制实锚(dsh-doc plugin-details):meta.detail 指向包内文档,DSH 详情页读的是**该版本包里**的文档→每版更新说明的正确姿势=发布时更新包内 DETAIL 文档的更新日志章节;已做成 release.mjs 硬门禁(缺本版条目拒发,2 单测)
+- 交付:locale/{zh,en}.json(meta.title/description/detail)+docs/{DETAIL.zh.md,DETAIL.md}(快速上手/功能速览/键位/FAQ/更新日志 v0.3.1~v0.2.0)+icon.svg 原创(画布节点连线主题,明暗主题可读);package.json exports+files 补 locale/icon
+- 验证:14/14 门禁测试绿;真发 0.3.1;公网 tarball 拉包核验三件全在且内容正确
+- 教训:发布细节文案写 webroot=/var/www/html 想当然→服务器惯例是 /var/www/acme;详情页 URL 简写 /-/包/-/子路径 不适用子目录文件,验证要走 tarball 实拉
