@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { apply, inject, name } from '../index.js'
 import { fakeCtx, fakeRes } from './helpers.js'
+
+const { version } = createRequire(import.meta.url)('../package.json')
 
 test('host 冒烟：/studio/api/info 已注册且 handler 返回 ok:true', () => {
   const { registered, ctx } = fakeCtx()
@@ -15,7 +18,7 @@ test('host 冒烟：/studio/api/info 已注册且 handler 返回 ok:true', () =>
   const body = JSON.parse(res.body)
   assert.equal(body.ok, true)
   assert.equal(body.name, 'dsh-studio')
-  assert.equal(body.version, '0.1.0')
+  assert.equal(body.version, version, 'info.version 应与 package.json 同步（定版不再硬编码断言）')
 })
 
 test('host 冒烟：/studio/api 以 prefix 方式注册', () => {

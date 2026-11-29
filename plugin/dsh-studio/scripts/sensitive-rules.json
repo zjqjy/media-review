@@ -1,0 +1,27 @@
+{
+  "_comment": "发布前敏感信息审核规则表（release.mjs 消费）。hard=命中即拒发；suspicious=列出逐条 --allow 确认。正则为 JS RegExp 语法（JSON 转义双反斜杠）。规则可累积，误报就在这里调。",
+  "hard": [
+    { "id": "H1", "name": "OpenAI 风格密钥（sk-…）", "pattern": "\\bsk-[A-Za-z0-9]{16,}\\b" },
+    { "id": "H2", "name": "AWS AccessKey（AKIA…）", "pattern": "\\bAKIA[0-9A-Z]{16}\\b" },
+    { "id": "H3", "name": "GitHub Token（gh*_…）", "pattern": "\\bgh[pousr]_[A-Za-z0-9]{30,}\\b" },
+    { "id": "H4", "name": "Slack Token（xox*-…）", "pattern": "\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b" },
+    { "id": "H5", "name": "ARK_API_KEY 赋值", "pattern": "ARK_API_KEY\\s*[=:]\\s*['\\\"]?[^'\\\"\\s]{8,}" },
+    { "id": "H6", "name": "B 站 Cookie 字段（SESSDATA/bili_jct/dedeuserid）", "pattern": "\\b(SESSDATA|bili_jct|dedeuserid)\\s*[=:]" },
+    { "id": "H7", "name": "私钥块", "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----" },
+    { "id": "H8", "name": "通用密钥赋值（key/secret/password 等 = 长随机串）", "pattern": "\\b(api[_-]?key|apikey|secret|access[_-]?token|refresh[_-]?token|passwd|password)\\s*[=:]\\s*['\\\"][^'\\\"\\s]{12,}['\\\"]" },
+    { "id": "H9", "name": "frp/通用 token 长随机赋值", "pattern": "\\btoken\\s*=\\s*['\\\"][A-Za-z0-9]{20,}['\\\"]" }
+  ],
+  "hardFilePatterns": [
+    { "id": "HF1", "name": "环境变量文件（.env*）", "pattern": "(^|/)\\.env(\\..+)?$" },
+    { "id": "HF2", "name": "密钥/证书文件（.pem/.key/id_rsa）", "pattern": "(^|/)(id_rsa|id_ed25519|.+\\.pem|.+\\.key)$" }
+  ],
+  "suspicious": [
+    { "id": "S1", "name": "本机用户路径（C:\\Users\\… / D:\\DeskTop\\…）", "pattern": "[A-Za-z]:\\\\(Users|DeskTop|WorkSpace)\\\\[^\\\"'\\s]+" },
+    { "id": "S2", "name": "邮箱地址", "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}" },
+    { "id": "S3", "name": "手机号（1[3-9]xxxxxxxxx）", "pattern": "\\b1[3-9][0-9]{9}\\b" },
+    { "id": "S4", "name": "内网/保留 IP（192.168/10./172.16-31/100.64-127）", "pattern": "\\b(?:192\\.168|10\\.[0-9]+|172\\.(?:1[6-9]|2[0-9]|3[01])|100\\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\\.[0-9]+\\.[0-9]+\\b" },
+    { "id": "S5", "name": "QQ 号/微信号模式", "pattern": "\\bQQ\\s*[:：]?\\s*[0-9]{5,12}\\b|微信号?\\s*[:：]\\s*[A-Za-z0-9_-]{4,}" },
+    { "id": "S6", "name": "自有服务器公网 IP（123.56.242.178）", "pattern": "123\\.56\\.242\\.178" },
+    { "id": "S7", "name": "SSH 公钥块（ssh-ed25519 AAAA…）", "pattern": "ssh-(ed25519|rsa) AAAA[0-9A-Za-z+/=]{40,}" }
+  ]
+}

@@ -1,0 +1,13 @@
+services:
+  verdaccio:
+    image: docker.m.daocloud.io/verdaccio/verdaccio:6
+    container_name: verdaccio
+    restart: unless-stopped
+    # 只听本机回环——公网入口走宿主 nginx 反代（npm.embedai.top → 127.0.0.1:4873）
+    ports:
+      - "127.0.0.1:4873:4873"
+    volumes:
+      - ./data:/verdaccio/storage
+      - ./verdaccio.yaml:/verdaccio/conf/config.yaml
+    environment:
+      - VERDACCIO_PUBLIC_URL=https://npm.embedai.top

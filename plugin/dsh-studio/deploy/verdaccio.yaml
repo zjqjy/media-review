@@ -1,0 +1,19 @@
+# Verdaccio 私域源配置（S14）：读=匿名（私域半开放），发布=必须登录（htpasswd 账号由服务器手动生成，max_users -1 关闭自助注册）。
+storage: /verdaccio/storage/data
+web:
+  title: embedai plugin registry
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+packages:
+  '@*/*':
+    access: $all
+    publish: $authenticated
+  '**':
+    access: $all
+    publish: $authenticated
+# 不挂 npmjs 上游——本源只服务自有包，不做公共缓存（省 2核2G 的磁盘与内存）
+log:
+  type: file
+  path: /verdaccio/storage/verdaccio.log
