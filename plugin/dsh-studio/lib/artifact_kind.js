@@ -12,6 +12,7 @@ const MEDIA_KIND_EXTS = Object.freeze({
   audio: ['.m4a', '.mp3', '.wav', '.aac', '.flac', '.ogg'],
   image: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
   pdf: ['.pdf'],
+  html: ['.html', '.htm'], // P34 网页产物：AI 给的 HTML 页面直接在画布实时渲染，不再截图当图片
 })
 
 // 文本语义类扩展名：显示类恒为文本，语义类（text/transcript）跟随 AI 传参
@@ -23,7 +24,7 @@ export const DISPLAY_KIND_BY_EXT = Object.freeze(Object.fromEntries(
 ))
 
 // 合法登记 kind 集合（write_artifact 传参 enum + pdf 显示类）；表外扩展名兜底用它
-const KNOWN_KINDS = new Set(['text', 'transcript', 'image', 'video', 'audio', 'file', 'pdf'])
+const KNOWN_KINDS = new Set(['text', 'transcript', 'image', 'video', 'audio', 'file', 'pdf', 'html'])
 
 // 扩展名 → 显示类 kind。aiKind 只在两处参与：文本语义类（保 text/transcript）与表外扩展名（合法语义类兜底）。
 export function displayKindOf(ext, aiKind = '') {

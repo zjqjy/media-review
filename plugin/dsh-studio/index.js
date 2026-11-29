@@ -37,6 +37,8 @@ const MIME_BY_EXT = Object.freeze({
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.md': 'text/markdown',
   // 主审解禁(B1 审阅):文本类素材全文内联需要 .txt/.markdown 可经 /studio/api/file 读取
   '.txt': 'text/plain', '.markdown': 'text/markdown',
+  // P34 网页产物：html 直渲染（iframe src 指向本端点，Content-Type 必须 text/html 浏览器才渲染）
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
 })
 
 const plainObject = (properties, required) => ({
