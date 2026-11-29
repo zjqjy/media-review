@@ -1226,6 +1226,29 @@
 /* P34 大图预览浮层的图片区（复用 artifact-preview 壳） */
 .artifact-imgfull { max-height: calc(100vh - 220px); overflow: auto; text-align: center; }
 .artifact-imgfull img { max-width: 100%; }
+
+/* S15 网页链接卡：URL 粘贴/「+ 网页」→ iframe 实时预览（跨站拒嵌时按钮兜底） */
+.link-node .link-actions { display: flex; gap: 6px; padding: 4px 8px; background: rgba(16, 16, 19, .78); }
+.link-node .link-actions button {
+  flex: none; padding: 1px 8px; font-family: inherit; font-size: 10px;
+  color: #9aa0a6; background: #1a1b1f; border: 1px solid #2f3033; border-radius: 4px; cursor: pointer;
+}
+.link-node .link-actions button:hover { color: #dfe3ea; }
+
+/* S15-B 更新浮条：画布右上角，不挡操作 */
+.update-banner {
+  position: absolute; top: 10px; right: 12px; z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border: 1px solid rgba(245, 158, 11, .5); border-radius: 8px;
+  background: rgba(26, 27, 31, .95); color: #dfe3ea; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+}
+.update-banner b { color: #f59e0b; }
+.update-banner button {
+  padding: 2px 8px; font-family: inherit; font-size: 11px; cursor: pointer;
+  color: #101013; background: #f59e0b; border: 0; border-radius: 4px;
+}
+.update-banner button[title*='不再提示'] { background: transparent; color: #9aa0a6; }
 .artifact-audio { display: block; width: calc(100% - 16px); margin: 8px; }
 .artifact-poster {
   margin: 8px;

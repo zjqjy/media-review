@@ -18,6 +18,8 @@ export const inject = ['webServer', 'sessions']
 
 const PLUGIN_INFO = Object.freeze({ name: packageMetadata.name, version: packageMetadata.version, ok: true })
 const MAX_BODY_BYTES = 256 * 1024
+// S15-A 剪贴板上传上限：截图/文件粘贴 20MB（超限 413，client 侧先行提示）
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
@@ -978,6 +980,41 @@ export function apply(ctx) {
         }
         await copyFile(src, target)
         return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/外部导入/${basename(target)}` })
+      }
+      // ── S15-A 剪贴板上传：图片/文件粘贴 → 落 01_素材/剪贴板/ → 建素材卡 ──
+      // raw body（binary）+ x-filename 头传文件名（免 multipart 依赖）；20MB 上限；时间戳防重。
+      if (path === '/studio/api/upload' && req.method === 'POST') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const rawName = (req.headers['x-filename'] ?? 'paste.bin').toString()
+        // 文件名安全化：只留字母数字点横线下划线中文，其余换下划线；空名兜底
+        const safe = rawName.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^\.+/, '') || 'paste.bin'
+        const dot = safe.lastIndexOf('.')
+        const stem = dot > 0 ? safe.slice(0, dot) : safe
+        const ext = dot > 0 ? safe.slice(dot) : ''
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) // YYYYMMDDHHmmss
+        const pasteDir = join(dir, '01_素材', '剪贴板')
+        await mkdir(pasteDir, { recursive: true })
+        let target = join(pasteDir, `${stamp}_${safe}`)
+        for (let n = 2; n < 1000; n += 1) {
+          const exists = await stat(target).then(() => true).catch(error => {
+            if (error?.code === 'ENOENT') return false
+            throw error
+          })
+          if (!exists) break
+          target = join(pasteDir, `${stamp}_${stem}-${n}${ext}`)
+        }
+        const chunks = []
+        let length = 0
+        for await (const chunk of req) {
+          length += chunk.length
+          if (length > MAX_UPLOAD_BYTES) {
+            res.statusCode = 413
+            return sendJson(res, 413, { ok: false, error: '粘贴内容超过 20MB 上限' })
+          }
+          chunks.push(chunk)
+        }
+        await writeFile(target, Buffer.concat(chunks))
+        return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/剪贴板/${basename(target)}` })
       }
       // ── S11/M3 右键菜单 host 端点 ──
       // 在系统中打开：client 先算出登记绝对路径，host 复核登记 + 围栏后交 Electron shell。

@@ -177,6 +177,18 @@ export async function postImportAsset({ cwd, path }) {
   return body
 }
 
+// S15-A 剪贴板上传：图片/文件粘贴 → raw body + x-filename → 落 01_素材/剪贴板/ 建素材卡
+export async function postUpload({ cwd, filename, buffer }) {
+  const res = await fetch(`/studio/api/upload?cwd=${encodeURIComponent(cwd ?? '')}`, {
+    method: 'POST',
+    headers: { 'x-filename': filename },
+    body: buffer,
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `粘贴上传失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function postImportScript({ cwd, mdPath, title }) {
   const res = await fetch('/studio/api/import-script', {
     method: 'POST',

@@ -798,3 +798,49 @@ export function GroupNode({ data }) {
     </div>
   )
 }
+
+// S15 网页链接卡：URL 粘贴/AI 挂链接 → 卡面 iframe 实时预览。
+// 跨站 X-Frame-Options/CSP frame-ancestors 会拒绝被嵌（无法从跨域探测）——卡面常驻
+// 「浏览器打开/复制链接」兜底按钮；iframe sandbox 不给 allow-same-origin（外站本就跨域）。
+export function LinkNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const url = typeof data?.url === 'string' ? data.url : ''
+  const [failed, setFailed] = useState(false)
+  const host = (() => {
+    try { return new URL(url).host } catch { return url.slice(0, 40) }
+  })()
+  return (
+    <div className="node-card link-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="artifact-tag">网页</span>
+        <span className="artifact-title" title={url}>{host}</span>
+      </div>
+      {url === '' || failed ? (
+        <div className="artifact-skeleton">
+          该站点禁止内嵌预览
+          <div className="link-actions nodrag">
+            <button type="button" onClick={() => { navigator.clipboard?.writeText(url); canvas?.notify?.('链接已复制') }}>复制链接</button>
+          </div>
+        </div>
+      ) : (
+        <div className="artifact-htmlwrap nodrag nowheel">
+          <iframe
+            className="artifact-iframe"
+            src={url}
+            title={url}
+            loading="lazy"
+            onError={() => setFailed(true)}
+          />
+          <div className="link-actions nodrag">
+            <button type="button" title="用新窗口打开（部分站点禁止内嵌）" onClick={() => window.open(url, '_blank', 'noopener')}>🌐 浏览器打开</button>
+            <button type="button" onClick={() => { navigator.clipboard?.writeText(url); canvas?.notify?.('链接已复制') }}>复制链接</button>
+            {failed ? <button type="button" className="artifact-retry" onClick={() => setFailed(false)}>重试内嵌</button> : null}
+          </div>
+        </div>
+      )}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
