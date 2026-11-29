@@ -561,3 +561,8 @@
 - 根因:插件管理器安装=在 profile 目录跑 pnpm add --registry=本源 → 整棵依赖树从本源重解析（profile 的公共依赖也要走本源），而 Verdaccio 当初省资源没挂上游 → 非自有包全 404
 - 修复:verdaccio.yaml 加 uplinks npmjs→registry.npmmirror.com（北京快）+ packages proxy: npmjs;本源已有的 dsh-studio 本地优先不受影响;容器 restart 后逐包验证全 200（含公网路径）
 - 教训:私有 Verdaccio 只服务自有包的前提是「安装命令只拉自有包」——DSH 插件管理器的安装语义是整树重解析,上游必挂
+
+## [2026-11-29 23:20] 会话续: P34 网页产物一等渲染（0.2.1 发布）+ 同名占位包钉死
+- 用户问「html 没法渲染吗」:HTML 产物一等支持落地——artifact_kind html 扩展名硬推断/MIME text/html/卡片 iframe 实时限高渲染（sandbox 无 allow-scripts,纯样式页安全）/图片卡限高 420px+点击大图浮层;256 测试绿;发 0.2.1 入源（公网 Basic 认证发布走通）
+- 新发现:公共 npm 上 dsh-studio 名字被占（dushaobindoudou 0.0.1 占位包,2026-08）→ 上游开启窗口拉包时把别人的版本混进本源元数据（latest 仍正确 0.2.1）;处置='dsh-studio' 包名钉死无上游（verdaccio packages 精确匹配优先 '**'）,未来别人的高版本不会再混入;storage 里已合并的 0.0.1 记录为历史噪音,不影响安装解析（latest 兼容版=0.2.1）
+- 待用户:插件面板更新 dsh-studio → 0.2.1 → 刷新画布:大图卡已限高,html 产物卡（如刚登记的「站点预览 · HTML 实时渲染版」）实时渲染
