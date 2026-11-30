@@ -752,3 +752,11 @@
 - client:镜头卡右键三项(插入/上移/下移,首末行置灰,锁定卡不显示);插入走 StudioInsertShotDialog 迷你浮层(口播必填+画面可选,conv-bind 观感,失败保留可重试);成功后本地改名镜头卡+边引用+墓碑对齐(防 mergeCanvas 并集语义把 in-flight 轮询快照里的旧 id 卡/边回流成双份——不这么做 2s 轮询并屏会永久留脏边),toast 明确回话
 - 验证:test/script-ops.test.js 13 条(11 纯函数+2 端点),全套 305 绿;npm run build 成功(顺带把 lib/script_ops.js 加进 build 的 node --check 清单)
 - 口径提醒:成品段(deliverable)卡 rxx 不在本次迁移范围(遗留占位卡,无活创建路径);待用户复验插入/调序全链路
+
+## [2026-12-01 01:40] 会话续: 统一修批次全清（9 条 + B12 搭车）→ 0.3.16 发布实锚
+- 用户裁定批量模式首启（「完成问题修复，要派遣zgant」）：lead 派子 agent zgant 执行，5 项口径先拍板——B13=「点发送后 AI 没反应」/B14 write_card 硬拒绝/B16 下拉换绑 conv.skill（attachedSkills 版待 canvas-core 并入）/B4 全卡型两轴/直接发 0.3.16
+- 发现基线事实：B12 代码已在树（d3f5fef）但 0.3.16 从未发布（package.json 与 registry 都停 0.3.15）——本批搭车一次发布
+- zgant 交付（正式分支 4 commit：7ea2587/9798ea2/9dd45b3/b3603b5）：B3 双击+右键重命名+打包命名框；B4 两轴缩放 cardHeight 全链路；B8 根因=工具 cwd 回退「会话列表第一个」→三级归属（header.cwd 官方口径优先）；B9 容器体实色+跨容器边降噪（自动布局未做）；B10 saneCoordOf 护栏（单一溢出源未实锤，如实）；B13 CDP 实锤整期会话未绑定静默回退→发送必 toast+目标明示行；B14 四条规格全落（import 不推进/stages advance 端点+侧栏按钮/prompt 阶段边界/write_card 硬拒绝）；B15 设计块划选批注+批注带引文进 prompt；B16 全貌浮层技能下拉换绑
+- 验证：基线 305 绿 → 328 绿；build 成功（dist 622.95 kB）；registry latest 0.3.15→0.3.16 实锚；rule-scan 零硬命中零可疑
+- canvas-core 同步（lead）：B12（d3f5fef）首次 cherry-pick + 批修 4 commit 重放；6 处源冲突手解（S16-D 组装与 B16 skillArgFor 融合/bridge 阶段边界+阶段推荐并存/import 区合并/包长 NODE_WIDTHS 并行/artifacts 包长/em_summary+kb import 并存）；375 测试全绿 + build 成功（649.40 kB）
+- 教训：①PowerShell 里 [char]*int 不可用、Select-Object -First 截断管道会吃掉 git 退出码——脚本化用 python，git 状态看 status 不看 exit 猜 ②cherry-pick 重放前先查依赖缺口（9dd45b3 引用 B12 产物，先补 d3f5fef 才不炸未定义引用）
