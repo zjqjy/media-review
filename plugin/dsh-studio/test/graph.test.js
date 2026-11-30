@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable, dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds } from '../client/src/graph.js'
+import { deriveFlow, flowToCanvas, hangBackSourceOf, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, selectDeletable, dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds, edgeZoneOf } from '../client/src/graph.js'
 
 const CAMERA = { x: 0, y: 0, zoom: 1 }
 
@@ -574,4 +574,103 @@ test('annotationChangedNodeIds：产物批注映射产物卡、逐字稿批注�
   assert.equal(annotationChangedNodeIds(prev, prev, episode, nodes).size, 0)
   const filtered = annotationChangedNodeIds([], [anno('a9', '', 99, '越界'), anno('a8', 'ghost', 1, '未登记产物')], episode, nodes)
   assert.equal(filtered.size, 0)
+})
+
+// ── B15 画面设计引文批注：target.rxx 直指镜头卡 ──
+test('annotationChangedNodeIds：设计引文批注（target.rxx）直映镜头卡', () => {
+  const annoRxx = (id, rxx, value) => ({
+    id,
+    target: { artifactId: '', rxx, selector: { start: 1, exact: '主体居中', prefix: '', suffix: '' } },
+    body: { type: '评', value, created: 'x', creator: 'human' },
+    resolved: false,
+  })
+  const episode = { script: { rows: [{ no: 'R01' }] }, artifacts: [] }
+  const nodes = [{ id: 'R01', type: 'shot', data: { rxx: 'R01' } }]
+  const ids = annotationChangedNodeIds([], [annoRxx('ad1', 'R01', '有点突兀')], episode, nodes)
+  assert.deepEqual([...ids], ['R01'], '设计批注增 → 镜头卡 R01 亮脏点')
+})
+
+// ── B4 两轴缩放：cardHeight 全链路往返 ──
+test('B4 cardHeight：deriveFlow 上卡 + flowToCanvas 落盘往返；未拖高度保持自适应（不残留）', () => {
+  const canvas = {
+    nodes: {
+      ar1: { kind: 'artifact', art: 'text', title: 'A', rel: 'r1', x: 0, y: 0, cardWidth: 420, cardHeight: 300 },
+      t1: { kind: 'text', text: 'x', x: 500, y: 0, cardWidth: 260 },
+    },
+    edges: [], positions: {}, camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const ar = nodes.find(node => node.id === 'ar1')
+  assert.equal(ar.data.cardWidth, 420)
+  assert.equal(ar.data.cardHeight, 300, 'cardHeight 上卡')
+  const t = nodes.find(node => node.id === 't1')
+  assert.equal(t.data.cardHeight, undefined, '未拖高度的卡无 cardHeight（内容自适应）')
+  const doc = flowToCanvas(nodes, [], CAMERA, {})
+  assert.equal(doc.nodes.ar1.cardWidth, 420)
+  assert.equal(doc.nodes.ar1.cardHeight, 300, 'cardHeight 落盘往返')
+  assert.equal(doc.nodes.t1.cardHeight, undefined, '无 cardHeight 不落盘（round-trip 不残留）')
+})
+
+// ── B9 边渲染分组：edgeZoneOf 纯函数 ──
+test('B9 edgeZoneOf：同容器=inside、恰好一端在容器=cross、都在容器外=outside', () => {
+  const nodes = [
+    { id: 'g1', type: 'group', data: {} },
+    { id: 'm1', type: 'artifact', parentId: 'g1', data: {} },
+    { id: 'm2', type: 'artifact', parentId: 'g1', data: {} },
+    { id: 'free1', type: 'ai', data: {} },
+  ]
+  assert.equal(edgeZoneOf({ source: 'm1', target: 'm2' }, nodes), 'inside', '两端同容器')
+  assert.equal(edgeZoneOf({ source: 'free1', target: 'm1' }, nodes), 'cross', '跨容器（外→内）')
+  assert.equal(edgeZoneOf({ source: 'm2', target: 'free1' }, nodes), 'cross', '跨容器（内→外）')
+  assert.equal(edgeZoneOf({ source: 'free1', target: 'free1' }, nodes), 'outside')
+  assert.equal(edgeZoneOf(null, nodes), 'outside', '空边不炸')
+  // deriveFlow 给跨容器边降透明（视觉降噪），同容器/外部边不带样式覆盖
+  const canvas = {
+    nodes: {
+      g1: { kind: 'group', title: '容器', members: ['m1', 'm2'], x: 0, y: 0, width: 600, height: 400 },
+      m1: { kind: 'artifact', art: 'text', title: 'A', rel: 'r1', parentId: 'g1', x: 40, y: 40 },
+      free1: { kind: 'ai', instruction: '', x: 800, y: 0 },
+    },
+    edges: [
+      { from: 'free1', to: 'm1', seq: 0 },
+      { from: 'm1', to: 'free1', seq: 1 },
+    ],
+    positions: {}, camera: CAMERA,
+  }
+  const flow = deriveFlow(canvas)
+  const cross = flow.edges.find(edge => edge.id === 'e:free1->m1')
+  assert.equal(cross.style.opacity, 0.5, '跨容器边降透明（xyflow 边层在节点层下，容器体实色后只露头尾）')
+  const back = flow.edges.find(edge => edge.id === 'e:m1->free1')
+  assert.equal(back.style.opacity, 0.5, '反方向跨容器边同样降透明')
+})
+
+// ── B10 软飞：落位护栏与悬空 parentId ──
+test('B10 planNodeRightOf：NaN/undefined 坐标归零、超限坐标钳回 COORD_LIMIT（不甩出极远）', () => {
+  const nodes = [
+    { id: 'src', type: 'artifact', position: { x: Number.NaN, y: Number.NaN }, data: {} },
+    { id: 'far', type: 'artifact', position: { x: 9e9, y: -9e9 }, data: {} },
+  ]
+  const plan = planNodeRightOf(nodes, nodes[0])
+  assert.equal(Number.isFinite(plan.x), true, 'NaN 源不产出 NaN 坐标')
+  assert.equal(Number.isFinite(plan.y), true)
+  const planFar = planNodeRightOf(nodes, nodes[1])
+  assert.ok(Math.abs(planFar.x) <= 100000 + 400, `超限被钳回合理域（实际 ${planFar.x}）`)
+  assert.ok(Math.abs(planFar.y) <= 100000 + 6000, `超限 y 被钳回（实际 ${planFar.y}）`)
+})
+
+test('B10 deriveFlow：悬空 parentId 不上卡（父容器已删=成员按根节点渲染，不再位置错乱）', () => {
+  const canvas = {
+    nodes: {
+      g1: { kind: 'group', title: '容器', members: ['m1'], x: 100, y: 100, width: 400, height: 300 },
+      m1: { kind: 'sticky', text: '成员', parentId: 'g1', x: 40, y: 40 },
+      orphan: { kind: 'sticky', text: '孤儿', parentId: 'ghost-group', x: 40, y: 40 },
+    },
+    edges: [], positions: {}, camera: CAMERA,
+  }
+  const { nodes } = deriveFlow(canvas)
+  const member = nodes.find(node => node.id === 'm1')
+  assert.equal(member.parentId, 'g1', '父容器存在时照常挂 parentId')
+  const orphan = nodes.find(node => node.id === 'orphan')
+  assert.equal(orphan.parentId, undefined, '父容器不存在=悬空引用不上卡')
+  assert.equal(orphan.extent, undefined)
 })

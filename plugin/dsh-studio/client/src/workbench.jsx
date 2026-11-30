@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchCanvas, fetchEpisode } from './api.js'
+import { fetchCanvas, fetchEpisode, postStageAdvance } from './api.js'
 import { readRecents, upsertRecent } from './recents.js'
 import { Sidebar, readSidebarCollapsed, writeSidebarCollapsed } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
@@ -31,6 +31,26 @@ export function Workbench({ active, ctx, switchToDialog }) {
   }, [projectCwd])
 
   useEffect(() => { reload() }, [reload])
+
+  // B14 显式阶段推进（侧栏按钮唯一入口）：乐观 rev 提交，409 冲突时回读最新再原样重试一次；
+  // 失败弹窗提示（这里没有 toast，用 window 级提示交给 episode 面板行内错误即可——
+  // 简化口径：失败不阻断，2s 轮询的 episode 会刷新真实阶段，用户看到没变就知道没推成）。
+  const advanceStage = useCallback(async mode => {
+    if (episode === null) return
+    try {
+      const body = await postStageAdvance({ cwd: projectCwd ?? undefined, rev: episode.rev, mode })
+      if (body?.ok === true) setEpisode(current => (current === null ? current : { ...current, stages: body.stages, rev: body.episodeRev }))
+    } catch (error) {
+      if (error?.conflict === true) {
+        // 冲突：回读最新 rev 后重试一次（面板本地推进与轮询并发时的兜底）
+        try {
+          const latest = await fetchEpisode(projectCwd ?? undefined)
+          const retry = await postStageAdvance({ cwd: projectCwd ?? undefined, rev: latest.rev, mode })
+          if (retry?.ok === true) setEpisode({ ...latest, stages: retry.stages, rev: retry.episodeRev })
+        } catch { /* 重试失败保持现状（轮询兜底刷新） */ }
+      }
+    }
+  }, [episode, projectCwd])
 
   // 2s 轮询；隐藏/正在输入/正在拖拽时跳过本轮，避免打断操作。
   useEffect(() => {
@@ -76,6 +96,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
           recents={recents}
           onOpenProject={openProject}
           onOpenWizard={() => setWizardOpen(true)}
+          onAdvanceStage={advanceStage}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={toggleSidebar}
         />
@@ -95,6 +116,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
         recents={recents}
         onOpenProject={openProject}
         onOpenWizard={() => setWizardOpen(true)}
+        onAdvanceStage={advanceStage}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={toggleSidebar}
       />

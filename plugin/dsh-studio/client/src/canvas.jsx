@@ -6,13 +6,13 @@ import {
 import { CanvasContext } from './context.js'
 import {
   hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
-  dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds,
+  dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds, edgeZoneOf,
 } from './graph.js'
 import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, LinkNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
-import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal } from './menu-dialogs.jsx'
+import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal, StudioRenameDialog } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
 import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
@@ -951,7 +951,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   // 打包为容器：传入节点建 group（pad 28），成员换算相对坐标挂 parentId。
   // S11/M3 拆出 packNodes 供右键菜单复用（打包本卡=强制并入当前多选）。
-  const packNodes = useCallback(selected => {
+  // B3：打包时允许自定义名字（title 缺省仍自动「容器 N」；空串/取消走缺省）。
+  const packNodes = useCallback((selected, title = '') => {
     if (selected.length === 0) return
     const bounds = getNodesBounds(selected)
     const pad = 28
@@ -964,13 +965,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       position: { x: node.position.x - origin.x, y: node.position.y - origin.y },
       selected: false,
     }]))
+    const customTitle = typeof title === 'string' ? title.trim() : ''
     applyNodes([
       ...nodesRef.current.map(node => updates.get(node.id) ?? { ...node, selected: false }),
       {
         id: groupId,
         type: 'group',
         position: origin,
-        data: { title: `容器 ${groupId.replace(/^group/, '')}`, members: selected.map(node => node.id) },
+        data: { title: customTitle !== '' ? customTitle : `容器 ${groupId.replace(/^group/, '')}`, members: selected.map(node => node.id) },
         style: { width: bounds.width + pad * 2, height: bounds.height + pad * 2 },
       },
     ])
@@ -978,8 +980,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [applyNodes, persist])
 
   const packContainer = useCallback(() => {
-    packNodes(nodesRef.current.filter(node => node.selected === true))
-  }, [packNodes])
+    const selected = nodesRef.current.filter(node => node.selected === true)
+    if (selected.length === 0) return
+    // B3：打包前弹命名框（缺省名预填），取消=不打包
+    setMenuDialog({
+      kind: 'rename',
+      title: '打包为容器 · 命名',
+      initial: `容器 ${nextSimpleId(nodesRef.current, 'group').replace(/^group/, '')}`,
+      packNodes: selected,
+    })
+  }, [])
 
   // S11/M3 移出容器（右键菜单）：单成员脱离并换算回绝对坐标；容器因此空了就一并移除（走节点墓碑）。
   const removeFromContainer = useCallback(nodeId => {
@@ -1014,14 +1024,24 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyNodes, persist])
 
-  // P23 卡片/容器缩放：拖动中只改本地（60fps 每帧 PUT 不可接受），松手 commitCanvas 一次落盘。
-  // patch: { style?: {width?, height?}, cardWidth?: number }——style 用于容器（RF group 惯例），cardWidth 用于普通卡。
+  // P23/B4 卡片/容器缩放：拖动中只改本地（60fps 每帧 PUT 不可接受），松手 commitCanvas 一次落盘。
+  // patch: { style?: {width?, height?}, cardWidth?: number, cardHeight?: number|null }
+  // ——style 用于容器（RF group 惯例），cardWidth/cardHeight 用于普通卡（B4 两轴）；
+  // cardHeight 传 null=清掉锁高（只调宽没碰高度时回到内容自适应）。
   const resizeNodeLocal = useCallback((id, patch) => {
     applyNodes(current => current.map(node => {
       if (node.id !== id) return node
       const next = { ...node }
       if (patch.style !== undefined) next.style = { ...(node.style ?? {}), ...patch.style }
-      if (patch.cardWidth !== undefined) next.data = { ...(node.data ?? {}), cardWidth: patch.cardWidth }
+      if (patch.cardWidth !== undefined || patch.cardHeight !== undefined) {
+        const data = { ...(node.data ?? {}) }
+        if (patch.cardWidth !== undefined) data.cardWidth = patch.cardWidth
+        if (patch.cardHeight !== undefined) {
+          if (patch.cardHeight === null) delete data.cardHeight
+          else data.cardHeight = patch.cardHeight
+        }
+        next.data = data
+      }
       return next
     }))
   }, [applyNodes])
@@ -1254,12 +1274,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // C2 本轮口径：画布发起的 prompt 在发送瞬间记录时刻（按实际目标会话记，含回退目标），
   // 抽屉按 time >= 该时刻切「本轮」；页面刷新后无记录，回退最后一个 turn。
   const lastCanvasPromptAt = useCallback(sessionId => lastCanvasPromptAtRef.current.get(sessionId) ?? null, [])
+  // B13 发送落点反馈：发送成功必须给「发到哪了」的 toast——绑定缺失/失效回退到当前会话、
+  // 目标会话正在运行（prompt 排队）都要显性说，不再静默关浮层=「点了发送没反应」。
   const sendViaBridge = useCallback((text, boundSessionId) => {
     const target = sessionTarget(ctx, boundSessionId)
     if (target !== null) lastCanvasPromptAtRef.current.set(target.id, Date.now())
-    return sendPrompt(ctx, text, {
-      boundSessionId,
-      onFallback: () => notify('发送到当前会话（原绑定已失效，建议重新绑定）'),
+    return sendPrompt(ctx, text, { boundSessionId }).then(sent => {
+      notify(sent.fallback === true
+        ? `已发送到当前会话 ${sent.sessionId}（原绑定已失效/缺失，建议重新绑定）`
+        : sent.queued === true
+          ? `已发送：会话 ${sent.sessionId}（正在运行，本轮结束后排队处理）`
+          : `已发送到会话 ${sent.sessionId}`)
     }).catch(error => { notify(error?.message ?? '发送失败'); throw error })
   }, [ctx, lastCanvasPromptAt, notify])
 
@@ -1302,11 +1327,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
   // overview（C1 输入全貌）非空时浮层走双栏可视化：左=指令/技能/连线清单，右=每路连线一张卡；发送仍走 buildAiNodePrompt 产物。
   // S11/M3 只看不发：send 缺省（非函数）=只读预览态，动作区只剩「关闭」，关闭视为正常 resolve。
-  const openPromptPreview = useCallback(({ text, send, overview = null }) => new Promise((resolve, reject) => {
+  // B13/B16：target=发送落点（预览里明示「发到哪个会话」）；overview 携带技能换绑通道（skillId/skills/onSkillChange）。
+  const openPromptPreview = useCallback(({ text, send, overview = null, target = null }) => new Promise((resolve, reject) => {
     const viewOnly = typeof send !== 'function'
     setPromptPreview({
       text,
       overview,
+      target,
       onSend: viewOnly ? null : async finalText => {
         try {
           await send(finalText)
@@ -1325,6 +1352,32 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     })
   }), [])
 
+  // B16 技能换绑：输入全貌技能框下拉直接改绑该 AI 卡会话的技能（conv.skill，与绑定向导同落点：
+  // 同一 conversation id 重写 skill 字段），一步换技能发送即生效，免开绑定向导。
+  // attachedSkills（palette 挂载）是 canvas-core 分支的 S16-D 产物，正式分支无——并入后再升级下拉版。
+  const changeAiSkill = useCallback(async (nodeId, skillId) => {
+    const node = nodesRef.current.find(item => item.id === nodeId)
+    const convId = typeof node?.data?.conversation === 'string' && node.data.conversation !== '' ? node.data.conversation : ''
+    if (convId === '') { notify('该 AI 卡未绑定会话：先「绑定会话」再换技能'); return false }
+    const conv = (episodeRef.current?.conversations ?? []).find(item => item.id === convId)
+    if (conv === undefined) { notify('会话绑定档案缺失，请重新「绑定会话」'); return false }
+    try {
+      const body = await postConversation({
+        cwd: cwd ?? undefined,
+        conversation: { id: conv.id, sessionId: conv.sessionId, title: conv.title, role: conv.role, skill: skillId },
+      })
+      if (episodeRef.current !== null) {
+        onEpisodeSync({ ...episodeRef.current, conversations: body.conversations ?? [], rev: body.episodeRev })
+      }
+      const label = skills.find(item => item.id === skillId)?.label
+      notify(skillId === '' ? '已切回「不指定技能」，发送即生效' : `技能已换绑：${label ?? skillId}，发送即生效`)
+      return true
+    } catch (error) {
+      notify(error?.message ?? '技能换绑失败')
+      return false
+    }
+  }, [cwd, notify, onEpisodeSync, skills])
+
   const dismissCanvasGuide = useCallback(() => {
     guideDismissedRef.current = true
     setGuideDismissed(true)
@@ -1338,7 +1391,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       const body = await postImportScript({ cwd: cwd ?? undefined, mdPath: picked.path })
       onEpisodeSync(body.episode)
       onImported?.(body.episode)
-      notify(`已导入 ${(body.episode?.script?.rows ?? []).length} 个镜头`)
+      // B14：导入只导数据不推进阶段——提示用户阶段入口在侧栏
+      notify(`已导入 ${(body.episode?.script?.rows ?? []).length} 个镜头（阶段未变；要写画面设计先在侧栏推进阶段）`)
     } catch (error) {
       notify(error?.message ?? '导入失败')
     }
@@ -1353,9 +1407,18 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       card: episode.cards?.[rxx] ?? null,
       annotations: pendingAnnotationsOf(episode, rxx),
       projectCwd: cwd,
+      // B14 阶段边界：镜头卡路径同源注入（当前活跃阶段+不越阶产出）
+      stagePack: stagePackOf(episode?.stages),
     })
-    return openPromptPreview({ text: promptText, send: finalText => sendViaBridge(finalText, episode?.session?.id) })
-  }, [cwd, episode, openPromptPreview, rows, sendViaBridge])
+    // B13 落点：镜头卡走整期会话；未绑定整期会话时 sessionTarget 会回退当前打开的会话——
+    // 预览里明示落点+发送后 toast，不再静默。落点信息算好传给浮层。
+    const target = sessionTarget(ctx, episode?.session?.id)
+    return openPromptPreview({
+      text: promptText,
+      send: finalText => sendViaBridge(finalText, episode?.session?.id),
+      target,
+    })
+  }, [ctx, cwd, episode, openPromptPreview, rows, sendViaBridge])
 
   // S11/M3 拆分：组装 AI 卡输入（processAiNode 发送 / 查看输入全貌只读 共用）。
   // 统一读 episodeRef.current（技能快建等场景 conversation 刚落库、episode prop 还没流回来的兜底）；
@@ -1382,8 +1445,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       ? (episode.conversations ?? []).find(item => item.id === node.data.conversation) ?? null
       : null)
     const boundSessionId = conversation?.sessionId ?? episode?.session?.id
-    const skillHint = conversation?.skill ? skills.find(item => item.id === conversation.skill)?.hint ?? '' : null
-    const skillArg = conversation?.skill ? { id: conversation.skill, hint: skillHint } : null
+    // B16 技能解析：换绑后的技能 id → { id, hint }（清单里查不到的 id 只写 id 不写 hint）
+    const skillArgFor = skillId => {
+      if (typeof skillId !== 'string' || skillId === '') return null
+      const found = skills.find(item => item.id === skillId)
+      return { id: skillId, hint: typeof found?.hint === 'string' ? found.hint : '' }
+    }
+    const skillArg = skillArgFor(conversation?.skill ?? '')
     // S12-R0-3 阶段资产包：按 episode.stages 当前活跃阶段取包（无匹配回通用包），
     // 替代旧 stageMode 二判断——prompt 尾部从「二选一文案」变成「对应资产包全文」。
     const stagePack = stagePackOf(episode?.stages)
@@ -1412,14 +1480,15 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       artifacts: artifactList,
       graphCard,
     })
-    // 输入全貌浮层里改指令：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
-    const rebuild = nextInstruction => buildAiNodePrompt({
+    // 输入全貌浮层里改指令/换技能：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
+    // B16：rebuild 第二参=浮层下拉当前选的技能 id（换绑后重组 prompt，技能指令跟着变）。
+    const rebuild = (nextInstruction, nextSkillId) => buildAiNodePrompt({
       instruction: nextInstruction,
       materials: promptMaterials,
       wires: toWires(),
       skipped,
       projectCwd: cwd,
-      skill: skillArg,
+      skill: skillArgFor(typeof nextSkillId === 'string' ? nextSkillId : conversation?.skill ?? ''),
       stagePack,
       sourceNodeId: id,
       artifacts: artifactList,
@@ -1430,6 +1499,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       overview: {
         instruction,
         skillLabel: conversation?.skill ?? '',
+        // B16 技能框可交互：下拉清单+当前值+换绑回调（conversation 为空=未绑定会话，下拉置灰）
+        skillId: conversation?.skill ?? '',
+        skills,
+        canRebindSkill: conversation !== null,
+        onSkillChange: skillId => changeAiSkill(id, skillId),
         // N1 图卡段：浮层左栏只读展示 AI 将收到的画布邻域（发送前现拉的快照）
         graphCard,
         // perInput 附带当前边注初值（空边注时含批注摘要）：浮层「本路要求」编辑框以此为初始显示
@@ -1439,7 +1513,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       boundSessionId,
       conversation,
     }
-  }, [cwd, notify, skills])
+  }, [changeAiSkill, cwd, notify, skills])
 
   const processAiNode = useCallback(async (id, options = {}) => {
     const { promptText, overview, boundSessionId, conversation } = await assembleAiNode(id, options)
@@ -1447,17 +1521,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     // 发起处理前登记来源元素（fire-and-forget）：host 记 sessionId->nodeId，AI 产物回写时自动连线兜底。
     postLastSource({ cwd, sessionId: boundSessionId, nodeId: id })
     setLastSourceId(id) // 挂回兜底同步：本卡即最近发起元素
+    // B13 落点明示：预览顶部显示「发到哪个会话」；发送成功/回退/排队由 sendViaBridge toast 兜底
+    const target = sessionTarget(ctx, boundSessionId)
     return openPromptPreview({
       text: promptText,
       overview,
+      target,
       send: async finalText => {
         await sendViaBridge(finalText, boundSessionId)
         lastPromptByAiRef.current.set(id, finalText) // S11/M3 重跑上一轮的数据源（发送成功才记）
         if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
         // B1 回复落画布：登记待推送——按实际目标会话记（含回退目标），空闲后最终回复自动落成文本产物卡
-        const target = sessionTarget(ctx, boundSessionId)
-        if (target !== null) {
-          pendingReplyPushRef.current.set(target.id, { nodeId: id, promptAt: lastCanvasPromptAtRef.current.get(target.id) ?? Date.now() })
+        const targetSession = sessionTarget(ctx, boundSessionId)
+        if (targetSession !== null) {
+          pendingReplyPushRef.current.set(targetSession.id, { nodeId: id, promptAt: lastCanvasPromptAtRef.current.get(targetSession.id) ?? Date.now() })
         }
       },
     })
@@ -1534,15 +1611,21 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     return outs
   }, [edges, nodes])
 
-  // 镜头卡批注计数 chips：只统计本期逐字稿（artifactId=''）的未决批注，句号经 rows 映射回 Rxx；
-  // 类目键回英文 kind（复用 anno-* 配色 class），产物批注（artifactId 非空）不挂镜头卡。
+  // 镜头卡批注计数 chips：只统计本期逐字稿（artifactId=''）的未决批注——句号经 rows 映射回 Rxx；
+  // B15 画面设计引文批注（target.rxx）直指镜头号。类目键回英文 kind（复用 anno-* 配色 class），
+  // 产物批注（artifactId 非空）不挂镜头卡。
   const annoCounts = useMemo(() => {
     const counts = {}
     const rowsList = episode?.script?.rows ?? []
     for (const item of episode?.annotations ?? []) {
       if (item?.target?.artifactId !== '' || item?.resolved === true) continue
-      const start = item?.target?.selector?.start
-      const no = Number.isSafeInteger(start) && start >= 1 && start <= rowsList.length ? rowsList[start - 1]?.no : undefined
+      let no
+      if (typeof item?.target?.rxx === 'string' && item.target.rxx !== '') {
+        no = item.target.rxx
+      } else {
+        const start = item?.target?.selector?.start
+        no = Number.isSafeInteger(start) && start >= 1 && start <= rowsList.length ? rowsList[start - 1]?.no : undefined
+      }
       if (typeof no !== 'string') continue
       const kind = TYPE_TO_KIND[item?.body?.type] ?? 'comment'
       const perRxx = counts[no] ?? (counts[no] = {})
@@ -1579,6 +1662,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       locked: menuNode?.data?.locked === true,
       tint: typeof menuNode?.data?.tint === 'string' ? menuNode.data.tint : '',
       collapsed: menuNode?.data?.collapsed === true,
+      // B3 重命名口径：容器+产物卡（有标题展示面的卡类）；锁定不可改名
+      renamable: (type === 'group' || type === 'artifact') && menuNode?.data?.locked !== true,
       hasPath: absPathOf(menuNode) !== '',
       // P30/P32：产物卡、镜头卡可删（与 hover 🗑/Delete 键同口径）
       deletable: ['sticky', 'text', 'asset', 'ai', 'artifact', 'shot'].includes(type),
@@ -1695,7 +1780,19 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       case 'pack-container': {
         const selected = new Set(nodesRef.current.filter(n => n.selected === true).map(n => n.id))
         selected.add(node.id)
-        packNodes(nodesRef.current.filter(n => selected.has(n.id)))
+        // B3：打包前弹命名框（缺省名预填），取消=不打包
+        setMenuDialog({
+          kind: 'rename',
+          title: '打包为容器 · 命名',
+          initial: `容器 ${nextSimpleId(nodesRef.current, 'group').replace(/^group/, '')}`,
+          packNodes: nodesRef.current.filter(n => selected.has(n.id)),
+        })
+        return
+      }
+      case 'rename': {
+        // B3 重命名：容器/产物卡改 data.title（走菜单弹层命名框；容器标题双击也能就地改）
+        const currentTitle = typeof node?.data?.title === 'string' ? node.data.title : ''
+        setMenuDialog({ kind: 'rename', title: '重命名', initial: currentTitle, targetId: node.id })
         return
       }
       case 'unpack-container':
@@ -1773,7 +1870,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           ? (episodeRef.current?.conversations ?? []).find(n => n.id === node.data.conversation) ?? null
           : null
         sendViaBridge(last, conv?.sessionId ?? episodeRef.current?.session?.id)
-          .then(() => notify('已重发上一轮 prompt'))
+          .then(() => { /* 落点 toast 由 sendViaBridge 统一给，不再重复提示 */ })
           .catch(() => { /* sendViaBridge 已 notify 失败原因 */ })
         return
       }
@@ -1944,7 +2041,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         />
       ) : null}
       {promptPreview !== null ? (
-        <PromptPreviewPanel initialText={promptPreview.text} overview={promptPreview.overview} onSend={promptPreview.onSend} onCancel={promptPreview.onCancel} />
+        <PromptPreviewPanel initialText={promptPreview.text} overview={promptPreview.overview} target={promptPreview.target} onSend={promptPreview.onSend} onCancel={promptPreview.onCancel} />
       ) : null}
       {ctxMenu !== null && menuItems.length > 0 ? (
         <StudioContextMenu
@@ -1977,6 +2074,25 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           options={skills.map(item => ({ id: item.id, label: item.label, title: item.hint }))}
           onClose={() => setMenuDialog(null)}
           onPick={option => { runWithSkill(menuDialog.nodeId, option.id) }}
+        />
+      ) : null}
+      {menuDialog?.kind === 'rename' ? (
+        // B3 重命名/打包命名：targetId 在=改名（patchNodeData→persist）；packNodes 在=打包（自定义名，空名走缺省「容器 N」）
+        <StudioRenameDialog
+          title={menuDialog.title ?? '重命名'}
+          initial={menuDialog.initial ?? ''}
+          onClose={() => setMenuDialog(null)}
+          onConfirm={name => {
+            if (menuDialog.targetId !== undefined && menuDialog.targetId !== '') {
+              patchNodeData(menuDialog.targetId, { title: name })
+              setMenuDialog(null)
+              notify(name === '' ? '名称已清空（回落默认名）' : '已重命名')
+              return
+            }
+            packNodes(Array.isArray(menuDialog.packNodes) ? menuDialog.packNodes : [], name)
+            setMenuDialog(null)
+            notify(name === '' ? '已打包为容器（默认名）' : `已打包为容器「${name}」`)
+          }}
         />
       ) : null}
       {menuDialog?.kind === 'diff' ? (
@@ -2016,7 +2132,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       {!guideDismissed && (episode?.stages?.research === 'active' || episode?.stages?.outline === 'active') ? (
         <div className="canvas-guide script-guide">
           <p className="script-guide-title">先自由使用画布</p>
-          <p className="script-guide-desc">调研/大纲阶段：便利贴/文本随便铺；已有成稿可导入逐字稿直接进脚本阶段</p>
+          <p className="script-guide-desc">调研/大纲阶段：便利贴/文本随便铺；已有成稿可导入逐字稿（只导数据，阶段在侧栏显式推进）</p>
           <div className="script-guide-actions">
             <button type="button" onClick={importScript}>导入逐字稿</button>
             <button type="button" className="ghost" onClick={dismissCanvasGuide}>知道了</button>

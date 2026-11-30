@@ -46,16 +46,23 @@ function NodeBar({ id, locked = false }) {
 // S11/M3 颜色标签：染卡边（覆盖各类型默认边色），无标签不注入样式
 const tintStyle = tint => (typeof tint === 'string' && tint !== '' ? { borderColor: tint } : undefined)
 
-// ── P23 卡片/容器缩放 ──
+// ── P23/B4 卡片/容器缩放 ──
 // 卡宽覆盖样式：data.cardWidth（用户拉宽落盘的卡宽）优先，缺省走 CSS 类型默认宽
 const cardWidthStyle = data => (Number.isFinite(data?.cardWidth) && data.cardWidth > 0
   ? { width: `${data.cardWidth}px` }
   : undefined)
+// B4 两轴缩放：data.cardHeight 只在用户真拖过高度时存在——不拖高度的卡（尤其文本类）仍走内容自适应
+const cardHeightStyle = data => (Number.isFinite(data?.cardHeight) && data.cardHeight > 0
+  ? { height: `${data.cardHeight}px`, overflowY: 'auto' }
+  : undefined)
+const cardSizeStyle = data => ({ ...cardWidthStyle(data), ...cardHeightStyle(data) })
 
 // 缩放把手：右下角 .nodrag 拖拽。自省式——mousedown 时从最近节点 wrapper 取 id 与实测宽高，
-// 调用点零参数。mode='card'：横向写 data.cardWidth（普通卡，高度随内容自适应）；
+// 调用点零参数。B4 两轴：mode='card' 横向写 data.cardWidth；纵向位移超过 4px 阈值才写
+// data.cardHeight（轻碰只调宽，真拖高度才锁高——文本类卡不拖高度保持内容自适应）；
 // mode='group'：横纵向写 node.style.width/height（RF group 尺寸走 style）。
 // 拖动中 resizeNodeLocal 只改本地（每帧 PUT 不可接受），松手 commitCanvas 一次落盘。
+const RESIZE_HEIGHT_THRESHOLD = 4
 function ResizeHandle({ mode = 'card' }) {
   const canvas = useContext(CanvasContext)
   const onMouseDown = event => {
@@ -69,11 +76,18 @@ function ResizeHandle({ mode = 'card' }) {
     const startHeight = nodeEl.offsetHeight
     const startX = event.clientX
     const startY = event.clientY
+    let heightTouched = false
     const onMove = moveEvent => {
       const width = Math.max(160, Math.round(startWidth + (moveEvent.clientX - startX)))
+      const dy = moveEvent.clientY - startY
       if (mode === 'group') {
-        const height = Math.max(90, Math.round(startHeight + (moveEvent.clientY - startY)))
+        const height = Math.max(90, Math.round(startHeight + dy))
         canvas?.resizeNodeLocal?.(id, { style: { width, height } })
+      } else if (Math.abs(dy) > RESIZE_HEIGHT_THRESHOLD) {
+        // 纵向拖过阈值：两轴生效（高 = 原高 + dy，下限 90）
+        heightTouched = true
+        const height = Math.max(90, Math.round(startHeight + dy))
+        canvas?.resizeNodeLocal?.(id, { cardWidth: width, cardHeight: height })
       } else {
         canvas?.resizeNodeLocal?.(id, { cardWidth: width })
       }
@@ -81,6 +95,10 @@ function ResizeHandle({ mode = 'card' }) {
     const onUp = () => {
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
+      // 只调宽未碰高度时清掉旧 cardHeight（回到内容自适应），两种情况都要落盘
+      if (mode === 'card' && heightTouched === false) {
+        canvas?.resizeNodeLocal?.(id, { cardHeight: null })
+      }
       canvas?.commitCanvas?.()
     }
     document.addEventListener('mousemove', onMove)
@@ -89,7 +107,7 @@ function ResizeHandle({ mode = 'card' }) {
   return (
     <div
       className={`resize-handle nodrag${mode === 'group' ? ' resize-group' : ''}`}
-      title="拖动调整大小"
+      title="拖动调整大小（横向调宽，纵向调高）"
       onMouseDown={onMouseDown}
     />
   )
@@ -145,7 +163,9 @@ export function ShotNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={row?.no ?? data.rxx ?? '镜头'} tint={data.tint} />
 
-  const onTextMouseUp = event => {
+  // 划选批注：strip 参数区分锚定面——voice=口播（句号模式，host 按句块补三件套）；
+  // design=画面设计（B15 设计引文模式：exact=设计文本片段，AI 知道评的是设计里哪一段）。
+  const stripMouseUp = strip => event => {
     const selection = window.getSelection()
     const quote = (selection?.toString() ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
     const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
@@ -154,19 +174,25 @@ export function ShotNode({ id, data }) {
       return
     }
     const rect = range.getBoundingClientRect()
-    setComposer({ x: rect.left, y: rect.bottom + 6 })
+    setComposer(strip === 'design' ? { x: rect.left, y: rect.bottom + 6, strip, quote } : { x: rect.left, y: rect.bottom + 6, strip })
   }
+  const onTextMouseUp = stripMouseUp('voice')
+  const onDesignMouseUp = stripMouseUp('design')
 
-  // S11/M1 W3C 形状：卡片浮条批注锚定本期逐字稿（artifactId=''），host 按句号补 exact/prefix/suffix
+  // S11/M1/B15 W3C 形状提交：口播批注锚定本期逐字稿（artifactId=''，host 按句号补 exact/prefix/suffix）；
+  // 画面设计批注锚定设计文本片段（target.rxx + exact 引文，host 空白不敏感校验后落库）。
   const submitComposer = ({ type, text }) => {
     const rowsList = Object.values(canvas?.rowsByNo ?? {})
     const index = rowsList.findIndex(item => item?.no === data.rxx)
+    const isDesign = composer?.strip === 'design'
     const annotation = {
       id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      target: {
-        artifactId: '',
-        selector: { start: index >= 0 ? index + 1 : 1, exact: '', prefix: '', suffix: '' },
-      },
+      target: isDesign
+        ? { artifactId: '', rxx: data.rxx, selector: { start: 1, exact: composer.quote ?? '', prefix: '', suffix: '' } }
+        : {
+          artifactId: '',
+          selector: { start: index >= 0 ? index + 1 : 1, exact: '', prefix: '', suffix: '' },
+        },
       body: { type, value: text, created: new Date().toISOString(), creator: 'human' },
       resolved: false,
     }
@@ -181,7 +207,7 @@ export function ShotNode({ id, data }) {
   }
 
   return (
-    <div className="node-card shot-node" style={cardWidthStyle(data)}>
+    <div className="node-card shot-node" style={cardSizeStyle(data)}>
       <div className="node-head" title={typeof row?.section === 'string' && row.section !== '' ? row.section : undefined}>
         <span className={`status-dot ${card === null ? 'no-card' : 'has-card'}`} />
         <span className="shot-no">{row?.no ?? data.rxx}</span>
@@ -203,7 +229,7 @@ export function ShotNode({ id, data }) {
         <span className="layer-tag">口播</span>
         <span className="voice-text nodrag">{row?.voice || '（无口播原文）'}</span>
       </div>
-      <div className="design-block" onMouseUp={onTextMouseUp}>
+      <div className="design-block" onMouseUp={onDesignMouseUp}>
         <span className="layer-tag">脚本卡</span>
         {card === null
           ? <div className="design-empty">未设计</div>
@@ -281,7 +307,7 @@ export function AiNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开（必须放在全部 hooks 之后，避免折叠切换时 hooks 数量漂移）
   if (data.collapsed === true) return <CollapsedStrip id={id} label="◆ AI 处理器" tint={data.tint} hub />
   return (
-    <div className="node-card ai-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card ai-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="ai-title">◆ AI 处理器</span>
@@ -421,7 +447,7 @@ export function StickyNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label="便利贴" tint={data.tint} />
   return (
-    <div className="node-card sticky-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card sticky-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       {/* N3 死区修复（P18-5）：sticky 卡此前整卡被 textarea 铺满，只剩 8px 边缘能拖——补一行可拖卡头 */}
       <div className="node-head">
@@ -446,7 +472,7 @@ export function TextNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label="文本" tint={data.tint} />
   return (
-    <div className="node-card text-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card text-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       {/* N3 死区修复（P18-5）：text 卡同 sticky——补一行可拖卡头，输入区不再铺满整卡 */}
       <div className="node-head">
@@ -491,7 +517,7 @@ export function AssetNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={`▤ 素材 · ${base || '未选择'}`} tint={data.tint} />
   return (
-    <div className="node-card asset-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card asset-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="asset-title">▤ 素材</span>
@@ -896,7 +922,7 @@ export function ArtifactNode({ id, data }) {
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={title} tint={data.tint} />
   return (
-    <div className="node-card artifact-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card artifact-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="artifact-tag">{ART_LABEL[art] ?? '产物'}</span>
@@ -968,11 +994,41 @@ export function ArtifactNode({ id, data }) {
   )
 }
 
-export function GroupNode({ data }) {
+// B3 容器重命名：双击标题就地编辑（inline input → patchNodeData 改 data.title → persist）。
+// 清空提交=删除 data.title（patchNodeData 空串删键口径），标题回落「容器」；Esc 取消不落盘。
+export function GroupNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const title = typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'
+  const commit = () => {
+    canvas?.patchNodeData?.(id, { title: value.trim() })
+    setEditing(false)
+  }
+  const startEdit = event => {
+    event.stopPropagation()
+    setValue(typeof data?.title === 'string' && data.title !== '' ? data.title : '')
+    setEditing(true)
+  }
   return (
     <div className="group-node">
       {/* N3 死区修复：容器头不再挂 nodrag/nowheel——标题行可拖走整个容器，滚轮缩放不失效 */}
-      <div className="group-node-title">{typeof data?.title === 'string' && data.title !== '' ? data.title : '容器'}</div>
+      {editing ? (
+        <input
+          className="group-node-title-input nodrag"
+          value={value}
+          autoFocus
+          onFocus={event => event.target.select()}
+          onChange={event => setValue(event.target.value)}
+          onBlur={commit}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); event.target.blur() }
+            if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); setEditing(false) }
+          }}
+        />
+      ) : (
+        <div className="group-node-title" title="双击重命名" onDoubleClick={startEdit}>{title}</div>
+      )}
       {/* P23 容器缩放把手：右下角横纵向拖拽改容器尺寸（style.width/height，随画布持久化） */}
       <ResizeHandle mode="group" />
     </div>
@@ -990,7 +1046,7 @@ export function LinkNode({ id, data }) {
     try { return new URL(url).host } catch { return url.slice(0, 40) }
   })()
   return (
-    <div className="node-card link-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+    <div className="node-card link-node" style={{ ...cardSizeStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
       <NodeBar id={id} locked={data.locked === true} />
       <div className="node-head">
         <span className="artifact-tag">网页</span>

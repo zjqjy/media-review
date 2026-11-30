@@ -63,6 +63,41 @@ export function StudioDiffModal({ title, subtitle, payload, onClose }) {
   )
 }
 
+// ── B3 重命名/容器命名：单输入浮层 ──
+// 复用 conv-bind 观感；onConfirm(name) 收 trim 后的名字，取消/点外/Esc 关闭不动作。
+// 两个入口共用：产物卡/容器「重命名」、打包为容器时的自定义命名（空名=允许，调用方走缺省名）。
+export function StudioRenameDialog({ title = '重命名', initial = '', busy = false, onConfirm, onClose }) {
+  const boxRef = useRef(null)
+  const inputRef = useRef(null)
+  const [value, setValue] = useState(initial)
+  useDismiss(boxRef, onClose)
+  const confirm = () => {
+    if (busy) return
+    onConfirm?.(value.trim())
+  }
+  return createPortal(
+    <div className="anno-composer conv-bind" ref={boxRef}>
+      <div className="conv-bind-title">{title}</div>
+      <input
+        ref={inputRef}
+        type="text"
+        className="conv-search"
+        value={value}
+        placeholder="输入名称…"
+        autoFocus
+        onFocus={event => event.target.select()}
+        onChange={event => setValue(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); confirm() } }}
+      />
+      <div className="shot-insert-actions">
+        <button type="button" className="conv-option" disabled={busy} onClick={confirm}>确定</button>
+        <button type="button" className="conv-option ghost" disabled={busy} onClick={onClose}>取消</button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 // ── B12 在此后插入镜头：迷你输入浮层（口播必填 + 画面可选）──
 // 复用 anno-composer/conv-bind 观感（portal+fixed 居中，点外/Esc 关闭）；确认后走 scriptOp。
 export function StudioInsertShotDialog({ afterNo, section = '', busy = false, onConfirm, onClose }) {
