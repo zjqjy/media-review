@@ -13,7 +13,8 @@ const GROUP_KINDS = new Set(['voice', 'script_card'])
 // P32：shot 放行——镜头卡是逐字稿在画布上的「映射卡」，删除只摘画布卡不动画稿本体
 //（episode 逐字稿/设计卡档案都在），换稿或工具写卡时按需重建；墓碑防 5 分钟内回流。
 // S16-B：em_project/em_step 放行——EM 账本的只读映射卡，删除只摘卡不动 .em（活取数据随时可重建）。
-export const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai', 'artifact', 'shot', 'em_project', 'em_step'])
+// S16-C：kb_card 放行——vault 知识卡的只读映射卡（感知落卡自动建），删除只摘卡不动 vault。
+export const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai', 'artifact', 'shot', 'em_project', 'em_step', 'kb_card'])
 
 export function selectDeletable(nodes) {
   return (nodes ?? []).filter(node => DELETABLE_TYPES.has(node.type) && node?.data?.locked !== true)

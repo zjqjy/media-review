@@ -5,7 +5,8 @@ import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
 import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
-import { fetchEmSummary } from './api.js'
+import { fetchEmSummary, fetchKbCard } from './api.js'
+import { parseOrigin } from '../../lib/kb_cards.js'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
 // 其余节点（sticky/text/asset/artifact 等）端口统一中性蓝——双向语义，不暗示方向。
@@ -1005,6 +1006,87 @@ export function EmStepNode({ id, data }) {
   )
 }
 
+// ── S16-C kb 知识卡（vault 只读映射卡，绿系）──
+// 数据只存 data={vault, file} 指针不存内容，卡面活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
+// /studio/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断（host 已剪，
+// CSS 限高）。加载/失败态有占位；只读映射卡可删（DELETABLE_TYPES），删除不动 vault。
+
+// 知识卡活取 hook：与 useEmSummary 同款——mount + pollTick/attempt 变化时 fetch，刷新期间保留
+// 上一份好数据（不闪空）；返回 [state, retry]。
+function useKbCard(vault, file, pollTick) {
+  const [state, setState] = useState({ loading: true, card: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (typeof vault !== 'string' || vault === '' || typeof file !== 'string' || file === '') {
+      setState({ loading: false, card: null, error: '缺 vault/file 指针（卡数据不完整）' })
+      return undefined
+    }
+    let alive = true
+    setState(current => ({ ...current, loading: true, error: '' }))
+    fetchKbCard(vault, file)
+      .then(body => { if (alive) setState({ loading: false, card: body?.card ?? null, error: '' }) })
+      .catch(error => { if (alive) setState({ loading: false, card: null, error: error?.message ?? String(error) }) })
+    return () => { alive = false }
+  }, [vault, file, pollTick, attempt])
+  return [state, () => setAttempt(value => value + 1)]
+}
+
+// kb 卡加载/失败占位
+function KbCardState({ state, retry }) {
+  if (state.loading && state.card === null) return <div className="kb-state">读取知识卡中…</div>
+  if (state.error !== '') {
+    return (
+      <div className="kb-state kb-error">
+        读取失败：{state.error}
+        <button type="button" className="artifact-retry nodrag" onClick={retry}>重试</button>
+      </div>
+    )
+  }
+  return null
+}
+
+// 知识卡组件：标题（正文一级标题，活取前回退文件名主干）+ 状态徽章 + 出处行（origin 回链
+// project·step，来源 vault 的卡文件）+ 正文截断。origin 解析用 lib/kb_cards.js 的 parseOrigin。
+export function KbCardNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const vault = typeof data?.vault === 'string' ? data.vault : ''
+  const file = typeof data?.file === 'string' ? data.file : ''
+  const [state, retry] = useKbCard(vault, file, canvas?.pollTick)
+  const card = state.card
+  const origin = parseOrigin(card?.origin)
+  const stem = file !== '' ? file.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? '' : ''
+  const title = (typeof card?.title === 'string' && card.title !== '' ? card.title : stem) || '知识卡'
+  const status = typeof card?.status === 'string' && card.status !== '' ? card.status : ''
+  const originText = [origin.project, origin.step].filter(Boolean).join(' · ')
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▤ 知识卡 · ${title}`} tint={data.tint} />
+  return (
+    <div className="node-card kb-card-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="kb-tag">KB</span>
+        <span className="kb-title" title={file}>{title}</span>
+        {status !== '' ? <span className="kb-status">{status}</span> : null}
+      </div>
+      <KbCardState state={state} retry={retry} />
+      {state.error === '' && card !== null ? (
+        <>
+          {originText !== '' ? (
+            <div className="kb-origin" title={`origin：${typeof card.origin === 'string' && card.origin !== '' ? card.origin : file}`}>
+              <span className="kb-origin-tag">出处</span>
+              <span className="kb-origin-text nodrag">{originText}</span>
+            </div>
+          ) : null}
+          {typeof card?.body === 'string' && card.body !== '' ? (
+            <div className="kb-body nodrag">{card.body}</div>
+          ) : null}
+        </>
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
 // ── S16-A 卡种组件表（视图层）──
 // 与数据层 node-registry.js 的配对表：canvas.jsx 的 nodeTypes 只认这张表。
 // 新卡种两步接入：node-registry.js 注册一条 def（数据接缝，node --test 可测）+ 在此给组件
@@ -1015,4 +1097,5 @@ export const NODE_COMPONENTS = {
   sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
   link: LinkNode,
   em_project: EmProjectNode, em_step: EmStepNode,
+  kb_card: KbCardNode,
 }
