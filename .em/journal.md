@@ -685,3 +685,11 @@
 - 两分支:正式分支+canvas-core 629a55a(339 绿);0.3.15 发布实锚
 - 待用户:面板更新 0.3.15 → 划选 → 点「评」应出现输入框 → 输入确认 → 高亮落上(0.3.14 引擎)
 - 教训:portal 组件+宿主 useDismiss 的组合是「点外关闭」的隐形坑;用户说「按钮没用」时先查按钮点击后的存活链路,别只盯数据链路
+
+## [2026-12-01 00:35] 会话续: B12 即时修（用户点名「画布上新增镜头/调整镜头顺序」）——Rxx 精确映射迁移,批注设计跟内容走
+- 机制:插入/上移/下移都是 episode.script.rows 数组操作,操作直接算出旧 no→新 no 精确映射,按映射一次性迁移设计卡键/W3C 批注句号/画布镜头卡 id——无指纹无歧义
+- 数据层 lib/script_ops.js 纯函数:applyScriptOp(insert-after/up/down,含 createdNo+startRemap 句号映射;unchanged/error 返回不 throw)+migrateRemap(cards 键换/批注句号跟内容/旧扁平 rxx 兜底,不 mutate 入参);关键发现:现行 W3C 批注锚的是 selector.start 句号不是 rxx 字段,迁移靠 startRemap
+- host POST /studio/api/script/op:乐观 rev 写 episode(rows/cards/annotations 一起),syncShotNodesForOp 按映射改画布镜头卡 id+rxx+边 from/to+遗留 positions+容器 members,insert-after 补建新卡(planShotNodes 参照行右侧碰撞口径,cards 无键自然「未设计」);**md 不回写明示**:工作态改动不回写 episode.script.mdPath 源 md,重导入 md 会覆盖(回执 note 带提示)
+- client:镜头卡右键三项(插入/上移/下移,首末行置灰,锁定卡不显示);插入走 StudioInsertShotDialog 迷你浮层(口播必填+画面可选,conv-bind 观感,失败保留可重试);成功后本地改名镜头卡+边引用+墓碑对齐(防 mergeCanvas 并集语义把 in-flight 轮询快照里的旧 id 卡/边回流成双份——不这么做 2s 轮询并屏会永久留脏边),toast 明确回话
+- 验证:test/script-ops.test.js 13 条(11 纯函数+2 端点),全套 305 绿;npm run build 成功(顺带把 lib/script_ops.js 加进 build 的 node --check 清单)
+- 口径提醒:成品段(deliverable)卡 rxx 不在本次迁移范围(遗留占位卡,无活创建路径);待用户复验插入/调序全链路

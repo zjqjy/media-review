@@ -148,6 +148,31 @@ const switchPresetItem = {
 // 镜头卡提示项：P32 起镜头卡可删，本禁用提示项退役（保留常量防旧引用，注册表不再挂）
 const scriptManagedItem = { id: 'script-managed', label: '镜头卡由脚本管理', disabled: true }
 
+// ── 镜头卡（shot）专属 ──
+
+// B12 画布镜头操作：插入/上移/下移（锁定卡不显示，对齐既有 locked 口径——同 deleteItem）。
+// 上移/下移在首行/末行置灰；「在此后插入」确认浮层里填口播（必填）+画面（可选）。
+const insertShotItem = {
+  id: 'insert-shot-after',
+  label: '在此后插入镜头',
+  when: env => env.type === 'shot' && env.locked !== true,
+  title: '在本镜头后插入一个新镜头：后续镜头自动顺延重编号，批注与设计跟内容走',
+}
+const shotMoveUpItem = {
+  id: 'shot-move-up',
+  label: '上移',
+  when: env => env.type === 'shot' && env.locked !== true,
+  disabled: env => env.isFirstShot === true,
+  title: env => (env.isFirstShot === true ? '已是第一个镜头' : '本镜头与上一个镜头互换顺序（编号跟着内容走）'),
+}
+const shotMoveDownItem = {
+  id: 'shot-move-down',
+  label: '下移',
+  when: env => env.type === 'shot' && env.locked !== true,
+  disabled: env => env.isLastShot === true,
+  title: env => (env.isLastShot === true ? '已是最后一个镜头' : '本镜头与下一个镜头互换顺序（编号跟着内容走）'),
+}
+
 // ── 连线（edge） ──
 const EDGE_MENU = [
   { id: 'edit-edge-note', label: '编辑边注', editor: true, title: '在下方输入框写本路要求（随画布持久化）' },
@@ -165,7 +190,7 @@ const PANE_MENU = [
 const NODE_MENUS = {
   asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem],
-  shot: [annotateItem, hangbackCopyItem, hangbackNewItem, lockItem, tintItem, collapseItem, deleteItem],
+  shot: [annotateItem, hangbackCopyItem, hangbackNewItem, insertShotItem, shotMoveUpItem, shotMoveDownItem, lockItem, tintItem, collapseItem, deleteItem],
   sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   ai: [bindItem, openSessionItem, rerunItem, viewOverviewItem, switchPresetItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],

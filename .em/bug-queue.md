@@ -38,6 +38,14 @@
 
 ## 已修批次
 
+### B12 ✅ 即时修（2026-12-01，用户点名「这个现在解决」）画布上新增镜头/调整顺序 → 0.3.16
+
+- **现象**：逐字稿行号（Rxx）是 md 导入时按行序定死的，画布上既不能加一镜也不能调镜头顺序——漏了一镜/两镜次序不对只能回 md 重导（重导会覆盖已做的批注与设计）
+- **实现**：①数据层 `lib/script_ops.js` 纯函数——`applyScriptOp(rows, op)`（insert-after/up/down 三操作直接算出旧 no→新 no 的**精确映射**，unchanged/error 分支返回不 throw）+ `migrateRemap`（cards 键/W3C 批注句号 startRemap/旧扁平 rxx 兜底按映射迁移，不 mutate 入参）；②host `POST /studio/api/script/op`——乐观 rev 写 episode（rows/cards/annotations 一次落盘），画布镜头卡按映射改 id+rxx（id=新编号）、边 from/to/遗留 positions/容器 members 同步跟改，insert-after 补建新卡（参照行卡右侧 planShotNodes 碰撞口径，无镜头卡画布落最右新列，cards 无键自然「未设计」）；③client 镜头卡右键三项——「在此后插入镜头」（迷你输入浮层：口播必填+画面可选，复用 anno-composer/conv-bind 观感，失败保留浮层可重试）「上移」「下移」（首行/末行置灰），锁定卡不显示；成功后本地同步改名镜头卡+边引用并做墓碑对齐（防 mergeCanvas 并集语义把旧 id 卡/边回流成双份），toast 反馈「已在 R05 后插入 R06，后续镜头顺延」等
+- **口径**：批注跟内容走不跟位置（v3 的批注在 v3 顺延后仍挂 v3）；**改动只进 episode.json 工作态，不回写 episode.script.mdPath 源 md**——重新导入 md 会以源文件为准覆盖本次调整（端点回执 note 明示）
+- **验证**：test/script-ops.test.js 13 条（纯函数 11 + 端点 2：落盘迁移/画布卡改名+新卡+边跟随/unchanged/400 错误族），全套 305 绿；npm run build 成功
+- **待用户**：面板更新 → 镜头卡右键「在此后插入镜头」输口播确认 → 新卡出现、后续卡自动重编号、原批注仍挂原内容；上移/下移同理（首/末行置灰）
+
 ### B5+B7 ✅ 部分统一修（2026-11-30 22:50，用户指令「大纲的和对话/工作台的现在改，两个分支都改」）→ 0.3.12
 
 - **B5/B11 文本产物卡划选批注**：ArtifactTextPreview 接划选四件套（选区→字符偏移→AnnotationComposer，target 与 stage-view 产物批注同形状）；未决批注内联高亮（markSegmentsOf 纯函数，quote 对位校验+重叠降级只显列表）+头部「💬 批注×N」列表入口；「发给 AI」链路复用既有 annoNote（验证存在未重复开发）；host 批注 POST 加**引文锚定模式**（exact 非空=字符偏移透传，跳过句号校验——大纲类产物无 Rxx 表格的必要扩展，仅限 artifactId 非空）
