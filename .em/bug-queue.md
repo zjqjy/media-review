@@ -34,9 +34,16 @@
 - **初诊（能力缺口，非故障）**：①ArtifactNode 卡面不渲染文本内容（只有「📄 预览」按钮弹 ArtifactTextPreview），弹层是纯只读文本，无 onMouseUp 划选批注——划选批注 composer 目前只挂镜头卡（口播/设计两区）；②产物批注现走阶段视图（openStageView 逐句面板），入口深一层且批注不直连「发给 AI」
 - **修复方向**（批修时定口径）：①ArtifactTextPreview/卡面文本区接划选批注（复用 ShotNode 的 onTextMouseUp+AnnotationComposer 模式，锚定 artifactId 批注走既有产物批注通道）；②产物未决批注进「发给 AI」链路——复用 mergeWireNote（挂回自动带批注）同款：产物连 AI 作输入时批注摘要进本路要求；③批注 chips 在产物卡头显示未决数（镜头卡同款 anno-chips）
 - **关联**：B1 自动落的 AI 回复卡会让文本产物越来越多，这个缺口会被放大——批修时优先级建议靠前
-✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core），待用户复验
+✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core）→ **0.3.12 发布**，待用户复验
 
 ## 已修批次
+
+### B5+B7 ✅ 部分统一修（2026-11-30 22:50，用户指令「大纲的和对话/工作台的现在改，两个分支都改」）→ 0.3.12
+
+- **B5/B11 文本产物卡划选批注**：ArtifactTextPreview 接划选四件套（选区→字符偏移→AnnotationComposer，target 与 stage-view 产物批注同形状）；未决批注内联高亮（markSegmentsOf 纯函数，quote 对位校验+重叠降级只显列表）+头部「💬 批注×N」列表入口；「发给 AI」链路复用既有 annoNote（验证存在未重复开发）；host 批注 POST 加**引文锚定模式**（exact 非空=字符偏移透传，跳过句号校验——大纲类产物无 Rxx 表格的必要扩展，仅限 artifactId 非空）
+- **B7 切换胶囊可拖动**：fixed 定位+pointer 拖拽（4px 阈值区分点击/拖动，纯点击不捕获避免按钮失灵）；位置记忆 dsh-studio.switchPos；clampSwitchPos 纯函数（拖动中/加载/resize 三处夹紧）；缺省=header 居中无感升级；层级 200/overlay 100 不回退
+- **两分支落地**：feature/dsh-studio 41f6c40（288 测试绿）→ cherry-pick 3c4c491 到 feature/canvas-core（335 测试绿，dist 冲突按生成物重建解法）
+- **验证**：0.3.12 发布（registry latest 实锚），待用户面板更新复验
 
 ### B6 ✅ 即时修（2026-11-30 15:15，用户点名「这个立马写」；15:25 口径修正：**整个侧栏**可收起，不止阶段列表）→ 0.3.11
 
