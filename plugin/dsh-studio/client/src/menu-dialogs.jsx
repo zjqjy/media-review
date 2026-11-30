@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDismiss } from './annotate.jsx'
 
@@ -58,6 +58,53 @@ export function StudioDiffModal({ title, subtitle, payload, onClose }) {
           ))}
         </div>
       )}
+    </div>,
+    document.body,
+  )
+}
+
+// ── B12 在此后插入镜头：迷你输入浮层（口播必填 + 画面可选）──
+// 复用 anno-composer/conv-bind 观感（portal+fixed 居中，点外/Esc 关闭）；确认后走 scriptOp。
+export function StudioInsertShotDialog({ afterNo, section = '', busy = false, onConfirm, onClose }) {
+  const boxRef = useRef(null)
+  const voiceRef = useRef(null)
+  const [voice, setVoice] = useState('')
+  const [visual, setVisual] = useState('')
+  useDismiss(boxRef, onClose)
+  const confirm = () => {
+    if (voice.trim() === '') { voiceRef.current?.focus(); return }
+    onConfirm({ voice: voice.trim(), visual: visual.trim() })
+  }
+  return createPortal(
+    <div className="anno-composer conv-bind shot-insert" ref={boxRef}>
+      <div className="conv-bind-title">在 {afterNo} 后插入镜头</div>
+      {section !== '' ? <div className="menu-picker-hint">分节沿用 {afterNo}：「{section}」，后续镜头自动顺延重编号</div> : null}
+      <label className="conv-bind-label" htmlFor="shot-insert-voice">口播（必填）</label>
+      <textarea
+        id="shot-insert-voice"
+        ref={voiceRef}
+        className="conv-search"
+        rows={3}
+        value={voice}
+        placeholder="这一镜说什么…"
+        autoFocus
+        onChange={event => setVoice(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) confirm() }}
+      />
+      <label className="conv-bind-label" htmlFor="shot-insert-visual">画面（可选）</label>
+      <input
+        id="shot-insert-visual"
+        type="text"
+        className="conv-search"
+        value={visual}
+        placeholder="画面提示，可留空"
+        onChange={event => setVisual(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.isComposing) confirm() }}
+      />
+      <div className="shot-insert-actions">
+        <button type="button" className="conv-option" disabled={busy || voice.trim() === ''} onClick={confirm}>插入</button>
+        <button type="button" className="conv-option ghost" disabled={busy} onClick={onClose}>取消</button>
+      </div>
     </div>,
     document.body,
   )

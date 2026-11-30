@@ -7,6 +7,7 @@ import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableErro
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
 import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
 import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/script_md.js'
+import { applyScriptOp, migrateRemap } from './lib/script_ops.js'
 import { lineDiff } from './lib/diff.js'
 import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
@@ -25,6 +26,8 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 // P39：包名改 scoped（@embedai/dsh-studio）——非 scoped 的 dsh-studio 在公共 npm 被占位（0.0.1），
 // 客户端 pnpm 缓存/解析边路场景会混入占位包，scoped 名从根源隔离。
 const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-studio'
+// B12 镜头操作回执提示：画布增删调序是工作态，不回写逐字稿源 md（重导入 md 会覆盖）
+const SCRIPT_OP_NOTE = '镜头调整只进工作台（episode.json），不回写逐字稿源 md；重新导入 md 会以源文件为准覆盖本次调整'
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
@@ -81,6 +84,52 @@ async function ensureShotNodes(store, rowNos, sourceNodeId) {
     for (const [no, position] of Object.entries(plan)) nextNodes[no] = { ...nextNodes[no], ...position }
   }
   await store.saveCanvas({ nodes: nextNodes })
+}
+
+// ── B12 画布镜头卡同步：镜头操作（插入/调序）后按精确映射改卡 ──
+// 镜头卡 id=镜头编号（kind='script_card'），映射换 id+rxx；边的 from/to、遗留 positions、
+// 容器 members 里的镜头引用同步跟改。insert-after 另补建一张新镜头卡（cards 无键自然「未设计」，
+// 落位=参照行卡右侧 planShotNodes 同款碰撞口径；画布没镜头卡时落最右新列）。
+async function syncShotNodesForOp(store, { remap, createdNo, afterNo }) {
+  const canvas = await store.readCanvas()
+  const remappedOf = id => (remap instanceof Map && remap.has(id) ? remap.get(id) : null)
+  const nextNodes = {}
+  for (const [id, node] of Object.entries(canvas.nodes ?? {})) {
+    if (node === null || typeof node !== 'object') {
+      nextNodes[id] = node
+      continue
+    }
+    if (node.kind === 'script_card') {
+      const newId = remappedOf(id) ?? remappedOf(node.rxx) ?? id
+      nextNodes[newId] = { ...node, rxx: newId }
+      continue
+    }
+    if (node.kind === 'group' && Array.isArray(node.members)) {
+      nextNodes[id] = { ...node, members: node.members.map(member => remappedOf(member) ?? member) }
+      continue
+    }
+    nextNodes[id] = node
+  }
+  const nextEdges = (Array.isArray(canvas.edges) ? canvas.edges : []).map(edge => {
+    if (edge === null || typeof edge !== 'object') return edge
+    const from = remappedOf(edge.from) ?? edge.from
+    const to = remappedOf(edge.to) ?? edge.to
+    return from === edge.from && to === edge.to ? edge : { ...edge, from, to }
+  })
+  const nextPositions = {}
+  for (const [id, position] of Object.entries(canvas.positions ?? {})) {
+    nextPositions[remappedOf(id) ?? id] = position
+  }
+  if (typeof createdNo === 'string' && createdNo !== '' && nextNodes[createdNo] === undefined) {
+    nextNodes[createdNo] = { kind: 'script_card', rxx: createdNo }
+    const anchor = afterNo !== undefined && nextNodes[afterNo] !== undefined ? afterNo : ''
+    const plan = anchor !== ''
+      ? planShotNodes({ nodes: nextNodes, rowNos: [createdNo], sourceNodeId: anchor })
+      : planShotNodes({ nodes: nextNodes, rowNos: [createdNo] })
+    const position = plan[createdNo]
+    if (position !== undefined) nextNodes[createdNo] = { ...nextNodes[createdNo], ...position }
+  }
+  await store.saveCanvas({ nodes: nextNodes, edges: nextEdges, positions: nextPositions })
 }
 
 // ── S12-N2 画布图结构摘要：studio_get_canvas 工具与 GET /studio/api/canvas-graph 端点共用同一构建器 ──
@@ -949,6 +998,45 @@ export function apply(ctx) {
         const artifactId = (url.searchParams.get('artifact') ?? '').trim()
         const { title, blocks } = await blocksForTarget(storeFor(dir), dir, artifactId)
         return sendJson(res, 200, { ok: true, artifactId, title, total: blocks.length, blocks })
+      }
+      // ── B12 画布镜头操作（在此后插入/上移/下移）：rows 数组操作算出旧→新精确映射，
+      // cards 键/W3C 批注句号/画布镜头卡 id+rxx 一次性迁移——批注与设计跟内容走。
+      // 明示口径：改动只进 episode.json 工作态，**不回写 episode.script.mdPath 源 md**
+      //（重导入 md 会以源文件为准覆盖本次调整）。 ──
+      if (path === '/studio/api/script/op' && req.method === 'POST') {
+        const body = await readJson(req)
+        const op = body?.op
+        if (op === null || typeof op !== 'object' || Array.isArray(op)) {
+          throw new InputError('缺少 op 参数：{ type:\'insert-after\', no, voice, visual? } 或 { type:\'up\'|\'down\', no }')
+        }
+        const store = storeFor(await cwdFrom(body?.cwd))
+        const snapshot = await store.read()
+        const result = applyScriptOp(snapshot.script.rows, op)
+        if (result.error !== undefined) throw new InputError(result.error)
+        if (result.unchanged === true) {
+          return sendJson(res, 200, { ok: true, unchanged: true, note: SCRIPT_OP_NOTE })
+        }
+        const episode = await store.write(snapshot.rev, ep => {
+          ep.script = { ...ep.script, rows: result.rows }
+          const migrated = migrateRemap(result.remap, { cards: ep.cards, annotations: ep.annotations }, result.startRemap)
+          ep.cards = migrated.cards
+          ep.annotations = migrated.annotations
+        })
+        await syncShotNodesForOp(store, {
+          remap: result.remap,
+          createdNo: result.createdNo ?? null,
+          afterNo: result.createdNo !== undefined
+            ? result.rows[Math.max(result.rows.findIndex(row => row.no === result.createdNo) - 1, 0)]?.no
+            : undefined,
+        })
+        return sendJson(res, 200, {
+          ok: true,
+          rows: result.rows,
+          remap: Object.fromEntries(result.remap),
+          createdNo: result.createdNo ?? null,
+          episodeRev: episode.rev,
+          note: SCRIPT_OP_NOTE,
+        })
       }
       if (path === '/studio/api/canvas' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).readCanvas())

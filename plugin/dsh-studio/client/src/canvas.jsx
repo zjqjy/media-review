@@ -12,10 +12,10 @@ import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, LinkNode, 
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
-import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
+import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
@@ -1190,6 +1190,67 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     notify('该元素不支持逐句批注')
   }, [notify])
 
+  // ── B12 画布镜头操作（在此后插入/上移/下移）──
+  // POST /studio/api/script/op（host 按 rows 精确映射迁移 cards/批注/画布卡并落盘），
+  // 成功后本地对镜头卡改名（id=rxx）+边 from/to 同步——mergeCanvas 是并集语义，
+  // 不改本地旧 id 卡会在 2s 轮询里复活成双份；新插卡本地同步补建（立即反馈）。
+  const scriptOp = useCallback(async (no, type, extra = {}) => {
+    try {
+      const body = await postScriptOp({ cwd: cwd ?? undefined, op: { type, no, ...extra } })
+      if (body?.ok !== true) { notify(body?.error ?? '镜头操作失败'); return false }
+      if (body?.unchanged === true) {
+        notify(type === 'up' ? `${no} 已是第一个镜头` : `${no} 已是最后一个镜头`)
+        return false
+      }
+      const remap = new Map(Object.entries(body.remap ?? {}))
+      if (remap.size > 0) {
+        // 墓碑对齐（P27 同款防复活）：旧 id 挡住 in-flight 轮询快照里的旧卡/旧边回流；
+        // 新 id 放行（后续调序可能把编号换回来，不删墓碑会吞卡）。
+        for (const [oldId, newId] of remap) {
+          if (oldId === newId) continue
+          deletedNodesRef.current.set(oldId, Date.now())
+          deletedNodesRef.current.delete(newId)
+        }
+        applyNodes(nodesRef.current.map(node => (node.type === 'shot' && remap.has(node.id)
+          ? { ...node, id: remap.get(node.id), data: { ...node.data, rxx: remap.get(node.id) } }
+          : node)))
+        applyEdges(edgesRef.current.map(edge => {
+          const source = remap.has(edge.source) ? remap.get(edge.source) : edge.source
+          const target = remap.has(edge.target) ? remap.get(edge.target) : edge.target
+          if (source === edge.source && target === edge.target) return edge
+          deletedEdgesRef.current.add(`${edge.source}->${edge.target}`) // 旧键挡复活
+          deletedEdgesRef.current.delete(`${source}->${target}`) // 新键放行（重连同款口径）
+          return { ...edge, id: `e:${source}->${target}:${edgeSeq++}`, source, target }
+        }))
+      }
+      // insert-after：本地补新卡（参照行卡右侧落位；画布没参照卡时交给 2s 轮询并屏）
+      const createdNo = typeof body.createdNo === 'string' ? body.createdNo : ''
+      if (createdNo !== '') {
+        const newRows = Array.isArray(body.rows) ? body.rows : []
+        const createdIndex = newRows.findIndex(row => row.no === createdNo)
+        const afterNo = createdIndex > 0 ? newRows[createdIndex - 1]?.no : undefined
+        const afterNode = afterNo !== undefined ? nodesRef.current.find(item => item.id === afterNo) : undefined
+        if (afterNode !== undefined) {
+          deletedNodesRef.current.delete(createdNo) // 显式新建：墓碑放行（同名旧墓碑会吞新卡）
+          applyNodes([...nodesRef.current, {
+            id: createdNo,
+            type: 'shot',
+            position: planNodeRightOf(nodesRef.current, afterNode),
+            data: { rxx: createdNo },
+          }])
+        }
+      }
+      persist()
+      notify(createdNo !== '' ? `已在 ${no} 后插入 ${createdNo}，后续镜头顺延` : type === 'up' ? `${no} 已上移` : `${no} 已下移`)
+      return true
+    } catch (error) {
+      notify(error?.message ?? '镜头操作失败')
+      return false
+    }
+  }, [applyEdges, applyNodes, cwd, deletedEdgesRef, deletedNodesRef, notify, persist])
+  // 「在此后插入镜头」输入浮层：{ afterNo, section, busy } | null；确认后调 scriptOp（失败保留浮层可重试）
+  const [insertShot, setInsertShot] = useState(null)
+
   // C2 本轮口径：画布发起的 prompt 在发送瞬间记录时刻（按实际目标会话记，含回退目标），
   // 抽屉按 time >= 该时刻切「本轮」；页面刷新后无记录，回退最后一个 turn。
   const lastCanvasPromptAt = useCallback(sessionId => lastCanvasPromptAtRef.current.get(sessionId) ?? null, [])
@@ -1524,6 +1585,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       annotatable: type === 'shot' || (type === 'artifact' && (art === 'text' || art === 'transcript')),
       // P31 挂回口径独立于逐句批注：一切产物卡+镜头卡都能挂（视频等媒体产物同样要能续聊/迭代）
       hangable: type === 'shot' || type === 'artifact',
+      // B12 镜头操作置灰口径：首行/末行（rows 顺序即镜头顺序）
+      isFirstShot: type === 'shot' && rows[0]?.no === (menuNode?.data?.rxx ?? menuNode?.id),
+      isLastShot: type === 'shot' && rows[rows.length - 1]?.no === (menuNode?.data?.rxx ?? menuNode?.id),
       isArtifact: type === 'artifact',
       isTextArt: art === 'text' || art === 'transcript',
       hasPreviousVersion: parent !== null,
@@ -1534,7 +1598,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       bound: typeof menuNode?.data?.conversation === 'string' && menuNode.data.conversation !== '',
       presets: agentPresets,
     }
-  }, [absPathOf, agentPresets, artifactEntryOf, ctxMenu, hangBackSourceIdOf, menuNode])
+  }, [absPathOf, agentPresets, artifactEntryOf, ctxMenu, hangBackSourceIdOf, menuNode, rows])
   const menuItems = useMemo(() => (menuEnv === null ? [] : buildMenu(menuEnv)), [menuEnv])
 
   // 菜单动作派发：item.id → 动作（children 项带 swatch/value）。异步动作 fire-and-forget，失败 notify。
@@ -1586,6 +1650,18 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         return
       case 'hangback-new':
         hangBackAi(node, 'new')
+        return
+      case 'insert-shot-after': {
+        // B12 在此后插入镜头：弹迷你输入浮层（口播必填+画面可选），分节沿用参照行
+        const row = rows.find(item => item.no === node.id)
+        setInsertShot({ afterNo: node.id, section: typeof row?.section === 'string' ? row.section : '', busy: false })
+        return
+      }
+      case 'shot-move-up':
+        scriptOp(node.id, 'up')
+        return
+      case 'shot-move-down':
+        scriptOp(node.id, 'down')
         return
       case 'send-to-ai':
         setMenuDialog({ kind: 'ai-target', nodeId: node.id })
@@ -1723,7 +1799,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       }
       default:
     }
-  }, [absPathOf, addAiNode, addSimpleNode, applyNodes, artifactEntryOf, ctxMenu, cwd, deleteEdgeById, deleteNodeById, deletedNodesRef, duplicateNode, hangBackAi, notify, onWireNote, openAiNodeSession, openBindPanel, openStageView, packNodes, patchNodeData, persist, previousArtifactOf, removeFromContainer, rf, sendViaBridge, skills, viewAiOverview])
+  }, [absPathOf, addAiNode, addSimpleNode, applyNodes, artifactEntryOf, ctxMenu, cwd, deleteEdgeById, deleteNodeById, deletedNodesRef, duplicateNode, hangBackAi, notify, onWireNote, openAiNodeSession, openBindPanel, openStageView, packNodes, patchNodeData, persist, previousArtifactOf, removeFromContainer, rf, rows, scriptOp, sendViaBridge, skills, viewAiOverview])
 
   const contextValue = useMemo(() => ({
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
@@ -1911,6 +1987,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
             : 'diff 读取中…'}
           payload={menuDialog.payload}
           onClose={() => setMenuDialog(null)}
+        />
+      ) : null}
+      {insertShot !== null ? (
+        <StudioInsertShotDialog
+          afterNo={insertShot.afterNo}
+          section={insertShot.section}
+          busy={insertShot.busy}
+          onClose={() => setInsertShot(null)}
+          onConfirm={async ({ voice, visual }) => {
+            setInsertShot(current => (current === null ? current : { ...current, busy: true }))
+            const ok = await scriptOp(insertShot.afterNo, 'insert-after', { voice, visual })
+            if (ok) setInsertShot(null) // 失败保留浮层：口播还在，可直接改后重试
+            else setInsertShot(current => (current === null ? current : { ...current, busy: false }))
+          }}
         />
       ) : null}
       {stageView !== null ? (
