@@ -1,7 +1,7 @@
 // B5 单测：产物预览划选批注纯函数——normalizeQuote（选区→quote）与 markSegmentsOf（未决区间切分/校验/降级）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { markSegmentsOf, normalizeQuote } from '../client/src/bridge.js'
+import { markSegmentsOf, normalizeQuote, normalizeQuoteFull } from '../client/src/bridge.js'
 
 const annoOf = (start, exact, id = 'a1') => ({ id, target: { artifactId: 'art1', selector: { start, exact, prefix: '', suffix: '' } } })
 
@@ -72,4 +72,17 @@ test('markSegmentsOf：quote 截断（比原选区短）→ 命中前段不跳�
 test('markSegmentsOf：单条对不上不再连累其它（尽力而为）', () => {
   const segments = markSegmentsOf('你好世界', [annoOf(99, '不存在', 'bad'), annoOf(1, '你好', 'good')])
   assert.deepEqual(segments, [{ id: 'good', quote: '你好', start: 0, end: 2 }])
+})
+
+test('markSegmentsOf：大段划选（数百字跨空行，quote 不截断）完整高亮', () => {
+  // 用户真实场景：400 字大段划选，quote 由 normalizeQuoteFull 全量规范化（不截 120）
+  const lines = ['让观众记住：这个东西做出来的成品很震撼', '', '讲哪些点，不求好不忍看，画直直在深色画布全速穿梭', '', '钩子类型：成果前置+悬念（「这门户」是什么，第二段才揭晓）', '', '必须落：「这些环节，从来没人把它们放到一张图上。」']
+  const text = lines.join('\n')
+  const quote = normalizeQuoteFull(text.slice(text.indexOf('让观众记住')))
+  assert.ok(quote.length >= 100, '前置：quote 是长选区（全量规范化不截断）')
+  const startOffset = text.indexOf('让观众记住') + 1
+  const segments = markSegmentsOf(text, [annoOf(startOffset, quote)])
+  assert.equal(segments.length, 1)
+  assert.equal(segments[0].start, text.indexOf('让观众记住'), '0 基起点=划选首字符')
+  assert.equal(segments[0].end, text.length, '高亮覆盖到选区末尾（跨空行与换行）')
 })
