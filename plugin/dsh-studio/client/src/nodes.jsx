@@ -5,6 +5,7 @@ import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
 import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
+import { fetchEmSummary } from './api.js'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
 // 其余节点（sticky/text/asset/artifact 等）端口统一中性蓝——双向语义，不暗示方向。
@@ -864,6 +865,146 @@ export function LinkNode({ id, data }) {
   )
 }
 
+// ── S16-B EM 只读适配器组件（em_project 聚合仪表盘 + em_step 按需下钻）──
+// 数据只存 data.emCwd/stepId，摘要活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
+// /studio/api/em/summary，不持久化快照——.em 账本随时在变，卡面永远反映最新态。
+// 加载/失败态有占位（失败给「读取失败+重试」）；卡片可删（只读映射卡，删除不影响 .em）。
+
+// emCwd 末段目录名（与 lib/em_summary.js emTitleOf 同口径；nodes.jsx 不 import lib 私件，就地一份）
+const emTitleOf = emCwd => String(emCwd ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+
+// 文本截断（卡面一行省略由 CSS 兜底，这里先按字数剪，超长 tooltip 有全文）
+const emClip = (text, max) => {
+  const value = typeof text === 'string' ? text.trim() : ''
+  if (value === '') return ''
+  return value.length > max ? `${value.slice(0, max)}…` : value
+}
+
+// 摘要活取 hook：mount + pollTick/attempt 变化时 fetch；刷新期间保留上一份好数据（不闪空）。
+// 返回 [state, retry]——state={loading, summary, error}，retry 供失败态「重试」按钮手动重拉。
+function useEmSummary(emCwd, pollTick) {
+  const [state, setState] = useState({ loading: true, summary: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (typeof emCwd !== 'string' || emCwd === '') {
+      setState({ loading: false, summary: null, error: '未设置 EM 项目目录' })
+      return undefined
+    }
+    let alive = true
+    setState(current => ({ ...current, loading: true, error: '' }))
+    fetchEmSummary(emCwd)
+      .then(body => { if (alive) setState({ loading: false, summary: body?.summary ?? null, error: '' }) })
+      .catch(error => { if (alive) setState({ loading: false, summary: null, error: error?.message ?? String(error) }) })
+    return () => { alive = false }
+  }, [emCwd, pollTick, attempt])
+  return [state, () => setAttempt(value => value + 1)]
+}
+
+// 加载/失败占位（两卡共用）
+function EmSummaryState({ state, retry }) {
+  if (state.loading && state.summary === null) return <div className="em-state">读取 EM 账本中…</div>
+  if (state.error !== '') {
+    return (
+      <div className="em-state em-error">
+        读取失败：{state.error}
+        <button type="button" className="artifact-retry nodrag" onClick={retry}>重试</button>
+      </div>
+    )
+  }
+  return null
+}
+
+// EM 项目卡（聚合视图，常驻 1 张）：标题=项目目录名；当前步骤一行（原文）；步骤 chips
+// （features/README.md 索引表，chip=S<N>+状态截断，点击下钻）；阻塞徽章（黄底「⚠ N 项待办」）；
+// 最近决策一行（截断）。
+export function EmProjectNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollTick)
+  const summary = state.summary
+  const steps = Array.isArray(summary?.steps) ? summary.steps : []
+  const blockers = Array.isArray(summary?.blockers) ? summary.blockers : []
+  const title = summary?.title || emTitleOf(emCwd) || 'EM 项目'
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▣ EM · ${title}`} tint={data.tint} />
+  return (
+    <div className="node-card em-project-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="em-tag">EM</span>
+        <span className="em-title" title={emCwd}>{title}</span>
+        {blockers.length > 0 ? (
+          <span className="em-blockers" title={blockers.map(item => `☐ ${item}`).join('\n')}>⚠ {blockers.length} 项待办</span>
+        ) : null}
+      </div>
+      <EmSummaryState state={state} retry={retry} />
+      {state.error === '' && summary !== null ? (
+        <>
+          <div className="em-row" title={summary.current || ''}>
+            <span className="em-row-tag">当前</span>
+            <span className="em-row-text nodrag">{emClip(summary.current, 90) || '（state.md 未写当前步骤）'}</span>
+          </div>
+          {steps.length > 0 ? (
+            <div className="em-steps">
+              {steps.map(step => (
+                <button
+                  key={step.id}
+                  type="button"
+                  className="em-step-chip nodrag"
+                  title={`${step.id} ${step.name || ''}｜${step.status || ''}\n点击下钻步骤卡`}
+                  onClick={() => canvas?.addEmStepCard?.(emCwd, step.id)}
+                >{step.id} {emClip(step.status, 10)}</button>
+              ))}
+            </div>
+          ) : (
+            <div className="em-state">（features/README.md 无步骤索引）</div>
+          )}
+          <div className="em-row" title={summary.decision || ''}>
+            <span className="em-row-tag">决策</span>
+            <span className="em-row-text nodrag">{emClip(summary.decision, 80) || '（暂无关键决策）'}</span>
+          </div>
+        </>
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
+// EM 步骤卡（按需下钻）：data={emCwd, stepId}——从摘要 steps 找该步渲染名称/状态徽章/所在目录；
+// 账本无此步给「步骤不存在」；同样活取摘要。
+export function EmStepNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
+  const stepId = typeof data?.stepId === 'string' ? data.stepId : ''
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollTick)
+  const summary = state.summary
+  const step = (Array.isArray(summary?.steps) ? summary.steps : []).find(item => item?.id === stepId) ?? null
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▣ EM · ${stepId || '步骤'}`} tint={data.tint} />
+  return (
+    <div className="node-card em-step-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="em-tag">EM</span>
+        <span className="em-title">{stepId || 'EM 步骤'}</span>
+      </div>
+      <EmSummaryState state={state} retry={retry} />
+      {state.error === '' && summary !== null ? (
+        step === null ? (
+          <div className="em-state">步骤不存在：{stepId || '（未指定）'}</div>
+        ) : (
+          <>
+            <div className="em-step-name" title={step.name}>{step.name || '（无名称）'}</div>
+            <div className="em-step-status">状态：<span className="em-status-badge">{step.status || '（未知）'}</span></div>
+            <div className="em-step-dir" title={emCwd}>所在目录：{emTitleOf(emCwd) || emCwd || '（未知）'}</div>
+          </>
+        )
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
 // ── S16-A 卡种组件表（视图层）──
 // 与数据层 node-registry.js 的配对表：canvas.jsx 的 nodeTypes 只认这张表。
 // 新卡种两步接入：node-registry.js 注册一条 def（数据接缝，node --test 可测）+ 在此给组件
@@ -873,4 +1014,5 @@ export const NODE_COMPONENTS = {
   shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
   sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
   link: LinkNode,
+  em_project: EmProjectNode, em_step: EmStepNode,
 }

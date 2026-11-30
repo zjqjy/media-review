@@ -2,7 +2,7 @@
   "feature": "S16-canvas-core-p1",
   "grade": "std",
   "stage": "executing",
-  "substep": "S16-B",
+  "substep": "S16-C",
   "discussion_id": "20261130-canvas-core-p1",
   "phases": {
     "clarify": "completed",
@@ -11,6 +11,6 @@
     "writeback": "completed"
   },
   "substeps": ["A", "B", "C", "D", "E"],
-  "done": ["A"],
+  "done": ["A", "B"],
   "updated": "2026-11-30"
 }

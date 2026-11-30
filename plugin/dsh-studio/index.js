@@ -12,6 +12,7 @@ import { pickDirectory } from './lib/pick_directory.js'
 import { pickAsset, pickFile } from './lib/pick_file.js'
 import { displayKindOf } from './lib/artifact_kind.js'
 import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
+import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -89,6 +90,8 @@ async function ensureShotNodes(store, rowNos, sourceNodeId) {
 const GRAPH_KIND_LABEL = {
   script_card: '镜头', voice: '口播', ai: 'AI', deliverable: '成品段',
   sticky: '便签', text: '文本', asset: '素材', artifact: '产物', group: '容器',
+  // S16-B EM 只读适配卡：EM 项目账本在画布上的只读映射卡（可删，不影响 .em）
+  em_project: 'EM 项目', em_step: 'EM 步骤',
 }
 
 // token 预算阈值：节点超过此数时不再回全图，只回 focus 邻域（或无 focus 时只回计数）
@@ -107,6 +110,9 @@ function canvasNodeTitleOf(id, node) {
     case 'asset': return typeof node.path === 'string' && node.path !== '' ? node.path.split(/[\\/]/).pop() ?? '' : '（无路径）'
     case 'artifact': return collapse(node.title) || '产物'
     case 'group': return collapse(node.title) || '容器'
+    // S16-B EM 卡：项目卡=emCwd 末段目录名，步骤卡=步骤编号（S<N>）
+    case 'em_project': return emTitleOf(node.emCwd) || 'EM 项目'
+    case 'em_step': return typeof node.stepId === 'string' && node.stepId !== '' ? node.stepId : 'EM 步骤'
     default: return id
   }
 }
@@ -951,6 +957,13 @@ export function apply(ctx) {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const summary = await canvasGraphSummary(storeFor(dir), url.searchParams.get('focus') ?? '')
         return sendJson(res, 200, summary)
+      }
+      // ── S16-B EM 只读适配器：EM 项目账本聚合摘要（画布 EM 卡活取数据源；聚合优先，禁止全量铺卡）──
+      // 围栏：不限定项目目录内（EM 项目本来就在别处），但 emCwd 必须绝对路径且存在（含 .em/state.md）——
+      // 参数缺失/相对路径 400、目录缺失/非 EM 项目 404（InputError/NotFoundError 惯例，解析宽容在 lib/em_summary.js）。
+      if (path === '/studio/api/em/summary' && req.method === 'GET') {
+        const summary = await readEmSummary(url.searchParams.get('emCwd') ?? '')
+        return sendJson(res, 200, { ok: true, summary })
       }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
