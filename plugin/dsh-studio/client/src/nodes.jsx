@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
-import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, relPathUnder } from './bridge.js'
+import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, markSegmentsOf, normalizeQuote, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
@@ -626,12 +626,66 @@ function ArtifactImagePreview({ title, rel, src, onClose }) {
   )
 }
 
+// ── B5 产物文本预览划选批注的高亮小件 ──
+
+// 把已验证的未决区间包上高亮 span（segments 来自 markSegmentsOf：升序+互不重叠）。
+// 单个文本节点内从后往前包，保证先前计算的偏移不被切分破坏；跨节点的段逐节点包。
+function wrapSegments(body, segments) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  const nodes = []
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) nodes.push(node)
+  let offset = 0
+  let segIndex = 0
+  for (const node of nodes) {
+    const nodeStart = offset
+    const nodeEnd = offset + node.data.length
+    offset = nodeEnd
+    while (segIndex < segments.length && segments[segIndex].end <= nodeStart) segIndex += 1
+    const overlapping = []
+    for (let index = segIndex; index < segments.length && segments[index].start < nodeEnd; index += 1) {
+      overlapping.push(segments[index])
+    }
+    for (const seg of overlapping.reverse()) {
+      const from = Math.max(seg.start, nodeStart) - nodeStart
+      const to = Math.min(seg.end, nodeEnd) - nodeStart
+      if (to <= from || node.parentNode === null) continue
+      const range = document.createRange()
+      range.setStart(node, from)
+      range.setEnd(node, to)
+      const mark = document.createElement('span')
+      mark.className = 'artifact-anno-mark'
+      const hint = seg.quote.length > 40 ? `${seg.quote.slice(0, 39)}…` : seg.quote
+      mark.title = `未决批注：${hint}`
+      try { range.surroundContents(mark) } catch { /* 选区跨非文本节点等边界：跳过该小段 */ }
+    }
+  }
+}
+
+// 摘掉上一轮的高亮包裹并合并文本节点，回到无标记基线（effect 可重入的前提）
+function unwrapAnnoMarks(body) {
+  for (const mark of Array.from(body.querySelectorAll('span.artifact-anno-mark'))) {
+    const parent = mark.parentNode
+    if (parent === null) continue
+    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark)
+    mark.remove()
+  }
+  body.normalize()
+}
+
 // 文本/逐字稿产物预览浮层：host 静态服务读全文，轻量 md 渲染；失败态（非 2xx/超时）给「重试」，点外/Esc 关闭。
-function ArtifactTextPreview({ title, rel, src, onClose }) {
+// B5 划选批注：artifactId 非空（产物卡）时正文可划选 → 弹四件套 composer → canvas.submitAnnotation
+// （target 与 stage-view 产物批注同形状：artifactId + selector{start=1 起字符偏移, exact=quote}）；
+// 未决批注在正文内联高亮（错位/重叠降级只显列表），头部给未决数 chip=批注列表入口（复用 AnnotationListPanel，
+// 行内可解决）。正文仍不可编辑（批注是旁车数据）。素材卡的文本预览不传 artifactId，保持纯只读。
+function ArtifactTextPreview({ title, rel, src, onClose, artifactId = '' }) {
+  const canvas = useContext(CanvasContext)
   const [content, setContent] = useState(null)
   const [error, setError] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  const [composer, setComposer] = useState(null) // { x, y, start, quote } 划选批注输入态
+  const [panel, setPanel] = useState(null) // { x, y } 批注列表锚点
   const boxRef = useRef(null)
+  const bodyRef = useRef(null)
   useDismiss(boxRef, onClose)
   useEffect(() => {
     let alive = true
@@ -646,11 +700,83 @@ function ArtifactTextPreview({ title, rel, src, onClose }) {
       .finally(() => clearTimeout(timer))
     return () => { alive = false; clearTimeout(timer) }
   }, [src, attempt])
+  // 该产物的批注（含已解决——列表面板灰显）；chip 数与内联高亮只算未决
+  const artifactAnnotations = artifactId === ''
+    ? []
+    : (Array.isArray(canvas?.annotations) ? canvas.annotations : []).filter(item => item?.target?.artifactId === artifactId)
+  const pendingCount = artifactAnnotations.filter(item => item?.resolved !== true).length
+  const annoSig = artifactAnnotations.map(item => `${item?.id ?? ''}:${item?.resolved === true ? 1 : 0}`).join('|')
+
+  // 划选→偏移：选区两端相对正文容器的字符偏移（Range 串接长度=textContent 域），quote 规范化截 120
+  const onBodyMouseUp = event => {
+    if (artifactId === '') return
+    const selection = window.getSelection()
+    const quote = normalizeQuote(selection?.toString() ?? '')
+    const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    const body = bodyRef.current
+    if (quote === '' || range === null || body === null || body.contains(range.commonAncestorContainer) === false) {
+      setComposer(null)
+      return
+    }
+    const pre = document.createRange()
+    pre.selectNodeContents(body)
+    pre.setEnd(range.startContainer, range.startOffset)
+    const start = pre.toString().length + 1 // 1 起字符偏移（与提交/host 校验同口径）
+    if (start < 1) { setComposer(null); return }
+    const rect = range.getBoundingClientRect()
+    setComposer({ x: rect.left, y: rect.bottom + 6, start, quote })
+  }
+
+  // 提交：target 形状与 stage-view 的产物批注完全一致（artifactId+selector.start+quote）
+  const submitComposer = ({ type, text }) => {
+    if (composer === null || artifactId === '') return
+    const annotation = {
+      id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      target: {
+        artifactId,
+        selector: { start: composer.start, exact: composer.quote, prefix: '', suffix: '' },
+      },
+      body: { type, value: text, created: new Date().toISOString(), creator: 'human' },
+      resolved: false,
+    }
+    setComposer(null)
+    window.getSelection()?.removeAllRanges()
+    canvas?.submitAnnotation?.(annotation)
+  }
+
+  const openPanel = event => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setPanel({ x: rect.left, y: rect.bottom + 6 })
+  }
+
+  // 未决批注内联高亮：先摘旧标记回基线再按校验通过的区间包裹；错位/重叠（markSegmentsOf 回 null）降级不标记。
+  // 依赖用签名串——批注数组每轮 2s 轮询换新引用，签名不变就不重算。
+  useEffect(() => {
+    const body = bodyRef.current
+    if (body === null) return undefined
+    const unwrap = () => unwrapAnnoMarks(body)
+    unwrap()
+    const pending = artifactAnnotations.filter(item => item?.resolved !== true)
+    if (artifactId === '' || pending.length === 0 || content === null) return undefined
+    const segments = markSegmentsOf(body.textContent ?? '', pending)
+    if (segments === null || segments.length === 0) return undefined
+    wrapSegments(body, segments)
+    return unwrap
+  }, [content, artifactId, annoSig]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return createPortal(
     <div className="artifact-preview" ref={boxRef}>
       <div className="artifact-preview-head">
         <span className="artifact-preview-title">{title}</span>
         <span className="artifact-preview-rel">{rel}</span>
+        {artifactId !== '' && pendingCount > 0 ? (
+          <button
+            type="button"
+            className="anno-chip anno-comment artifact-anno-chip"
+            title="未决批注：点开列表可逐条解决"
+            onClick={openPanel}
+          >💬 批注×{pendingCount}</button>
+        ) : null}
         <button type="button" className="artifact-preview-close" aria-label="关闭预览" onClick={onClose}>✕</button>
       </div>
       {error !== null ? (
@@ -661,8 +787,24 @@ function ArtifactTextPreview({ title, rel, src, onClose }) {
       ) : content === null ? (
         <div className="artifact-preview-note">读取中…</div>
       ) : (
-        <div className="artifact-preview-body artifact-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
+        <div
+          className="artifact-preview-body artifact-md"
+          ref={bodyRef}
+          onMouseUp={artifactId !== '' ? onBodyMouseUp : undefined}
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
+        />
       )}
+      {composer !== null
+        ? <AnnotationComposer anchor={composer} onClose={() => setComposer(null)} onSubmit={submitComposer} />
+        : null}
+      {panel !== null && artifactId !== '' ? (
+        <AnnotationListPanel
+          anchor={panel}
+          annotations={artifactAnnotations}
+          onResolve={id => canvas?.resolveAnnotation?.(id)}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
     </div>,
     document.body,
   )
@@ -710,12 +852,13 @@ export function ArtifactNode({ id, data }) {
     ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
     : ''
   const previewable = (art === 'text' || art === 'transcript') && src !== ''
-  // C9 谱系徽章：episode.artifacts 按 rel 定位本产物，沿 derivedFrom 计链长 → 「v2 ← v1」；无派生不显示。
+  // C9 谱系徽章 + B5 划选批注共用：按 rel 定位本产物的 episode.artifacts 条目（entry.id=批注 target.artifactId）
+  const artifacts = Array.isArray(canvas?.artifacts) ? canvas.artifacts : []
+  const selfEntry = rel === '' ? undefined : artifacts.find(item => item !== null && typeof item === 'object' && item.rel === rel)
+  const artifactId = typeof selfEntry?.id === 'string' && selfEntry.id !== '' ? selfEntry.id : ''
   const lineage = (() => {
-    const artifacts = Array.isArray(canvas?.artifacts) ? canvas.artifacts : []
-    if (rel === '' || artifacts.length === 0) return null
-    const entry = artifacts.find(item => item !== null && typeof item === 'object' && item.rel === rel)
-    if (entry === undefined || typeof entry.derivedFrom !== 'string' || entry.derivedFrom === '') return null
+    if (selfEntry === undefined) return null
+    if (typeof selfEntry.derivedFrom !== 'string' || selfEntry.derivedFrom === '') return null
     const byId = new Map(artifacts.map(item => [item?.id, item]))
     const versionOf = item => {
       let version = 1
@@ -728,9 +871,9 @@ export function ArtifactNode({ id, data }) {
       }
       return version
     }
-    const parent = byId.get(entry.derivedFrom)
+    const parent = byId.get(selfEntry.derivedFrom)
     if (parent === undefined) return null
-    return { v: versionOf(entry), pv: versionOf(parent), parentTitle: typeof parent.title === 'string' ? parent.title : '产物' }
+    return { v: versionOf(selfEntry), pv: versionOf(parent), parentTitle: typeof parent.title === 'string' ? parent.title : '产物' }
   })()
   // S11/M3 折叠态：收成小条，点击展开
   if (data.collapsed === true) return <CollapsedStrip id={id} label={title} tint={data.tint} />
@@ -788,7 +931,7 @@ export function ArtifactNode({ id, data }) {
           onClick={() => setPreview(true)}
         >{ART_LABEL[art] ?? '产物'} · {rel}</button>
       )}
-      {preview && previewable ? <ArtifactTextPreview title={title} rel={rel} src={src} onClose={() => setPreview(false)} /> : null}
+      {preview && previewable ? <ArtifactTextPreview title={title} rel={rel} src={src} artifactId={artifactId} onClose={() => setPreview(false)} /> : null}
       {preview && art === 'image' ? (
         // P34 大图预览浮层：限高卡的原图全览
         <ArtifactImagePreview title={title} rel={rel} src={src} onClose={() => setPreview(false)} />
