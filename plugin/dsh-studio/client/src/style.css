@@ -49,6 +49,10 @@
 }
 .studio-switch button:hover { color: #e8e9ec; }
 .studio-switch button.active { background: #f2f3f5; color: #16171a; }
+/* B7 胶囊可移动：整胶囊 grab 手势示意可拖；拖动中 grabbing；pointer 拖拽需关触摸默认手势与文本选区 */
+.studio-switch { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.studio-switch.dragging { cursor: grabbing; }
+.studio-switch.dragging button { cursor: grabbing; }
 
 .studio-overlay {
   position: fixed;
@@ -1618,6 +1622,14 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   cursor: pointer;
 }
 .artifact-preview-note { padding: 12px; color: #6f747d; font-size: 11px; }
+/* B5 产物预览划选批注：头部未决 chip（复用 anno-chip/anno-comment 配色）+ 正文未决区间内联高亮
+   （批注是旁车数据，正文保持只读）；错位/重叠时 client 降级不渲染任何标记，只保留列表入口 */
+.artifact-preview-head .artifact-anno-chip { flex: none; cursor: pointer; }
+.artifact-anno-mark {
+  background: rgba(91, 141, 255, .18);
+  border-bottom: 1px dashed rgba(91, 141, 255, .65);
+  border-radius: 2px;
+}
 .artifact-preview-body {
   margin: 0;
   padding: 12px;
