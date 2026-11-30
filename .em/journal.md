@@ -626,3 +626,10 @@
 - 根因:私有源日志实锤——请求路径=/@embedai%2fdsh-studio（误改名 scoped 包,上游 npmmirror 无此包→404 透传）。「回退改名」轮只回退了 package.json 的 name/version,漏了 index.js 的 REGISTRY_PACKUMENT_URL
 - 修复:URL 指回 dsh-studio;发 0.3.6
 - 教训:**改名类操作必须全局 grep 旧名**（package.json 一处回退≠回退完成,常量/引用/文档分散多处）
+
+## [2026-11-30 10:00] 会话续: 插件下载量统计上线（个人网站 /stats 页）
+- 需求:插件下载数统计到个人网站
+- 实锚:个人站=Hexo 静态站+已有 stats.json 聚合体系（/opt/embedai-stats/update-stats.sh 每 10 分钟 cron 直查 umami postgres）;/stats 看板页 fetch /api/stats.json（nginx 同域直出）
+- 实现:①update-stats.sh 追加 verdaccio 日志统计段（tarball GET=真实安装 27 次/packument GET=被查看 3 次/今日安装,数据源 /opt/verdaccio/data/verdaccio.log）②stats.json 加 plugin 字段 ③/stats 页加「📦 插件下载」展示块（累计安装/今日/被查询+安装指引一行）
+- 教训:scp/ssh 瞬断频发（本会话 4 次）——远程写文件后必须 grep 校验回读;nginx 无 Host 头的 127.0.0.1 验证会打到默认 vhost,带 Host 头才准
+- 待验证:真实第三方安装产生 installsToday>0;Hexo 重部署会覆盖 stats/index.html（需把该文件纳入 Hexo 源或排除清单——后置）
