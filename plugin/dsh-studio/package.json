@@ -1,6 +1,6 @@
 {
   "name": "dsh-studio",
-  "version": "0.3.11",
+  "version": "0.3.13",
   "description": "自媒体一条视频的常驻无限画布工作台：人批注、会话干活、零切换。",
   "type": "module",
   "main": "index.js",
