@@ -57,7 +57,7 @@ export function AnnotationComposer({ anchor, onSubmit, onClose }) {
     top: clamp(anchor.y, window.innerHeight - 140),
   }
   return createPortal(
-    <div className="anno-composer" style={style} ref={boxRef}>
+    <div className="anno-composer" style={style} ref={boxRef} data-anno-portal="1">
       {active === null ? (
         <div className="anno-bar">
           {KINDS.map(item => (
@@ -102,7 +102,7 @@ export function AnnotationListPanel({ anchor, annotations, onResolve, onClose })
     top: clamp(anchor.y, window.innerHeight - 300),
   }
   return createPortal(
-    <div className="anno-composer anno-panel" style={style} ref={boxRef}>
+    <div className="anno-composer anno-panel" style={style} ref={boxRef} data-anno-portal="1">
       {annotations.length === 0
         ? <div className="anno-empty">无批注</div>
         : annotations.map(item => {

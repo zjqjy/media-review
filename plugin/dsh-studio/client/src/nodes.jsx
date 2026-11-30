@@ -707,7 +707,25 @@ function ArtifactTextPreview({ title, rel, src, onClose, artifactId = '' }) {
   const [panel, setPanel] = useState(null) // { x, y } 批注列表锚点
   const boxRef = useRef(null)
   const bodyRef = useRef(null)
-  useDismiss(boxRef, onClose)
+  // B5 复验 v3（真凶）：预览自身的「点外关闭」会把四件套/批注列表的点按当点外——它们 portal 到
+  // document.body，不在 boxRef 子树 → 点「删/换/评/亮」任何一下，整个预览被关掉，输入窗口永远出不来。
+  // 自定义 dismiss：点在预览内 **或** 标注类浮层（data-anno-portal）都放行；Esc 仍关预览。
+  useEffect(() => {
+    const onDown = event => {
+      const target = event.target
+      if (boxRef.current !== null && (boxRef.current.contains(target) || target.closest?.('[data-anno-portal]') !== null)) return
+      onClose()
+    }
+    const onKey = event => {
+      if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); onClose() }
+    }
+    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
   useEffect(() => {
     let alive = true
     const controller = new AbortController()
