@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { annotationsNoteOf, buildAiNodePrompt, buildCardPrompt, compactTextBody, INLINE_PREVIEW_CHARS, INLINE_TEXT_LIMIT, mergeWireNote, MAX_PROMPT } from '../client/src/bridge.js'
+import { annotationsNoteOf, annotationsOfRxx, buildAiNodePrompt, buildCardPrompt, compactTextBody, formatAnnotation, INLINE_PREVIEW_CHARS, INLINE_TEXT_LIMIT, mergeWireNote, MAX_PROMPT, pendingAnnotationsOf, stageBoundarySectionOf } from '../client/src/bridge.js'
 import { STAGE_PACKS, GENERIC_STAGE_PACK } from '../lib/stage_packs.js'
 
 // ── B2 拼包瘦身：compactTextBody 阈值内联 ──
@@ -314,4 +314,96 @@ test('buildAiNodePrompt：stageMode 旧二判断文案不再出现（S12-R0-3 �
       assert.ok(!text.includes('不要用 studio_write_card 造镜头卡'), '旧禁用文案已删（回写规矩归资产包产物规范管）')
     }
   }
+})
+
+// ── B14 阶段边界（软约束）：处理请求注入「当前活跃阶段=X，产出不越过该阶段」──
+test('B14 stageBoundarySectionOf：包名=活跃阶段，通用包走通用话术；未传包不注入', () => {
+  const cardsBoundary = stageBoundarySectionOf(STAGE_PACKS.cards)
+  assert.ok(cardsBoundary.includes('【阶段边界】当前活跃阶段：分镜（镜头设计）'))
+  assert.ok(cardsBoundary.includes('产出不越过该阶段'))
+  assert.ok(cardsBoundary.includes('进入下一阶段'), '给用户侧栏推进的指路')
+  const generic = stageBoundarySectionOf(GENERIC_STAGE_PACK)
+  assert.ok(generic.includes('【阶段边界】当前活跃阶段：通用'))
+  assert.ok(generic.includes('不越过当前所处工作阶段'))
+  assert.equal(stageBoundarySectionOf(null), '', '未传包不注入')
+})
+
+test('B14 buildAiNodePrompt 注入阶段边界（资产包段之后、回写定位之前）', () => {
+  const text = buildAiNodePrompt({
+    instruction: '把 R01 的画面写一下',
+    materials: ['[R01] 口播'],
+    skipped: 0,
+    stagePack: STAGE_PACKS.script,
+    sourceNodeId: 'ai1',
+  })
+  const boundaryIndex = text.indexOf('【阶段边界】当前活跃阶段：逐字稿')
+  const packIndex = text.indexOf('【阶段资产包 · 逐字稿】')
+  const locateIndex = text.indexOf('【回写定位】')
+  assert.ok(boundaryIndex > 0, '阶段边界段存在')
+  assert.ok(boundaryIndex > packIndex, '边界在资产包之后')
+  assert.ok(boundaryIndex < locateIndex, '边界在回写定位之前')
+})
+
+test('B14 buildCardPrompt 注入阶段边界（镜头卡路径同源）', () => {
+  const episode = { promptTemplate: '给 R{no} 做画面设计', script: { rows: [{ no: 'R01', voice: 'v' }] } }
+  const text = buildCardPrompt({
+    episode, row: episode.script.rows[0], card: null, annotations: [],
+    projectCwd: 'F:\\emedai', stagePack: STAGE_PACKS.script,
+  })
+  assert.ok(text.includes('【阶段边界】当前活跃阶段：逐字稿'), '镜头卡 prompt 同样带阶段边界')
+  assert.ok(text.includes('产出不越过该阶段'))
+  const without = buildCardPrompt({
+    episode, row: episode.script.rows[0], card: null, annotations: [], projectCwd: 'F:\\emedai',
+  })
+  assert.ok(!without.includes('【阶段边界】'), '未传 stagePack 不注入（旧调用兼容）')
+})
+
+// ── B15 批注颗粒度：批注进 prompt 带引文 ──
+test('B15 formatAnnotation：exact 引文一并给（压缩空白+截 40）', () => {
+  const withQuote = formatAnnotation({
+    target: { artifactId: '', rxx: 'R01', selector: { start: 1, exact: '三个对象   沿对角线\n分布', prefix: '', suffix: '' } },
+    body: { type: '评', value: '有点突兀' },
+  })
+  assert.ok(withQuote.includes('[评] 有点突兀'), '说明在前')
+  assert.ok(withQuote.includes('（针对：「三个对象 沿对角线 分布」）'), '引文压缩空白后带出')
+  const longQuote = formatAnnotation({
+    target: { artifactId: '', selector: { start: 1, exact: '甲'.repeat(80), prefix: '', suffix: '' } },
+    body: { type: '评', value: '太长' },
+  })
+  assert.ok(longQuote.includes('甲'.repeat(39) + '…'), `超长引文截 40（实际：${longQuote}）`)
+  assert.ok(longQuote.length < 80, '注入被压缩（B2 教训）')
+  const noQuote = formatAnnotation({ body: { type: '删', value: '' } })
+  assert.equal(noQuote, '[删] （无说明）', '无引文回到旧口径')
+})
+
+test('B15 annotationsNoteOf：产物批注摘要逐条带引文', () => {
+  const note = annotationsNoteOf([
+    { target: { artifactId: 'v1', selector: { start: 2, exact: '表格停留三秒', prefix: '', suffix: '' } }, body: { type: '评', value: '加长到五秒' } },
+    { target: { artifactId: 'v1', selector: { start: 1, exact: '钩子三连问', prefix: '', suffix: '' } }, body: { type: '亮', value: '' } },
+  ], 'v1')
+  assert.ok(note.startsWith('批注×2：'))
+  assert.ok(note.includes('S1✨（针对：「钩子三连问」）'), '按句号升序+亮类带引文')
+  assert.ok(note.includes('S2💬加长到五秒（针对：「表格停留三秒」）'))
+  const empty = annotationsNoteOf([{ target: { artifactId: 'v2', selector: { start: 1, exact: 'x', prefix: '', suffix: '' } }, body: { type: '评', value: 'y' } }], 'v1')
+  assert.equal(empty, '', '非本产物的批注不进摘要')
+})
+
+test('B15 批注归属：设计引文批注（target.rxx）挂对应镜头卡，句号批注照旧映射', () => {
+  const episode = {
+    script: { rows: [{ no: 'R01', voice: '一' }, { no: 'R02', voice: '二' }] },
+    annotations: [
+      { id: 'a1', target: { artifactId: '', selector: { start: 1, exact: '', prefix: '', suffix: '' } }, body: { type: '评', value: '句号批注' }, resolved: false },
+      { id: 'a2', target: { artifactId: '', rxx: 'R01', selector: { start: 1, exact: '主体居中', prefix: '', suffix: '' } }, body: { type: '评', value: '设计批注' }, resolved: false },
+      { id: 'a3', target: { artifactId: '', rxx: 'R03', selector: { start: 1, exact: 'x', prefix: '', suffix: '' } }, body: { type: '评', value: '别卡' }, resolved: false },
+      { id: 'a4', target: { artifactId: '', selector: { start: 2, exact: '', prefix: '', suffix: '' } }, body: { type: '评', value: '已解决' }, resolved: true },
+    ],
+  }
+  const r01 = pendingAnnotationsOf(episode, 'R01')
+  assert.deepEqual(r01.map(item => item.id), ['a1', 'a2'], 'R01=句号批注(start 1)+设计引文批注(rxx R01)')
+  const r02 = pendingAnnotationsOf(episode, 'R02')
+  assert.deepEqual(r02.map(item => item.id), [], 'R03 的设计批注不挂 R02')
+  const listR01 = annotationsOfRxx(episode.annotations, 'R01', { R01: {}, R02: {} })
+  assert.deepEqual(listR01.map(item => item.id), ['a1', 'a2'], '列表面板同源（含已解决由面板自行灰显）')
+  const fmt = r01.map(formatAnnotation).join('\n')
+  assert.ok(fmt.includes('（针对：「主体居中」）'), '进 prompt 的批注带设计引文')
 })

@@ -1,6 +1,6 @@
 // canvas.json ↔ React Flow 的双向映射：voice/script_card 按 rxx 合并渲染成组卡。
 // S11/M2 挂回落位复用 host 落位引擎的同一套口径常量（列距/估高/碰撞步长/节点宽）。
-import { COLUMN_GAP, COLLIDE_STEP, EST_HEIGHT, NODE_WIDTHS } from '../../lib/artifacts.js'
+import { COLUMN_GAP, COLLIDE_STEP, EST_HEIGHT, NODE_WIDTHS, saneCoordOf } from '../../lib/artifacts.js'
 const GROUP_KINDS = new Set(['voice', 'script_card'])
 // 可删除元素：随手记、文本、素材、AI 处理器、产物登记卡与镜头卡；成品段（deliverable）保护。
 // S11/M3：锁定（data.locked）的卡同样挡回（锁定=不可拖不可删）。
@@ -24,8 +24,10 @@ function cardFlagsOf(entry) {
     ...(entry?.locked === true ? { locked: true } : {}),
     ...(typeof entry?.tint === 'string' && entry.tint !== '' ? { tint: entry.tint } : {}),
     ...(entry?.collapsed === true ? { collapsed: true } : {}),
-    // P23 卡片缩放：用户拉宽后的卡宽覆盖（number 才写，落盘不残留）
+    // P23/B4 卡片缩放：用户拉宽/拉高后的覆盖值（number 才写，落盘不残留）
     ...(Number.isFinite(entry?.cardWidth) && entry.cardWidth > 0 ? { cardWidth: entry.cardWidth } : {}),
+    // B4 两轴缩放：cardHeight 只在用户真拖过高度时存在——文本类卡不拖高度仍走内容自适应
+    ...(Number.isFinite(entry?.cardHeight) && entry.cardHeight > 0 ? { cardHeight: entry.cardHeight } : {}),
   }
 }
 
@@ -142,7 +144,10 @@ export function deriveFlow(canvas) {
     const flags = cardFlagsOf(entry)
     if (Object.keys(flags).length > 0) node.data = { ...node.data, ...flags }
     if (flags.locked === true) node.draggable = false
+    // B10 软飞修复：parentId 只在父容器节点真实存在时才挂——悬空引用（容器已被删但成员
+    // 还带着 parentId）会让 xyflow 把相对坐标当孤儿坐标渲染，位置错乱。
     const parent = typeof entry?.parentId === 'string' && entry.parentId !== ''
+      && canvas?.nodes?.[entry.parentId]?.kind === 'group'
       ? entry.parentId
       : undefined
     if (parent !== undefined) {
@@ -163,11 +168,15 @@ export function deriveFlow(canvas) {
     seen.add(key)
     // id 不带 index：index 会随合并重排，id 漂移会丢边选中态（边删不掉的根因之一）
     // C1.4 边注：canvas 边的 note 字段挂到 RF edge.data.note（每路本路要求）
+    // B9 跨容器边视觉降噪：恰好一端在容器里的连线降透明（两端同容器/都在容器外不降），
+    // 配合容器体实色化——穿框线只露头尾，不再满画布抢视线。
+    const zone = edgeZoneOf({ source, target }, nodes)
     edges.push({
       id: `e:${key}`,
       source,
       target,
       type: 'studio',
+      ...(zone === 'cross' ? { style: { stroke: '#5b8dff', strokeWidth: 2, opacity: 0.5 } } : {}),
       ...(typeof edge.note === 'string' && edge.note !== '' ? { data: { note: edge.note } } : {}),
     })
   }
@@ -246,8 +255,9 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
     if (node.data?.locked === true) entry.locked = true
     if (typeof node.data?.tint === 'string' && node.data.tint !== '') entry.tint = node.data.tint
     if (node.data?.collapsed === true) entry.collapsed = true
-    // P23 卡片缩放：用户拉宽落盘（非默认才写）
+    // P23/B4 卡片缩放：宽高两轴落盘（非默认才写；cardHeight 只在用户拖过高度时存在）
     if (Number.isFinite(node.data?.cardWidth) && node.data.cardWidth > 0) entry.cardWidth = node.data.cardWidth
+    if (Number.isFinite(node.data?.cardHeight) && node.data.cardHeight > 0) entry.cardHeight = node.data.cardHeight
     if (node.type === 'ai' && typeof node.data?.agentPreset === 'string' && node.data.agentPreset !== '') {
       entry.agentPreset = node.data.agentPreset
     }
@@ -392,7 +402,26 @@ export function planNodeRightOf(nodes, sourceNode) {
     finalY += COLLIDE_STEP
     guard += 1
   }
-  return { x: baseX, y: finalY }
+  // B10 护栏：落位出口钳制（NaN/undefined 归零、超限钳回 ±COORD_LIMIT，阻断「甩到极远」）
+  return { x: saneCoordOf(baseX), y: saneCoordOf(finalY) }
+}
+
+// ── B9 容器连线视觉分组（纯函数，可单测） ──
+// 按「连线两端是否在容器里」把边分三区：
+// - inside：两端同容器——容器内部的连线，正常显示；
+// - cross：恰好一端在容器里——跨容器连线，视觉降噪（半透明），不再满画布抢视线；
+// - outside：两端都在容器外——正常显示。
+// 配合容器体不透明化（style.css .group-node 背景改实色），穿框的斜线被容器体遮住，
+// 只在入口/出口附近露出，视觉上「连到容器」而不是「穿过容器」。
+export function edgeZoneOf(edge, nodes = []) {
+  const parentIdOf = new Map((Array.isArray(nodes) ? nodes : [])
+    .filter(node => node !== null && typeof node === 'object')
+    .map(node => [node?.id, typeof node.parentId === 'string' ? node.parentId : '']))
+  const sourceParent = parentIdOf.get(edge?.source) ?? ''
+  const targetParent = parentIdOf.get(edge?.target) ?? ''
+  if (sourceParent !== '' && sourceParent === targetParent) return 'inside'
+  if (sourceParent !== '' || targetParent !== '') return 'cross'
+  return 'outside'
 }
 
 // ── N1 ① 脏标记：画布变更 → 受影响 AI 卡 ──
@@ -530,6 +559,9 @@ export function annotationChangedNodeIds(prevAnnotations = [], nextAnnotations =
   for (const item of changed) {
     const artifactId = item?.target?.artifactId
     if (artifactId === '') {
+      // B15 画面设计引文批注（target.rxx）直指镜头卡；句号批注经 rows 映射
+      const directRxx = typeof item?.target?.rxx === 'string' && item.target.rxx !== '' ? item.target.rxx : ''
+      if (directRxx !== '') { ids.add(directRxx); continue }
       const start = item?.target?.selector?.start
       const no = Number.isSafeInteger(start) && start >= 1 && start <= scriptRows.length ? scriptRows[start - 1]?.no : undefined
       if (typeof no === 'string' && no !== '') ids.add(no)
