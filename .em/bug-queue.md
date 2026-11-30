@@ -39,6 +39,7 @@
 - **初诊**：胶囊在 `client/src/app.jsx`（.studio-switch，44 行小组件，position 固定于 header）；可移动 = 胶囊改自由定位 + 拖拽改位（按下/拖动阈值区分点击与拖——按在胶囊上拖=移位，click=切视图）+ 位置记忆 localStorage（对齐 B6 侧栏折叠的存储惯例）+ 视口夹紧（拖不出屏、resize 回夹）
 - **修复方向**（统一修时定口径）：①整胶囊可拖（按钮只吃 click，拖动阈值 ~4px 区分）②位置存 localStorage（key 对齐 dsh-studio.sidebar.* 惯例）③缺省位置=现在的 header 居中（老用户无感升级）④顺带：工作台全屏态下胶囊浮在 overlay 之上（现状已如此，移动后 z-index 层级保持）
 - **分支归属**：正式分支（feature/dsh-studio）——胶囊是日常使用面，与 B3/B4/B5 同批统一修
+✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core），待用户复验
 
 ### B3（2026-11-30 14:56）容器名字不能重命名
 
@@ -58,6 +59,7 @@
 - **初诊（能力缺口，非故障）**：①ArtifactNode 卡面不渲染文本内容（只有「📄 预览」按钮弹 ArtifactTextPreview），弹层是纯只读文本，无 onMouseUp 划选批注——划选批注 composer 目前只挂镜头卡（口播/设计两区）；②产物批注现走阶段视图（openStageView 逐句面板），入口深一层且批注不直连「发给 AI」
 - **修复方向**（批修时定口径）：①ArtifactTextPreview/卡面文本区接划选批注（复用 ShotNode 的 onTextMouseUp+AnnotationComposer 模式，锚定 artifactId 批注走既有产物批注通道）；②产物未决批注进「发给 AI」链路——复用 mergeWireNote（挂回自动带批注）同款：产物连 AI 作输入时批注摘要进本路要求；③批注 chips 在产物卡头显示未决数（镜头卡同款 anno-chips）
 - **关联**：B1 自动落的 AI 回复卡会让文本产物越来越多，这个缺口会被放大——批修时优先级建议靠前
+✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core），待用户复验
 
 ## 已修批次
 
