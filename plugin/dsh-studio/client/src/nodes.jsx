@@ -296,6 +296,25 @@ export function AiNode({ id, data }) {
         ) : null}
         <span className="head-meta">{inputs} 路输入 · {outputs.length} 路输出</span>
       </div>
+      {/* S16-D 能力组 chips：挂载技能（紫）+ kb（每个 AI 自带，S24 v2 定调）+ 能力包（紫系）。
+          挂载的包名经 context packs 反查（清单缺该 id 时回退 id 显示）；详情看 title 提示。 */}
+      <div className="ai-caps">
+        {(Array.isArray(data.attachedSkills) ? data.attachedSkills : []).map(id => (
+          <span key={id} className="ai-cap-chip ai-cap-skill" title={`挂载技能 ${id}`}>🧠 {String(id).split(':').pop()}</span>
+        ))}
+        <span className="ai-cap-chip ai-cap-kb" title="AI 可查询/记录个人知识库">🔎 kb</span>
+        {(Array.isArray(data.attachedPacks) ? data.attachedPacks : []).map(id => {
+          const pack = (canvas?.packs ?? []).find(item => item?.id === id)
+          const label = pack !== undefined && typeof pack.name === 'string' && pack.name !== '' ? pack.name : String(id)
+          return (
+            <span
+              key={id}
+              className="ai-cap-chip ai-cap-pack"
+              title={pack !== undefined ? `${pack.name}：${typeof pack.description === 'string' ? pack.description : ''}` : `能力包 ${id}`}
+            >🧩 {label.length > 12 ? `${label.slice(0, 11)}…` : label}</span>
+          )
+        })}
+      </div>
       <div className="conv-row">
         <span className={`conv-dot conv-${statusInfo.cls}`} />
         <span className="conv-title" title={conversation?.title ?? ''}>{conversation?.title || '未绑定会话'}</span>

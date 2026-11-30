@@ -6,6 +6,15 @@ export async function fetchSkills() {
   return body
 }
 
+// ── S16-D 能力包清单：官方包+本地目录包扫描+技能（palette 数据源；cwd 缺省=只回官方+全局包）──
+export async function fetchPacks(cwd) {
+  const url = cwd ? `/studio/api/packs?cwd=${encodeURIComponent(cwd)}` : '/studio/api/packs'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `能力包清单读取失败（HTTP ${res.status}）`)
+  return body
+}
+
 export async function fetchEpisode(cwd) {
   const url = cwd ? `/studio/api/episode?cwd=${encodeURIComponent(cwd)}` : '/studio/api/episode'
   const res = await fetch(url)

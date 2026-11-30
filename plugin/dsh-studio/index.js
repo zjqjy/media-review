@@ -14,6 +14,7 @@ import { displayKindOf } from './lib/artifact_kind.js'
 import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
+import { listPacks } from './lib/packs.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -988,6 +989,12 @@ export function apply(ctx) {
         const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
         const card = await readKbCard(vault, url.searchParams.get('file') ?? '')
         return sendJson(res, 200, { ok: true, card })
+      }
+      // ── S16-D 能力包清单：官方包+本地目录包扫描（palette 数据源；技能复用 BUILTIN_SKILLS 现成清单）──
+      // cwd=项目目录（宽容：缺失/相对/不存在 → 只回官方+全局包不 400，扫描层 lib/packs.js 自容错）。
+      if (path === '/studio/api/packs' && req.method === 'GET') {
+        const packs = await listPacks({ projectCwd: url.searchParams.get('cwd') ?? '' })
+        return sendJson(res, 200, { ok: true, packs, skills: BUILTIN_SKILLS })
       }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())

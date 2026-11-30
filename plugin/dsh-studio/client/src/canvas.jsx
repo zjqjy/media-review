@@ -10,12 +10,13 @@ import {
 } from './graph.js'
 import { NODE_COMPONENTS } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
+import { CapabilityPalette } from './palette.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchPacks, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
@@ -604,6 +605,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   useEffect(() => {
     fetchSkills().then(body => setSkills(Array.isArray(body.skills) ? body.skills : [])).catch(() => {})
   }, [])
+  // ── S16-D 能力包清单：palette 数据源 + AI 卡 chips/组包注入的名称字典。打开 palette 时重扫
+  //（.canvas-packs 新放包目录后点开即现，不必刷新页面）；读取失败保持空清单（卡 chips 回退 id 显示）。
+  const [packs, setPacks] = useState([])
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    fetchPacks(cwd ?? undefined)
+      .then(body => { if (alive === true) setPacks(Array.isArray(body.packs) ? body.packs : []) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [cwd, paletteOpen])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -1437,6 +1449,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     const boundSessionId = conversation?.sessionId ?? episode?.session?.id
     const skillHint = conversation?.skill ? skills.find(item => item.id === conversation.skill)?.hint ?? '' : null
     const skillArg = conversation?.skill ? { id: conversation.skill, hint: skillHint } : null
+    // S16-D 能力挂载：卡上 attachedPacks/attachedSkills（包/技能 id 数组）→ 清单反查名称/描述/提示
+    //（清单未含的 id（包目录已删等）静默跳过，不注入也不报错）。
+    const packById = new Map(packs.map(pack => [pack.id, pack]))
+    const attachedPacksArg = (Array.isArray(node.data?.attachedPacks) ? node.data.attachedPacks : [])
+      .map(id => packById.get(id))
+      .filter(pack => pack !== undefined)
+      .map(pack => ({ id: pack.id, name: pack.name, description: typeof pack.description === 'string' ? pack.description : '' }))
+    const attachedSkillsArg = (Array.isArray(node.data?.attachedSkills) ? node.data.attachedSkills : [])
+      .map(id => skills.find(item => item?.id === id))
+      .filter(item => item !== undefined)
+      .map(item => ({ id: item.id, hint: typeof item.hint === 'string' ? item.hint : '' }))
     // S12-R0-3 阶段资产包：按 episode.stages 当前活跃阶段取包（无匹配回通用包），
     // 替代旧 stageMode 二判断——prompt 尾部从「二选一文案」变成「对应资产包全文」。
     const stagePack = stagePackOf(episode?.stages)
@@ -1464,6 +1487,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       sourceNodeId: id,
       artifacts: artifactList,
       graphCard,
+      attachedPacks: attachedPacksArg,
+      attachedSkills: attachedSkillsArg,
     })
     // 输入全貌浮层里改指令：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
     const rebuild = nextInstruction => buildAiNodePrompt({
@@ -1477,6 +1502,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       sourceNodeId: id,
       artifacts: artifactList,
       graphCard,
+      attachedPacks: attachedPacksArg,
+      attachedSkills: attachedSkillsArg,
     })
     return {
       promptText,
@@ -1492,7 +1519,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       boundSessionId,
       conversation,
     }
-  }, [cwd, notify, skills])
+  }, [cwd, notify, skills, packs])
 
   const processAiNode = useCallback(async (id, options = {}) => {
     const { promptText, overview, boundSessionId, conversation } = await assembleAiNode(id, options)
@@ -1606,6 +1633,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   const selectedCount = useMemo(() => nodes.reduce((sum, node) => sum + (node.selected === true ? 1 : 0), 0), [nodes])
   const hasSelectedGroup = useMemo(() => nodes.some(node => node.selected === true && node.type === 'group'), [nodes])
+  // S16-D palette 挂载目标：选中节点里的第一张 AI 卡（多选时取第一张；没有则 palette 只浏览不挂载）
+  const selectedAi = useMemo(() => nodes.find(node => node.selected === true && node.type === 'ai') ?? null, [nodes])
+
+  // S16-D 挂载：把能力包/技能挂到指定 AI 卡（data.attachedPacks/attachedSkills 字符串数组，幂等去重）。
+  // 走 patchNodeData 通用通道（合并 data + persist 落盘）；下次组装 prompt 时经清单反查注入。
+  const attachCapability = useCallback((aiId, kind, id) => {
+    const node = nodesRef.current.find(item => item.id === aiId)
+    if (node === undefined) { notify('该 AI 卡已不在画布上'); return }
+    const key = kind === 'pack' ? 'attachedPacks' : 'attachedSkills'
+    const current = Array.isArray(node.data?.[key]) ? node.data[key] : []
+    if (current.includes(id)) { notify('已挂载过'); return }
+    patchNodeData(aiId, { [key]: [...current, id] })
+    notify(kind === 'pack' ? `能力包已挂到 ${aiId}（下次处理生效）` : `技能已挂到 ${aiId}（下次处理生效）`)
+  }, [notify, patchNodeData])
 
   // ── S11/M3 注册表菜单：env 组装 + 动作派发 ──
 
@@ -1875,9 +1916,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     deleteEdgeById,
     locateNode,
     notify,
+    // S16-D 能力包清单：AI 卡能力组 chips 的名称字典（packs 反查 attachedPacks id）
+    packs,
     // S16-B EM 下钻：项目卡步骤 chip → 建步骤卡（EM 卡组件经 context 调用）
     addEmStepCard,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt, addEmStepCard])
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt, addEmStepCard, packs])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -1949,6 +1992,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <button type="button" onClick={importScript}>导入逐字稿</button>
         <button type="button" disabled={selectedCount === 0} onClick={packContainer}>打包为容器</button>
         {hasSelectedGroup ? <button type="button" onClick={dissolveContainer}>解散容器</button> : null}
+        {/* S16-D 能力 palette：官方/本地能力包+技能清单，选中 AI 卡后点「挂载」（真拖拽后置） */}
+        <button
+          type="button"
+          className="canvas-palette-toggle"
+          title="能力包与技能清单：选中一张 AI 卡后可挂载"
+          onClick={() => setPaletteOpen(value => !value)}
+        >🧩 能力</button>
         {/* N3 键位说明：? 键或本按钮弹出浮层（键位表=canvas_keys.js 单一来源） */}
         <button
           type="button"
@@ -1965,6 +2015,19 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <span className="canvas-hint" title="双击空白加便利贴 · 空白左键拖框选 · 空格按住+左键拖/中键拖平移 · 滚轮缩放 · Delete 删除选中 · 右键菜单 · ? 查看键位">双击空白加便利贴 · 左键拖框选 · 空格/中键拖平移 · 滚轮缩放 · Delete 删选中 · ? 键位</span>
       </div>
       {shortcutsOpen ? <CanvasShortcutsPanel onClose={() => setShortcutsOpen(false)} /> : null}
+      {/* S16-D 能力 palette：能力包三组（官方/项目/全局）+ 技能清单，挂到选中的 AI 卡 */}
+      {paletteOpen ? (
+        <CapabilityPalette
+          packs={packs}
+          skills={skills}
+          selectedAiId={selectedAi?.id ?? ''}
+          attachedPackIds={Array.isArray(selectedAi?.data?.attachedPacks) ? selectedAi.data.attachedPacks : []}
+          attachedSkillIds={Array.isArray(selectedAi?.data?.attachedSkills) ? selectedAi.data.attachedSkills : []}
+          onAttachPack={id => attachCapability(selectedAi.id, 'pack', id)}
+          onAttachSkill={id => attachCapability(selectedAi.id, 'skill', id)}
+          onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
       {/* S15-B 更新浮条：私有源有新版时提醒（关闭=本次会话不再提示；更新动作在插件面板确认） */}
       {updateInfo !== null && updateDismissed === false ? (
         <div className="update-banner nodrag">
