@@ -633,3 +633,9 @@
 - 实现:①update-stats.sh 追加 verdaccio 日志统计段（tarball GET=真实安装 27 次/packument GET=被查看 3 次/今日安装,数据源 /opt/verdaccio/data/verdaccio.log）②stats.json 加 plugin 字段 ③/stats 页加「📦 插件下载」展示块（累计安装/今日/被查询+安装指引一行）
 - 教训:scp/ssh 瞬断频发（本会话 4 次）——远程写文件后必须 grep 校验回读;nginx 无 Host 头的 127.0.0.1 验证会打到默认 vhost,带 Host 头才准
 - 待验证:真实第三方安装产生 installsToday>0;Hexo 重部署会覆盖 stats/index.html（需把该文件纳入 Hexo 源或排除清单——后置）
+
+## [2026-11-30 13:50] 会话续: P41 「本轮对话」抽屉弹到屏幕右下角与卡脱节（0.3.7 发布）
+- 用户画布截图报「这个本轮对话为啥跑到右边了」:点卡上「本轮对话 ▸」,抽屉出现在窗口右下角,与发起卡隔着半个屏幕
+- 根因:C2 设计时 .mini-drawer 写死 position:fixed right:18px bottom:64px（视口 dock,与点哪张卡无关）——功能在、归属感为零,多卡同开还会叠在同一处
+- 修复:抽屉锚定发起按钮（anchor=按钮右缘/顶缘视口坐标;右+12px 优先,放不下翻左,双向夹紧进视口;useLayoutEffect 实测尺寸,消息异步到货高度变化后重测;anchor 缺省退回原 dock）;几何抽纯函数 computeDrawerPosition + 5 单测（271 绿）;顺带修 useDismiss 点外关闭与按钮 click toggle 打架成「关不掉」（350ms 时间戳闸）
+- 发布:0.3.7（扫描门禁过,registry latest 实锚 0.3.7）;待用户面板更新复验

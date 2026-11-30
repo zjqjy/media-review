@@ -258,6 +258,15 @@ export function AiNode({ id, data }) {
   const conversation = (canvas?.conversations ?? []).find(item => item.id === data.conversation) ?? null
   const sessionId = conversation?.sessionId ?? null
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // P41 抽屉锚定：记录「本轮对话」按钮按下时的视口坐标（右缘/顶缘），抽屉贴着它弹；
+  // 时间戳闸防打架——抽屉开着时点同一按钮，useDismiss 先关闭、随后 click 再 toggle 会立刻重开，
+  // 350ms 内的紧随点击视为「刚关这次」不再重开。
+  const [drawerAnchor, setDrawerAnchor] = useState(null)
+  const drawerDismissAtRef = useRef(0)
+  const closeDrawer = () => {
+    drawerDismissAtRef.current = Date.now()
+    setDrawerOpen(false)
+  }
   // C2 迷你流：retain 快照节流拉取——抽屉关着挂 2s 轮询 tick（8s 节流），开着 10s 刷新
   const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollTick)
   const snapshot = canvas?.ctx?.sessions?.list?.getSnapshot?.()
@@ -316,7 +325,16 @@ export function AiNode({ id, data }) {
             className="ai-last-reply"
             title={flow?.lastReply || '绑定会话的最新回复（节流刷新）'}
           >{flow?.lastReply ? flow.lastReply : '（还没有回复）'}</span>
-          <button type="button" className="conv-link nodrag" onClick={() => setDrawerOpen(value => !value)}>
+          <button
+            type="button"
+            className="conv-link nodrag"
+            onClick={event => {
+              if (Date.now() - drawerDismissAtRef.current < 350) { drawerDismissAtRef.current = 0; return }
+              const rect = event.currentTarget.getBoundingClientRect()
+              setDrawerAnchor({ x: rect.right, y: rect.top })
+              setDrawerOpen(value => !value)
+            }}
+          >
             本轮对话 {drawerOpen ? '▾' : '▸'}
           </button>
         </div>
@@ -359,9 +377,10 @@ export function AiNode({ id, data }) {
           ctx={canvas?.ctx}
           sessionId={sessionId}
           title={conversation?.title ?? ''}
+          anchor={drawerAnchor}
           lastCanvasPromptAt={canvas?.lastCanvasPromptAt?.(sessionId) ?? null}
           onOpenSession={() => canvas?.openSessionInWorkspace?.(sessionId)}
-          onClose={() => setDrawerOpen(false)}
+          onClose={closeDrawer}
         />
       ) : null}
       <Ports hub />

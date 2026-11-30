@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDismiss } from './annotate.jsx'
 import { readConversation, sessionMiniFlow, thisRoundMessages } from './bridge.js'
+import { computeDrawerPosition } from './anchor.js'
 
 // C2 卡上迷你流：数据通道=retain 快照（bridge.sessionMiniFlow / readConversation，retain-release 在桥内配对）。
 // 节流口径：抽屉关着时只刷状态行——挂画布现有 2s 轮询 tick（不另开 2s 定时器），retain 拉取 8s 节流；
@@ -43,11 +44,25 @@ export function useSessionMiniFlow(ctx, sessionId, open, pollTick) {
 // 「本轮对话 ▸」抽屉：portal + useDismiss capture；本轮=自最近一次画布发起 prompt 之后的
 // user/assistant 消息（无记录回退最后一个 turn）；读取失败=「在会话中打开」引导（探明快照
 // 通道本身无消息历史，全文走同 retained binding 的 events.readPage，失败时降级）。
-export function ConversationDrawer({ ctx, sessionId, title, lastCanvasPromptAt, onOpenSession, onClose }) {
+// P41 锚定：抽屉贴着发起按钮弹（anchor={x,y}=按钮右缘/顶缘视口坐标），不再固定钉窗口右下角；
+// useLayoutEffect 实测抽屉尺寸算落点（消息异步到货高度变化后重测），anchor 缺省退回原右下角 dock。
+export function ConversationDrawer({ ctx, sessionId, title, anchor = null, lastCanvasPromptAt, onOpenSession, onClose }) {
   const boxRef = useRef(null)
   useDismiss(boxRef, onClose)
   const [state, setState] = useState({ messages: null, error: null, running: false })
   const [attempt, setAttempt] = useState(0)
+  const [pos, setPos] = useState(null)
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (anchor === null || box === null) { setPos(null); return }
+    const rect = box.getBoundingClientRect()
+    const next = computeDrawerPosition(
+      anchor,
+      { width: rect.width, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+    )
+    setPos(previous => (previous !== null && previous.left === next.left && previous.top === next.top ? previous : next))
+  }, [anchor, state])
   useEffect(() => {
     let alive = true
     const load = async () => {
@@ -70,8 +85,11 @@ export function ConversationDrawer({ ctx, sessionId, title, lastCanvasPromptAt, 
       clearInterval(timer)
     }
   }, [ctx, lastCanvasPromptAt, sessionId, attempt])
+  const style = anchor === null
+    ? undefined
+    : pos ?? { left: anchor.x + 12, top: Math.max(8, anchor.y - 8) }
   return createPortal(
-    <div className="mini-drawer" ref={boxRef}>
+    <div className="mini-drawer" style={style} ref={boxRef}>
       <div className="mini-drawer-head">
         <span className="mini-drawer-title">本轮对话{state.running ? ' · 运行中' : ''} · {title || '会话'}</span>
         <button type="button" className="mini-drawer-btn" title="在 DSH 会话列表中打开该会话看全文" onClick={onOpenSession}>在会话中打开</button>
