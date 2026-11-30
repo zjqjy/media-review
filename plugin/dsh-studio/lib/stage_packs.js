@@ -73,3 +73,17 @@ export function stagePackOf(stages) {
   const key = activeStageKeyOf(stages)
   return key !== '' ? STAGE_PACKS[key] : GENERIC_STAGE_PACK
 }
+
+// ── S16-E 阶段推荐 v1：能力包 recommendStages 命中当前活跃阶段 → 推荐该项 ──
+// 数据侧：官方包清单与本地 pack.json 都可声明 recommendStages（lib/packs.js 透传）。
+// 本函数=匹配纯函数（client bundle 可 import——本文件零 node 内建依赖），palette ⭐ 徽章与
+// bridge.js 组包提示行共用一个口径。stageKey 传 activeStageKeyOf(stages) 的产物。
+// packs 条目坏形（null/非对象/无 recommendStages/非数组）一律跳过；stageKey 空串=无活跃阶段恒空；
+// 返回命中条目、保持传入顺序（组内「推荐排最前」由渲染侧稳定排序实现）。
+export function recommendedPacksOf(packs, stageKey) {
+  if (typeof stageKey !== 'string' || stageKey === '') return []
+  return (Array.isArray(packs) ? packs : []).filter(pack =>
+    pack !== null && typeof pack === 'object'
+    && Array.isArray(pack.recommendStages)
+    && pack.recommendStages.includes(stageKey))
+}

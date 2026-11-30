@@ -10,9 +10,11 @@ import { isAbsolute, join } from 'node:path'
 
 // L1 官方包：媒体包=本插件自身能力域（media skill 全家桶）；EM 包=EM 适配器能力（S16-B 只读卡种）。
 // dir 为空串=内置无目录；id 前缀 official: 与本地包（project:/global:）永不冲突。
+// S16-E 阶段推荐：recommendStages=该包建议使用的阶段 key（episode.stages 活跃阶段命中即 ⭐）——
+// 媒体包推荐调研（对标/调研）与分镜（镜头设计）两阶段；EM 包无阶段语义，空数组=暂不推荐。
 const OFFICIAL_PACKS = Object.freeze([
-  { id: 'official:media', name: '媒体能力包', description: '自媒体全流程：剪辑/封面/发布/复盘/对标/生图/录屏卡（本插件自带）' },
-  { id: 'official:em', name: 'EM 能力包', description: 'EM 项目账本只读映射：项目卡/步骤卡/画布感知落卡' },
+  { id: 'official:media', name: '媒体能力包', description: '自媒体全流程：剪辑/封面/发布/复盘/对标/生图/录屏卡（本插件自带）', recommendStages: ['research', 'cards'] },
+  { id: 'official:em', name: 'EM 能力包', description: 'EM 项目账本只读映射：项目卡/步骤卡/画布感知落卡', recommendStages: [] },
 ])
 
 // 全局包约定根：~/.dsh/canvas-packs（通用约定路径，展开在调用时做，模块加载不碰 home）。
@@ -31,6 +33,13 @@ function packOfManifest(dir, source, text, dirName) {
     return null
   }
   if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) return null
+  // S16-E 阶段推荐声明：recommendStages 数组滤非字符串项+trim，空结果/非数组一律省略（与不设同义，
+  // 推荐匹配侧 recommendedPacksOf 对缺字段宽容）。
+  const stages = Array.isArray(manifest.recommendStages)
+    ? manifest.recommendStages
+      .filter(item => typeof item === 'string' && item.trim() !== '')
+      .map(item => item.trim())
+    : []
   return {
     id: `${source}:${dirName}`,
     name: typeof manifest.name === 'string' && manifest.name.trim() !== '' ? manifest.name.trim() : dirName,
@@ -38,6 +47,7 @@ function packOfManifest(dir, source, text, dirName) {
     source,
     dir,
     ...(typeof manifest.skill === 'string' && manifest.skill.trim() !== '' ? { skill: manifest.skill.trim() } : {}),
+    ...(stages.length > 0 ? { recommendStages: stages } : {}),
   }
 }
 

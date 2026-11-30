@@ -1,5 +1,7 @@
 // 会话桥与发 AI 组装：判定当前会话、prompt 队列直通、卡片/AI 元素的 prompt 模板。判定与 retain 语义照抄 synapse。
 import { fetchFileText } from './api.js'
+// S16-E 阶段推荐：匹配纯函数在 lib/stage_packs.js（零 node 依赖，client bundle 可 import）
+import { recommendedPacksOf } from '../../lib/stage_packs.js'
 
 const SESSION_SOURCE = 'dsh-studio'
 export const NO_SESSION = '发送失败：没有正在打开的会话'
@@ -455,6 +457,23 @@ function capabilityLinesOf(attachedSkills, attachedPacks) {
   return lines
 }
 
+// ── S16-E 阶段推荐注入行：当前活跃阶段命中能力包 recommendStages → 每包一行【阶段推荐】──
+// 位置=【阶段资产包】段之后（stagePackSectionOf 的调用处追加）。已挂载的推荐包行内不带引导
+//（挂载事实由【能力包】行承担，不重复）；未挂载的附「去 🧩 能力面板挂载」引导行。
+// 匹配复用 recommendedPacksOf（lib/stage_packs.js）；无名坏项跳过；空命中/无活跃阶段零行。
+function stageRecommendLinesOf(packs, activeStage, attachedPacks) {
+  const mountedIds = new Set((Array.isArray(attachedPacks) ? attachedPacks : [])
+    .map(pack => (pack !== null && typeof pack === 'object' && typeof pack.id === 'string') ? pack.id : ''))
+  return recommendedPacksOf(packs, activeStage)
+    .filter(pack => typeof pack.name === 'string' && pack.name.trim() !== '')
+    .map(pack => {
+      const desc = typeof pack.description === 'string' && pack.description.trim() !== '' ? pack.description.trim() : ''
+      const mounted = mountedIds.has(pack.id)
+      return `【阶段推荐】当前阶段建议使用能力包 ${pack.name.trim()}${desc !== '' ? `（${desc}）` : ''}${
+        mounted ? '' : '——尚未挂载，可在画布工具条「🧩 能力」面板挂载到 AI 卡'}`
+    })
+}
+
 // 组装 AI 卡 prompt。两条素材通道：
 // - wires（结构化，C1.4 边注）：每路 { kind, title, body, note } → 【输入N · 类型 · 标题 · 本路要求:xxx】块；
 // - materials（扁平行，旧口径）：兼容镜头卡等无连线路径与既有测试。
@@ -463,9 +482,11 @@ function capabilityLinesOf(attachedSkills, attachedPacks) {
 // 【阶段资产包】段——不再硬编码任务类型，未传包不生成该段。
 // S16-D 能力挂载：attachedSkills/attachedPacks（assembleAiNode 反查清单后的 {id,hint}/{name,description}）
 // 在技能段之后注入【技能】/【能力包】行，让 AI 知道卡上挂着什么能力。
+// S16-E 阶段推荐：allPacks（能力包全量清单，含 recommendStages 声明）+ activeStage（当前活跃阶段 key）
+// 命中推荐包时在【阶段资产包】段之后追加【阶段推荐】行——已挂载的直说，未挂载的引导去 🧩 能力面板。
 export function buildAiNodePrompt({
   instruction, materials = [], wires = [], skipped, projectCwd, skill, stagePack = null, sourceNodeId = '', artifacts = [], graphCard = '',
-  attachedPacks = [], attachedSkills = [],
+  attachedPacks = [], attachedSkills = [], allPacks = [], activeStage = '',
 }) {
   const structured = Array.isArray(wires) && wires.length > 0
   const capLines = capabilityLinesOf(attachedSkills, attachedPacks)
@@ -508,6 +529,9 @@ export function buildAiNodePrompt({
   // 位置=阶段指令尾部（素材/技能段之后、【回写定位】之前）；任务类型不再硬编码，意图优先文案在段尾。
   const stagePackSection = stagePackSectionOf(stagePack)
   if (stagePackSection !== '') text += `\n\n${stagePackSection}`
+  // S16-E 阶段推荐：紧跟资产包段追加【阶段推荐】行（每命中包一行；已挂载不带引导、【能力包】行不重复）
+  const stageRecLines = stageRecommendLinesOf(allPacks, activeStage, attachedPacks)
+  if (stageRecLines.length > 0) text += `\n\n${stageRecLines.join('\n')}`
   if (sourceNodeId !== '') {
     text += `\n【回写定位】本轮处理发起自画布元素 ${sourceNodeId}：调用 studio_write_card / studio_write_artifact 时传 sourceNodeId="${sourceNodeId}"，产物会自动连线到发起元素。`
   }

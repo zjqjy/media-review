@@ -20,7 +20,7 @@ import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetc
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
-import { stagePackOf } from '../../lib/stage_packs.js'
+import { activeStageKeyOf, stagePackOf } from '../../lib/stage_packs.js'
 // S16-C kb 感知落卡：纯规划器（origin 命中 em_project 才落 + 幂等/噪音过滤）与节奏常量都在纯层，
 // node --test 可测；canvas 只照单落卡。
 import { KB_CHECK_INTERVAL_MS, KB_RESCAN_WINDOW_MS, planKbLandings } from '../../lib/kb_cards.js'
@@ -1463,6 +1463,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     // S12-R0-3 阶段资产包：按 episode.stages 当前活跃阶段取包（无匹配回通用包），
     // 替代旧 stageMode 二判断——prompt 尾部从「二选一文案」变成「对应资产包全文」。
     const stagePack = stagePackOf(episode?.stages)
+    // S16-E 阶段推荐：活跃阶段 key 与全量包清单一并传给组装（palette ⭐ 与组包提示同一口径）
+    const stageKey = activeStageKeyOf(episode?.stages)
     // C1.4 结构化组装：每路输入块带「本路要求」（实时读边上的 note，重组时取最新编辑）。
     // S11/M2 挂回自动带批注：边注为空时用该路产物的批注摘要兜底（mergeWireNote，边注编辑优先）。
     const noteOfEdge = edgeId => {
@@ -1489,6 +1491,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       graphCard,
       attachedPacks: attachedPacksArg,
       attachedSkills: attachedSkillsArg,
+      allPacks: packs,
+      activeStage: stageKey,
     })
     // 输入全貌浮层里改指令：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
     const rebuild = nextInstruction => buildAiNodePrompt({
@@ -1504,6 +1508,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       graphCard,
       attachedPacks: attachedPacksArg,
       attachedSkills: attachedSkillsArg,
+      allPacks: packs,
+      activeStage: stageKey,
     })
     return {
       promptText,
@@ -1635,6 +1641,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const hasSelectedGroup = useMemo(() => nodes.some(node => node.selected === true && node.type === 'group'), [nodes])
   // S16-D palette 挂载目标：选中节点里的第一张 AI 卡（多选时取第一张；没有则 palette 只浏览不挂载）
   const selectedAi = useMemo(() => nodes.find(node => node.selected === true && node.type === 'ai') ?? null, [nodes])
+  // S16-E 阶段推荐：当前活跃阶段 key（palette ⭐ 徽章数据源；组包提示行在 assembleAiNode 按
+  // episodeRef.current 同口径现算——两处都吃 activeStageKeyOf 单一口径）
+  const activeStage = useMemo(() => activeStageKeyOf(episode?.stages), [episode?.stages])
 
   // S16-D 挂载：把能力包/技能挂到指定 AI 卡（data.attachedPacks/attachedSkills 字符串数组，幂等去重）。
   // 走 patchNodeData 通用通道（合并 data + persist 落盘）；下次组装 prompt 时经清单反查注入。
@@ -2015,11 +2024,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <span className="canvas-hint" title="双击空白加便利贴 · 空白左键拖框选 · 空格按住+左键拖/中键拖平移 · 滚轮缩放 · Delete 删除选中 · 右键菜单 · ? 查看键位">双击空白加便利贴 · 左键拖框选 · 空格/中键拖平移 · 滚轮缩放 · Delete 删选中 · ? 键位</span>
       </div>
       {shortcutsOpen ? <CanvasShortcutsPanel onClose={() => setShortcutsOpen(false)} /> : null}
-      {/* S16-D 能力 palette：能力包三组（官方/项目/全局）+ 技能清单，挂到选中的 AI 卡 */}
+      {/* S16-D 能力 palette：能力包三组（官方/项目/全局）+ 技能清单，挂到选中的 AI 卡；
+          S16-E 阶段推荐：activeStage 命中包 recommendStages → ⭐ 徽章排组内最前 */}
       {paletteOpen ? (
         <CapabilityPalette
           packs={packs}
           skills={skills}
+          activeStage={activeStage}
           selectedAiId={selectedAi?.id ?? ''}
           attachedPackIds={Array.isArray(selectedAi?.data?.attachedPacks) ? selectedAi.data.attachedPacks : []}
           attachedSkillIds={Array.isArray(selectedAi?.data?.attachedSkills) ? selectedAi.data.attachedSkills : []}
