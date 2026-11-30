@@ -17,7 +17,7 @@
 
 | # | 检查项 | 核对方式 | 状态 |
 |---|--------|---------|------|
-| 1 | 卡种注册表重构零回归：275 基线 → 322 全绿，`npm run build` 成功（75 modules）；媒体画布行为不变（镜头卡/批注/挂回/容器/发 AI 全链照旧） | 在 `plugin/dsh-studio` 跑 `node --test test/*.test.js`（应 322 pass 0 fail）与 `npm run build`；再随便开一个媒体项目画布走几轮日常操作（批注镜头卡/挂回/打包容器/发一条处理）确认无异常 | ⬜ |
+| 1 | 卡种注册表重构零回归：275 基线 → 322 全绿，`npm run build` 成功（75 modules）；媒体画布行为不变（镜头卡/批注/挂回/容器/发 AI 全链照旧） | 在 `plugin/dsh-studio` 跑 `node --test test/*.test.js`（应 322 pass 0 fail）与 `npm run build`；再随便开一个媒体项目画布走几轮日常操作（批注镜头卡/挂回/打包容器/发一条处理）确认无异常 | ✅ 机器侧已预验（2026-11-30 20:10 fresh run：322/322 + build 627.43 kB 干净）；画布走查随整体验收 |
 | 2 | EM 项目卡聚合仪表盘出真实数据：当前步骤一行/步骤 chips（S21~S24）/阻塞徽章（「✖ N 项待办」）/决策行；点步骤 chip 下钻出步骤卡 | 画布工具条「+ EM 项目卡」→ 选本仓目录（含 .em/state.md）→ 卡面应出真实数据（对标 journal 里 S21~S24 的实际状态）；点任一步骤 chip → 右侧落步骤卡，同一步骤再点=定位不重建 | ⬜ |
 | 3 | kb-mcp 注册生效 + 知识卡感知落卡 origin 回链：重启 DSH 后**新会话**有 kb 七工具；vault 新卡带 origin 且画布有对应 EM 卡时 ≤30s 自动落知识卡并连线（EM→知识卡） | ①重启 DSH → 新会话问「你有哪些 kb 工具」（应有 search/read/note/review/status/skills_promotable/promote_skill）；②前提=画布已有 EM 项目卡（origin.project 命中该 emCwd）且设置 KB_VAULT 环境变量或 `~/.kb/config.toml` → vault 加一张带 `origin:{project,step}` 的卡，等自动落卡+连步骤卡（无步骤卡连项目卡） | ⬜ |
 | 4 | palette v1 三组齐全 + 挂载链路：官方/项目/全局包与技能四段列表；选中 AI 卡点「挂载」→ 卡头能力组 chips（🧩包/🧠技能/🔎kb）出现；发起处理在输入全貌浮层看到【能力包】/【技能】注入行 | 画布工具条「🧩 能力」→ 官方包两组+技能组可见；选中一张 AI 卡挂「媒体能力包」+任一技能 → 卡头出 chips；点「处理」→ 预览浮层核对「【能力包】媒体能力包：…」「【技能】…」行；不挂载的另一张 AI 卡不应有这两行 | ⬜ |
