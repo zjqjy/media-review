@@ -51,3 +51,25 @@ test('markSegmentsOf：非法输入（start<1/非整数/越界/空 quote）→ n
 test('markSegmentsOf：空批注 → 空数组（无标记，不算降级）', () => {
   assert.deepEqual(markSegmentsOf('任意文本', []), [])
 })
+
+// ── B5 复验修正（多行选区全跳）：空白不敏感对位 + 尽力而为语义 ──
+
+test('markSegmentsOf：多行选区（quote 换行已规范化）命中并映射回原文区间', () => {
+  // 用户场景：划选三行标题，quote 由 normalizeQuote 把换行压成空格——旧实现逐字比对错位全跳，新实现命中
+  const text = '标题三选一\n1. AI 都能做视频了\n2. DSH 加画布\n3. 直给'
+  const quote = normalizeQuote(text.slice(5)) // 划选从「1.」起到末尾，quote 含空格无换行
+  const segments = markSegmentsOf(text, [annoOf(6, quote)])
+  assert.equal(segments.length, 1)
+  assert.equal(segments[0].start, 6, '0 基原文起点=「1.」处（1 起偏移 6 的字符）')
+  assert.equal(segments[0].end, text.length, '高亮覆盖到文本末尾（跨两个换行）')
+})
+
+test('markSegmentsOf：quote 截断（比原选区短）→ 命中前段不跳过', () => {
+  const segments = markSegmentsOf('AAAAA BBBB', [annoOf(1, 'AAAAA')])
+  assert.deepEqual(segments, [{ id: 'a1', quote: 'AAAAA', start: 0, end: 5 }])
+})
+
+test('markSegmentsOf：单条对不上不再连累其它（尽力而为）', () => {
+  const segments = markSegmentsOf('你好世界', [annoOf(99, '不存在', 'bad'), annoOf(1, '你好', 'good')])
+  assert.deepEqual(segments, [{ id: 'good', quote: '你好', start: 0, end: 2 }])
+})
