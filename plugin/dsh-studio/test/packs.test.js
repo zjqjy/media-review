@@ -1,6 +1,8 @@
 // S16-D 能力包清单单测：lib/packs 扫描层（官方恒在/项目级/全局级/坏 json 跳过/宽容参数）+
 // GET /studio/api/packs 端点（fakeCtx 直调，skills 复用 BUILTIN_SKILLS）+ ai 卡 registry
 // attachedPacks/attachedSkills round-trip（非空才写）+ buildAiNodePrompt 能力注入行（技能段之后）。
+// S16-E 阶段推荐：listPacks recommendStages 透传（官方声明+本地 pack.json）/recommendedPacksOf
+// 匹配（lib/stage_packs.js 纯函数）/buildAiNodePrompt【阶段推荐】注入（命中/不命中/已挂载不重复）。
 // fixture 全部临时目录，零个人路径（全局包根经 globalRoot 参数注入临时目录）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { listPacks } from '../lib/packs.js'
+import { recommendedPacksOf } from '../lib/stage_packs.js'
 import { NODE_TYPE_DEFS } from '../client/src/node-registry.js'
 import { deriveFlow, flowToCanvas } from '../client/src/graph.js'
 import { buildAiNodePrompt } from '../client/src/bridge.js'
@@ -231,4 +234,96 @@ test('buildAiNodePrompt：扁平路径同样注入；无挂载零注入；坏项
   const none = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
   assert.equal(none.includes('【能力包】'), false, '无挂载不产生能力包段')
   assert.equal(none.includes('【技能】'), false, '无挂载不产生挂载技能段')
+})
+
+// ── S16-E 阶段推荐 v1：recommendStages 透传 / recommendedPacksOf 匹配 / prompt 注入 ──
+
+test('listPacks：官方包 recommendStages 声明——媒体包推荐 research+cards，EM 包空数组不推荐', async () => {
+  const packs = await listPacks({})
+  const media = packs.find(pack => pack.id === 'official:media')
+  const em = packs.find(pack => pack.id === 'official:em')
+  assert.deepEqual(media.recommendStages, ['research', 'cards'], '媒体包推荐调研（对标/调研）+分镜（镜头设计）')
+  assert.deepEqual(em.recommendStages, [], 'EM 包无阶段语义，空数组=暂不推荐')
+})
+
+test('listPacks：本地包 pack.json recommendStages 透传——字符串数组滤坏项带过，非数组/全坏省略', async t => {
+  const dir = await makeProject(t, {
+    packs: [
+      ['rec-kit', JSON.stringify({ name: '推荐包', recommendStages: ['research', ' cards ', '', 42] })],
+      ['bad-type', JSON.stringify({ name: '坏类型', recommendStages: 'research' })], // 非数组 → 省略
+      ['all-bad', JSON.stringify({ name: '全坏项', recommendStages: [1, null, '  '] })], // 滤完全坏 → 省略
+      ['no-rec', JSON.stringify({ name: '没声明' })], // 缺字段 → 省略
+    ],
+  })
+  const packs = await listPacks({ projectCwd: dir, globalRoot: join(tmpdir(), 'dsh-studio-packs-none') })
+  assert.deepEqual(packs.find(pack => pack.id === 'project:rec-kit').recommendStages, ['research', 'cards'], 'trim+滤非字符串项后透传')
+  assert.equal('recommendStages' in packs.find(pack => pack.id === 'project:bad-type'), false, '非数组省略')
+  assert.equal('recommendStages' in packs.find(pack => pack.id === 'project:all-bad'), false, '滤完全坏省略（与不设同义）')
+  assert.equal('recommendStages' in packs.find(pack => pack.id === 'project:no-rec'), false, '缺字段省略')
+})
+
+test('recommendedPacksOf：阶段命中返回该包；无阶段/未声明/包外阶段回空；宽容坏清单', () => {
+  const packs = [
+    { id: 'a', recommendStages: ['research', 'cards'] },
+    { id: 'b', recommendStages: ['cards'] },
+    { id: 'c' }, // 未声明
+    { id: 'd', recommendStages: [] }, // 空声明
+    { id: 'e', recommendStages: 'research' }, // 坏形声明
+    null,
+    'not-object',
+  ]
+  assert.deepEqual(recommendedPacksOf(packs, 'research').map(pack => pack.id), ['a'])
+  assert.deepEqual(recommendedPacksOf(packs, 'cards').map(pack => pack.id), ['a', 'b'], '多包命中保持传入序')
+  assert.deepEqual(recommendedPacksOf(packs, 'outline'), [], '包外阶段无人推荐')
+  assert.deepEqual(recommendedPacksOf(packs, ''), [], '空阶段 key=无活跃，恒空')
+  assert.deepEqual(recommendedPacksOf(packs, undefined), [])
+  assert.deepEqual(recommendedPacksOf(undefined, 'research'), [])
+  assert.deepEqual(recommendedPacksOf('nope', 'research'), [])
+})
+
+test('buildAiNodePrompt：阶段推荐注入——命中未挂载带引导行；不命中/无阶段零注入', () => {
+  const packs = [
+    { id: 'official:media', name: '媒体能力包', description: '自媒体全流程', recommendStages: ['research', 'cards'] },
+    { id: 'official:em', name: 'EM 能力包', description: 'EM 项目账本只读映射', recommendStages: [] },
+  ]
+  const hit = buildAiNodePrompt({
+    instruction: '找对标',
+    materials: ['参考素材'],
+    skipped: 0,
+    allPacks: packs,
+    activeStage: 'research',
+  })
+  assert.ok(hit.includes('【阶段推荐】当前阶段建议使用能力包 媒体能力包（自媒体全流程）'), '命中推荐包出【阶段推荐】行')
+  assert.ok(hit.includes('尚未挂载'), '未挂载推荐包带「去能力面板挂载」引导')
+  assert.equal(hit.includes('EM 能力包'), false, 'EM 包空声明不推荐不注入')
+  const cardsHit = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs, activeStage: 'cards' })
+  assert.ok(cardsHit.includes('【阶段推荐】当前阶段建议使用能力包 媒体能力包'), 'cards 阶段同样命中')
+  const miss = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs, activeStage: 'outline' })
+  assert.equal(miss.includes('【阶段推荐】'), false, '未命中阶段零注入')
+  const noStage = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs })
+  assert.equal(noStage.includes('【阶段推荐】'), false, '无活跃阶段零注入')
+  const noPacks = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, activeStage: 'research' })
+  assert.equal(noPacks.includes('【阶段推荐】'), false, '无包清单零注入（旧调用方缺省参数不炸）')
+})
+
+test('buildAiNodePrompt：已挂载推荐包——【阶段推荐】行不带引导且【能力包】行不重复；位置在资产包段之后', () => {
+  const packs = [
+    { id: 'official:media', name: '媒体能力包', description: '自媒体全流程', recommendStages: ['research', 'cards'] },
+  ]
+  const text = buildAiNodePrompt({
+    instruction: '找对标',
+    wires: [{ kind: 'asset', title: '对标.png', body: 'F:/x.png' }],
+    skipped: 0,
+    stagePack: { name: '调研', desc: '调研期' },
+    allPacks: packs,
+    activeStage: 'research',
+    attachedPacks: [{ id: 'official:media', name: '媒体能力包', description: '自媒体全流程' }],
+  })
+  const stagePackIdx = text.indexOf('【阶段资产包 · 调研】')
+  const recIdx = text.indexOf('【阶段推荐】当前阶段建议使用能力包 媒体能力包（自媒体全流程）')
+  assert.ok(recIdx > 0, '命中+已挂载仍出【阶段推荐】行')
+  assert.ok(stagePackIdx > 0 && recIdx > stagePackIdx, '推荐行追加在【阶段资产包】段之后')
+  const recLineEnd = text.indexOf('\n', recIdx)
+  assert.ok(text.slice(recIdx, recLineEnd === -1 ? undefined : recLineEnd).includes('尚未挂载') === false, '已挂载行不带未挂载引导')
+  assert.equal(text.split('【能力包】媒体能力包').length - 1, 1, '【能力包】行不重复（挂载事实只此一处）')
 })
