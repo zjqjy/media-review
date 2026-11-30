@@ -123,22 +123,50 @@ export function normalizeQuote(text) {
 }
 
 // 未决区间切分：text=预览正文纯文本（textContent 域），annotations=该产物的批注清单。
-// 逐条校验：start 为 1 起正整数、quote 非空、按偏移切出的文本规范化后与 quote 一致；
-// 全部通过且区间互不重叠 → 按起点升序返回 [{ id, quote, start, end }]（start/end 为 0 基半开，
-// 直供 slice/包裹高亮）；任一错位或重叠 → null（调用方降级为只显示列表，不内联标记）。
+// B5 复验修正（多行选区全跳）：quote 是规范化文本（换行→空格、去首尾、截 120），与原文逐字比对
+// 必然错位——改为**空白不敏感对位**：构建正文的规范化视图+原文位置映射，在视图里定位 quote 后
+// 映射回原文 [rawStart, rawEnd] 供高亮包裹（换行差异/选区超 120 截断都不再跳）。
+// 尽力而为语义：单条对位失败的条目单独跳过（其余照常标记）；重叠仍降级（返回 null 走列表模式）。
 export function markSegmentsOf(text, annotations) {
   const source = String(text ?? '')
+  // 规范化视图：压缩每段空白为单空格；posMap[i] = 规范化字符 i 对应的原文起始偏移（空白段映射到段首）
+  const normalized = []
+  const posMap = []
+  let rawIndex = 0
+  let pendingSpace = false
+  while (rawIndex < source.length) {
+    const ch = source[rawIndex]
+    if (/\s/.test(ch)) {
+      if (pendingSpace !== true && normalized.length > 0) { normalized.push(' '); posMap.push(rawIndex); pendingSpace = true }
+      rawIndex += 1
+      continue
+    }
+    normalized.push(ch)
+    posMap.push(rawIndex)
+    pendingSpace = false
+    rawIndex += 1
+  }
+  const normText = normalized.join('')
+  const normEndOf = normIndex => (normIndex < posMap.length ? posMap[normIndex] : source.length)
   const rows = (Array.isArray(annotations) ? annotations : []).map(item => {
     const start = item?.target?.selector?.start
     const quote = normalizeQuote(item?.target?.selector?.exact)
     if (!Number.isSafeInteger(start) || start < 1 || quote === '') return null
-    const begin = start - 1
-    if (begin >= source.length) return null
-    if (normalizeQuote(source.slice(begin, begin + quote.length)) !== quote) return null
-    return { id: typeof item?.id === 'string' ? item.id : '', quote, start: begin, end: begin + quote.length }
+    // start 是原文 1 起偏移：映射到规范化视图里最近的锚点（空白差异容忍），向后找 quote 首匹配
+    let anchor = 0
+    for (let index = 0; index < posMap.length; index += 1) {
+      if (posMap[index] >= start - 1) { anchor = index; break }
+      anchor = index
+    }
+    const found = normText.indexOf(quote, anchor)
+    if (found < 0) return null // 视图里找不到（quote 与正文完全不符）才放弃这一条
+    const rawStart = posMap[found]
+    const rawEnd = normEndOf(found + quote.length)
+    return { id: typeof item?.id === 'string' ? item.id : '', quote, start: rawStart, end: rawEnd }
   })
-  if (rows.some(row => row === null)) return null
-  const segments = rows.sort((a, b) => a.start - b.start)
+  const valid = rows.filter(row => row !== null)
+  if (valid.length === 0) return annotations.length > 0 ? null : []
+  const segments = valid.sort((a, b) => a.start - b.start)
   for (let index = 1; index < segments.length; index += 1) {
     if (segments[index].start < segments[index - 1].end) return null // 重叠降级
   }
