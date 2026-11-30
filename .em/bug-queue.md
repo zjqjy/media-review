@@ -14,7 +14,7 @@
 - **初诊**：胶囊在 `client/src/app.jsx`（.studio-switch，44 行小组件，position 固定于 header）；可移动 = 胶囊改自由定位 + 拖拽改位（按下/拖动阈值区分点击与拖——按在胶囊上拖=移位，click=切视图）+ 位置记忆 localStorage（对齐 B6 侧栏折叠的存储惯例）+ 视口夹紧（拖不出屏、resize 回夹）
 - **修复方向**（统一修时定口径）：①整胶囊可拖（按钮只吃 click，拖动阈值 ~4px 区分）②位置存 localStorage（key 对齐 dsh-studio.sidebar.* 惯例）③缺省位置=现在的 header 居中（老用户无感升级）④顺带：工作台全屏态下胶囊浮在 overlay 之上（现状已如此，移动后 z-index 层级保持）
 - **分支归属**：正式分支（feature/dsh-studio）——胶囊是日常使用面，与 B3/B4/B5 同批统一修
-✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core），待用户复验
+✅ 已修（commit 41f6c40，分支 feature/dsh-studio + cherry-pick 到 feature/canvas-core）→ 0.3.12 发布；**0.3.13 复验热修**（用户实测：多行选区划选批注全跳——quote 规范化与原文逐字比对必然错位；改为空白不敏感对位+原文位置映射回真实区间高亮，尽力而为语义：单条对不上只跳它自己不连累整批；9b11182 两分支）→ 待用户复验
 
 ### B3（2026-11-30 14:56）容器名字不能重命名
 
