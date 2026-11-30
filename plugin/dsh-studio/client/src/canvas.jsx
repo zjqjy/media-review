@@ -8,7 +8,7 @@ import {
   hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds,
 } from './graph.js'
-import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, LinkNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { NODE_COMPONENTS } from './nodes.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
@@ -21,11 +21,8 @@ import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
 import { stagePackOf } from '../../lib/stage_packs.js'
 
-const NODE_TYPES = {
-  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
-  sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
-  link: LinkNode,
-}
+// S16-A 卡种组件表收进 nodes.jsx 的 NODE_COMPONENTS（与 node-registry.js 数据层配对的视图层）
+const NODE_TYPES = NODE_COMPONENTS
 let edgeSeq = 0
 
 // 画布边形态：BaseEdge 承接默认样式，选中时中点浮出 × 删除按钮（走 deleteEdgeById 墓碑）。

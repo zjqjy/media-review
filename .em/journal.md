@@ -672,3 +672,9 @@
 - 全量对照确认:散落需求全部有账可查——S24 后置项（EM 写路径/空间机制/媒体包化/L3 市场索引）在 report.md 分期;B3/B4/B5 在 bug-queue.md;B1 扩展点（镜头卡链路推送）在 journal;P23 残留与四阶段资产包在 state.md 后置池;Hexo 覆盖风险在 EM 仓库 journal
 - 补记一个语义缺口:S16-E 用户原话是「内置**或者**推荐」技能/插件/MCP——一期只交付推荐标记,**自动挂载（内置）深度留验收时定**,已在 plan.md S16-E 标注开放项
 - 分支策略/合并时机在 journal 分支策略条目;n8n 划界（不做触发器/DAG）在 S24 报告 ⑧.3 与 §②
+
+## [2026-11-30 19:20] 会话续: S16-A 完成（子 agent 开发）
+- 交付 1 卡种注册表接缝:新建 client/src/node-registry.js（NODE_TYPE_DEFS 每卡种一条 {kinds,toFlow,toDoc},toDoc 返 null=不落盘;NODE_TYPE_BY_KIND=kind→def Map）;graph.js deriveFlow/flowToCanvas 的 if/else 链改查表（未命中保留 unknown/rawNodes 兜底）,voice/script_card 合并特例与 flags/agentPreset 后处理一行未动;nodes.jsx 末尾追加 NODE_COMPONENTS 组件表（视图层,.jsx 与纯 JS 数据层分文件——node --test 解析不了 JSX）;canvas.jsx 组件字面量改 `const NODE_TYPES = NODE_COMPONENTS`。行为零变化,round-trip 逐字节一致
+- 交付 2 spike 结论:DSH client 插件=共享模块表注册 lazy factory(id=包名,React 不重装,非基线依赖走 dsh.client.external);UI 贡献走 slots.inject(owner 塌缩即销毁恢复即重装);官方同款先例=uiConversation.events.register()+conversation.chat.node 槽位按 kind 贡献渲染器(Conversation 管摆放)。**二~三期拆包=核心画布暴露卡种注册 API+槽位(复刻该模式),EM/媒体包 slots.inject 贡献卡种工厂;host 侧各包本就是独立插件自带 webServer,零新机制**。未验证(如实):自定义 slot props 契约/第三方自持 slot key 需运行时 cordis_inspect_list/query(本会话无此工具);多插件 bundle 加载顺序对注册时序的影响。详见 .em/features/S16-canvas-core-p1/s16-a-spike.md
+- 对一期意义:一期不拆插件(EM 适配器=核心插件内部模块),node-registry.js 接口形态与未来 slots 注册同构,届时迁移是搬家非重构
+- 验证:基线与改后均 275 测试全绿(graph.test.js 往返凭证),npm run build 成功(73 modules,dist/client.js 601.46 kB);账本 done=["A"],substep→S16-B

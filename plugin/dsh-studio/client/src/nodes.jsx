@@ -863,3 +863,14 @@ export function LinkNode({ id, data }) {
     </div>
   )
 }
+
+// ── S16-A 卡种组件表（视图层）──
+// 与数据层 node-registry.js 的配对表：canvas.jsx 的 nodeTypes 只认这张表。
+// 新卡种两步接入：node-registry.js 注册一条 def（数据接缝，node --test 可测）+ 在此给组件
+// 并登记一行（视图层，.jsx——Node 测试解析不了 JSX，所以两层分文件）。unknown 不是注册卡种，
+// 是未注册 kind 的兜底视图，数据层没有它的 def。
+export const NODE_COMPONENTS = {
+  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
+  sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
+  link: LinkNode,
+}
