@@ -1,6 +1,8 @@
 // 产物落位引擎（红线：AI 不算几何，坐标一律由 host 读 canvas 节点计算）。
 export const NODE_WIDTHS = {
   shot: 320, ai: 360, sticky: 220, text: 260, asset: 240, deliverable: 260, unknown: 200, artifact: 260, group: 320,
+  // S15 网页链接卡补录（B10：此前缺 link，落位碰撞按 320 兜底不精确）
+  link: 300,
 }
 export const COLUMN_GAP = 60
 export const ROW_GAP = 40
@@ -8,10 +10,26 @@ export const EST_HEIGHT = 110
 export const COLLIDE_STEP = 28
 export const ARTIFACT_WIDTH = NODE_WIDTHS.artifact
 
+// ── B10 软飞护栏：坐标合理性钳制 ──
+// 正常画布（≤100 张卡横排/纵排）远达不到这个量级；超限/非有限值只可能是坏数据
+//（undefined 参与运算的 NaN、上下文中断的巨大值等）——统一钳回合理域，阻断「甩到极远」。
+export const COORD_LIMIT = 100000
+export function saneCoordOf(value) {
+  const n = Number(value)
+  // NaN（undefined/缺失参与运算）归零；±Infinity（溢出运算）钳到边界
+  if (Number.isNaN(n)) return 0
+  if (n === Number.POSITIVE_INFINITY) return COORD_LIMIT
+  if (n === Number.NEGATIVE_INFINITY) return -COORD_LIMIT
+  if (n > COORD_LIMIT) return COORD_LIMIT
+  if (n < -COORD_LIMIT) return -COORD_LIMIT
+  return n
+}
+
 const widthOf = node => NODE_WIDTHS[node?.kind] ?? 320
 
 // 节点绝对坐标：canvas JSON 的容器子节点坐标是相对父组的（parentId 逐级上溯），P19 教训——
 // 落位引擎拿相对坐标当画布坐标用，容器内产物的下游/回滚卡会「软飞」到原点附近。
+// B10：逐级累加后过 saneCoordOf 钳制（坏坐标/超限坐标不再进落位运算）。
 function absPositionOf(nodes, node) {
   let x = Number(node?.x) || 0
   let y = Number(node?.y) || 0
@@ -25,7 +43,7 @@ function absPositionOf(nodes, node) {
     parentId = typeof parent?.parentId === 'string' ? parent.parentId : ''
     guard += 1
   }
-  return { x, y }
+  return { x: saneCoordOf(x), y: saneCoordOf(y) }
 }
 
 function overlaps(rect, x, y, w) {
@@ -68,7 +86,8 @@ export function planArtifactNodes({ nodes = {}, count = 0, sourceNodeId = '' }) 
       guard += 1
     }
     rects.push({ x: baseX, y: finalY, w: ARTIFACT_WIDTH })
-    slots.push({ x: baseX, y: finalY })
+    // B10 护栏：落位出口统一钳制（baseX 已来自钳制过的 rects，这里兜住碰撞步进的累加）
+    slots.push({ x: saneCoordOf(baseX), y: saneCoordOf(finalY) })
   }
   return { prefix, startSeq, slots }
 }
@@ -94,7 +113,8 @@ export function planDerivedArtifactSlots({ nodes = {}, upstreamNode = null, coun
       guard += 1
     }
     rects.push({ x: baseX, y: finalY, w: ARTIFACT_WIDTH })
-    slots.push({ x: baseX, y: finalY })
+    // B10 护栏：落位出口统一钳制
+    slots.push({ x: saneCoordOf(baseX), y: saneCoordOf(finalY) })
     cursorY = finalY + EST_HEIGHT + DERIVED_GAP
   }
   return slots
@@ -132,7 +152,8 @@ export function planShotNodes({ nodes = {}, rowNos = [], sourceNodeId = '' }) {
       guard += 1
     }
     rects.push({ x, y, w: shotWidth })
-    plan[no] = { x, y }
+    // B10 护栏：落位出口统一钳制
+    plan[no] = { x: saneCoordOf(x), y: saneCoordOf(y) }
   })
   return plan
 }
