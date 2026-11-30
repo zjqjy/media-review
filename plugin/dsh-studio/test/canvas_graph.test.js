@@ -77,6 +77,11 @@ test('canvas-graph 端点：全图摘要（节点/边/谱系/批注统计/轮次
     body.nodes.find(row => row.id === 'ai1'),
     { id: 'ai1', kind: 'ai', label: 'AI', title: '出宣传语', x: 100, y: 200 },
   )
+  // B2：便签/文本节点行带 text 全文（大文本不进处理包裹，AI 经本查询按需拉全文）
+  assert.deepEqual(
+    body.nodes.find(row => row.id === 'n1'),
+    { id: 'n1', kind: 'sticky', label: '便签', title: '记一笔', text: '记一笔', x: 0, y: 0 },
+  )
   // 边行：from/to/note（无边注省略 note）
   assert.deepEqual(body.edges, [
     { from: 'n1', to: 'ai1', note: '只要前五秒' },

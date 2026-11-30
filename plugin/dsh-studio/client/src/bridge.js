@@ -163,6 +163,19 @@ export function relPathUnder(cwd, assetPath) {
   return isUnder === true ? path.slice(dir.length + 1) : null
 }
 
+// ── B2 拼包瘦身：文本类输入全文内联上限 ──
+// 一句需求 + 上游大文本整篇内联（便签粘贴的长文/产物全文/文本素材）= 包裹几千字，用户体感
+// 「一个需求为什么发这么多」。≤ 600 字照旧全文内联（便签要求/短文档零摩擦）；超出转 240 字
+// 预览 + 指路行：产物/素材文本给 rel 文件路径（AI 需要时读文件），便签/文本卡指 studio_get_canvas
+// 查询（host 摘要对便签/文本节点带 text 全文字段，按需拉取不占每轮包裹）。
+export const INLINE_TEXT_LIMIT = 600
+export const INLINE_PREVIEW_CHARS = 240
+export function compactTextBody(text, readFullHint) {
+  if (typeof text !== 'string' || text === '' || text.length <= INLINE_TEXT_LIMIT) return text
+  const preview = `${text.slice(0, INLINE_PREVIEW_CHARS).trimEnd()}…`
+  return `${preview}\n（全文约 ${text.length} 字未内联——${readFullHint}）`
+}
+
 export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
   const all = nodes ?? []
   const groupsById = new Map(all.filter(node => node.type === 'group').map(node => [node.id, node]))
@@ -192,11 +205,13 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
     if (source?.type === 'sticky' || source?.type === 'text') {
       const text = typeof source.data?.text === 'string' ? source.data.text.trim() : ''
       const badge = source.type === 'text' ? '文本' : '便签'
+      // B2 瘦身：超长便签/文本转预览+指路（全文用 studio_get_canvas 查，host 摘要带节点全文）
+      const body = compactTextBody(text, '需要全文时用 studio_get_canvas 工具查本画布节点文本')
       return {
         lines: [`${prefix}[${badge}] ${text === '' ? '（空）' : text.slice(0, 80)}`],
         kind: badge,
         title: text === '' ? '（空）' : text.slice(0, 30),
-        body: text === '' ? '（空）' : text,
+        body,
         isMedia: false,
       }
     }
@@ -212,11 +227,13 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
         const rel = relPathUnder(cwd, assetPath)
         const content = await fetchFileText(cwd, rel) // rel 为 null（不在项目下）时直接回 null
         if (content !== null && content !== '') {
+          // B2 瘦身：超长文本素材转预览+指路（rel 已确保非空，指针给项目内相对路径）
+          const body = `${compactTextBody(content, `需要全文时读项目内文件 ${rel ?? assetPath}`)}${noteSuffix}`
           return {
-            lines: [`${prefix}[素材] ${base} · 全文:\n${content}${noteSuffix}`],
+            lines: [`${prefix}[素材] ${base} · 全文:\n${body}`],
             kind: '素材',
             title: base,
-            body: `${content}${noteSuffix}`,
+            body,
             isMedia: false,
           }
         }
@@ -239,11 +256,13 @@ export async function collectAiMaterials({ id, nodes, edges, episode, cwd }) {
       const isTextArt = artKind === 'text' || artKind === 'transcript'
       const content = isTextArt && rel !== '' ? await fetchFileText(cwd, rel) : null
       if (content !== null && content.trim() !== '') {
+        // B2 瘦身：超长文本产物转预览+指路（全文读产物文件，逐字稿类大文档不再整篇进包裹）
+        const body = compactTextBody(content, `需要全文时读产物文件 ${rel}`)
         return {
-          lines: [`${prefix}[上轮输出] ${artTitle} · 全文:\n${content}`],
+          lines: [`${prefix}[上轮输出] ${artTitle} · 全文:\n${body}`],
           kind: '上轮输出',
           title: artTitle,
-          body: content,
+          body,
           isMedia: false,
           annoNote,
         }
@@ -397,24 +416,23 @@ export function buildGraphCard({ nodeId, nodes, edges, perInput = [], artifacts 
 
 // ── S12-R0-3 阶段资产包段：【阶段资产包 · <阶段名>】（替代旧 stageMode 二判断硬编码尾部）──
 // 包数据来自 lib/stage_packs.js（canvas.jsx 按 episode.stages 活跃阶段取包传入），本函数只负责渲染；
-// 包缺字段跳过该行（通用包只带说明+产物规范）。意图优先原则保留在段尾：用户指令或本路要求已明确
-// 任务时以用户意图为准，包只是本阶段规矩参考；顺手指路 studio_get_canvas（S12-R0-2 查询工具）。
+// B2 瘦身：每轮包裹只注入操作必需的三段（阶段说明/产物规范/常见歧义），术语表/该连的图是教学材料
+// 不再随包发送（包数据仍保留五件套，需要时恢复渲染即可）。意图优先原则保留在段尾（B2 压缩篇幅）：
+// 用户指令或本路要求已明确任务时以用户意图为准；顺手指路 studio_get_canvas（S12-R0-2 查询工具）。
 function stagePackSectionOf(stagePack) {
   if (stagePack === null || stagePack === undefined || typeof stagePack !== 'object') return ''
   const name = typeof stagePack.name === 'string' && stagePack.name.trim() !== '' ? stagePack.name.trim() : '通用'
   const lines = [`【阶段资产包 · ${name}】`]
   const FIELDS = [
     ['desc', '阶段说明'],
-    ['glossary', '术语表'],
     ['artifactSpec', '产物规范'],
-    ['graphTips', '该连的图'],
     ['pitfalls', '常见歧义'],
   ]
   for (const [key, label] of FIELDS) {
     const value = typeof stagePack[key] === 'string' ? stagePack[key].trim() : ''
     if (value !== '') lines.push(`${label}：${value}`)
   }
-  lines.push('意图优先：用户指令或本路要求已明确任务时，以用户意图为准；本资产包只是本阶段规矩参考。需要了解画布全貌、某产物上游链或之前轮次时，调用 studio_get_canvas 工具查询，不要凭记忆猜。')
+  lines.push('意图优先：用户指令或本路要求已明确任务时，以其为准；本包只是阶段规矩。画布全貌/产物上游链/之前轮次用 studio_get_canvas 查询，勿凭记忆猜。')
   return lines.join('\n')
 }
 
