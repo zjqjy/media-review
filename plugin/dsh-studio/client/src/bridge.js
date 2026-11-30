@@ -28,10 +28,15 @@ export function sessionTarget(ctx, boundSessionId) {
   return null
 }
 
+// B13：发送后必须可感知——成功返回实际落点 { sessionId, fallback, queued }（target 会话正在
+// 运行时 prompt 走 'queue' 排队，queued=true 让调用方提示「正在运行，排队处理中」），
+// 失败照旧抛错（调用方 notify）。此前成功无任何反馈，排队/回退目标都静默=「发了没反应」。
 export async function sendPrompt(ctx, text, { boundSessionId, onFallback } = {}) {
   const target = sessionTarget(ctx, boundSessionId)
   if (target === null) throw new Error(NO_SESSION)
   if (target.fallback && typeof onFallback === 'function') onFallback()
+  const snapshot = ctx?.sessions?.list?.getSnapshot?.()
+  const queued = snapshot?.byId?.[target.id]?.running === true
   let reference
   try {
     reference = ctx.sessions.retain(target.id, { source: SESSION_SOURCE })
@@ -46,13 +51,25 @@ export async function sendPrompt(ctx, text, { boundSessionId, onFallback } = {})
   } finally {
     reference.release()
   }
+  return { sessionId: target.id, fallback: target.fallback === true, queued }
 }
 
-// 批注摘要行（进 prompt / 列表面板同源）：[类] 说明；删/亮可免说明给占位
+// 批注摘要行（进 prompt / 列表面板同源）：[类] 说明；删/亮可免说明给占位。
+// B15 颗粒度：exact 引文一并给（压缩空白+截 40，B2 教训——注入要压缩），AI 知道评的是哪段。
+const ANNO_QUOTE_MAX = 40
+export function annotationQuoteOf(annotation) {
+  const quote = typeof annotation?.target?.selector?.exact === 'string'
+    ? annotation.target.selector.exact.replace(/\s+/g, ' ').trim()
+    : ''
+  if (quote === '') return ''
+  return quote.length > ANNO_QUOTE_MAX ? `${quote.slice(0, ANNO_QUOTE_MAX - 1)}…` : quote
+}
 export function formatAnnotation(annotation) {
   const type = typeof annotation?.body?.type === 'string' ? annotation.body.type : ''
   const value = typeof annotation?.body?.value === 'string' ? annotation.body.value.trim() : ''
-  return `[${type || '评'}] ${value !== '' ? value : '（无说明）'}`
+  const quote = annotationQuoteOf(annotation)
+  const head = `[${type || '评'}] ${value !== '' ? value : '（无说明）'}`
+  return quote !== '' ? `${head}（针对：「${quote}」）` : head
 }
 
 // W3C 形状句号 → 本期逐字稿 Rxx（按 script.rows 顺序映射）；越界/非整数回 null
@@ -62,19 +79,24 @@ export function rxxOfStart(episode, start) {
   return typeof rows[start - 1]?.no === 'string' ? rows[start - 1].no : null
 }
 
-// 本期逐字稿（artifactId=''）按句号映射回 Rxx 的未决批注；产物批注（artifactId 非空）不挂镜头卡
+// 本期逐字稿（artifactId=''）挂到指定镜头的未决批注：句号批注按句号映射回 Rxx（B15 起
+// 画面设计批注 target.rxx 直指镜头）。产物批注（artifactId 非空）不挂镜头卡
 export function pendingAnnotationsOf(episode, rxx) {
   return (episode?.annotations ?? []).filter(item => {
     if (item?.target?.artifactId !== '' || item?.resolved === true) return false
+    // B15 设计引文批注：target.rxx 直指镜头卡
+    if (typeof item?.target?.rxx === 'string' && item.target.rxx !== '') return item.target.rxx === rxx
     return rxxOfStart(episode, item?.target?.selector?.start) === rxx
   })
 }
 
-// 镜头卡批注列表面板数据源（含已解决）；rowsByNo 的键序=R 序（rows 顺序构建）
+// 镜头卡批注列表面板数据源（含已解决）；rowsByNo 的键序=R 序（rows 顺序构建）；
+// B15 设计引文批注（target.rxx）直接按镜头号匹配
 export function annotationsOfRxx(list, rxx, rowsByNo = {}) {
   const noByStart = Object.keys(rowsByNo)
   return (Array.isArray(list) ? list : []).filter(item => {
     if (item?.target?.artifactId !== '') return false
+    if (typeof item?.target?.rxx === 'string' && item.target.rxx !== '') return item.target.rxx === rxx
     const start = item?.target?.selector?.start
     return Number.isSafeInteger(start) && noByStart[start - 1] === rxx
   })
@@ -87,8 +109,9 @@ export const TYPE_GLYPH = { 删: '🗑', 换: '✏️', 评: '💬', 亮: '✨' 
 // 摘要行总长上限：note 进 prompt 的输入块头（一行），超长截断保可读；全文始终在输入全貌浮层可见
 const ANNO_NOTE_MAX = 200
 
-// 指定产物上的未决批注（按句号升序）→「批注×N：S1✨钩子保留；S3💬表格停留加长到9s」。
-// artifactId 传空回 ''（本期逐字稿的批注挂在镜头卡正文「未决批注」里，不重复进本路要求）。
+// 指定产物上的未决批注（按句号升序）→「批注×N：S1✨钩子保留（针对：「xxx」）；S3💬表格停留加长到9s」。
+// B15：每条带引文（annotationQuoteOf 截 40），AI 不用猜评的是哪段。artifactId 传空回 ''
+//（本期逐字稿的批注挂在镜头卡正文「未决批注」里，不重复进本路要求）。
 export function annotationsNoteOf(annotations, artifactId) {
   if (typeof artifactId !== 'string' || artifactId === '') return ''
   const rows = (Array.isArray(annotations) ? annotations : [])
@@ -97,11 +120,13 @@ export function annotationsNoteOf(annotations, artifactId) {
       start: item?.target?.selector?.start,
       type: typeof item?.body?.type === 'string' && item.body.type !== '' ? item.body.type : '评',
       value: typeof item?.body?.value === 'string' ? item.body.value.trim() : '',
+      quote: annotationQuoteOf(item),
     }))
     .filter(item => Number.isSafeInteger(item.start) && item.start >= 1)
     .sort((a, b) => a.start - b.start)
   if (rows.length === 0) return ''
-  const full = `批注×${rows.length}：${rows.map(item => `S${item.start}${TYPE_GLYPH[item.type] ?? TYPE_GLYPH.评}${item.value}`).join('；')}`
+  const tailOf = item => (item.quote !== '' ? `${item.value}（针对：「${item.quote}」）` : item.value)
+  const full = `批注×${rows.length}：${rows.map(item => `S${item.start}${TYPE_GLYPH[item.type] ?? TYPE_GLYPH.评}${tailOf(item)}`).join('；')}`
   return full.length <= ANNO_NOTE_MAX ? full : `${full.slice(0, ANNO_NOTE_MAX - 1)}…`
 }
 
@@ -188,7 +213,23 @@ function withProjectCwd(text, projectCwd) {
   return typeof projectCwd === 'string' && projectCwd !== '' ? `${body}\n项目目录：${projectCwd}` : body
 }
 
-export function buildCardPrompt({ episode, row, card, annotations, projectCwd }) {
+// ── B14 阶段边界（软约束）：处理请求注入「当前活跃阶段=X，产出不越过该阶段」──
+// 数据源=阶段资产包（包名即活跃阶段中文名，通用包=无匹配活跃阶段）。与 host 硬门禁
+//（write_card 非 cards 阶段直接拒绝）配套：prompt 层先讲清边界，host 层兜底拒绝。
+export function stageBoundarySectionOf(stagePack) {
+  const name = typeof stagePack?.name === 'string' && stagePack.name.trim() !== '' ? stagePack.name.trim() : ''
+  if (name === '') return ''
+  const isGeneric = name === '通用'
+  const lines = [`【阶段边界】当前活跃阶段：${name}。`]
+  if (isGeneric) {
+    lines.push('产出不越过当前所处工作阶段：先完成当前阶段的产物；需要下一阶段产物时，提示用户在侧栏「阶段」列表点「进入下一阶段」，不要自行越阶产出。')
+  } else {
+    lines.push(`产出不越过该阶段：本轮只产出「${name}」阶段及更早阶段的产物；需要下一阶段产物时，提示用户在侧栏「阶段」列表点「进入下一阶段」，不要自行越阶产出（例如写画面设计卡请先确认已推进到分镜阶段）。`)
+  }
+  return lines.join('')
+}
+
+export function buildCardPrompt({ episode, row, card, annotations, projectCwd, stagePack = null }) {
   const template = typeof episode?.promptTemplate === 'string' && episode.promptTemplate.trim() !== ''
     ? episode.promptTemplate
     : FALLBACK_TEMPLATE
@@ -202,6 +243,9 @@ export function buildCardPrompt({ episode, row, card, annotations, projectCwd })
     .replaceAll('{annotations}', annotations.map(formatAnnotation).join('\n'))
     .replaceAll('{cwd}', projectDir)
   text += `\n请用 studio_write_card 工具回写 ${no} 的画面设计`
+  // B14 阶段边界：与 AI 卡路径同源注入（通用包=无匹配包时也注入通用边界话术）
+  const boundary = stageBoundarySectionOf(stagePack)
+  if (boundary !== '') text += `\n${boundary}`
   return withProjectCwd(text, projectCwd)
 }
 
@@ -597,6 +641,9 @@ export function buildAiNodePrompt({
   // 位置=阶段指令尾部（素材/技能段之后、【回写定位】之前）；任务类型不再硬编码，意图优先文案在段尾。
   const stagePackSection = stagePackSectionOf(stagePack)
   if (stagePackSection !== '') text += `\n\n${stagePackSection}`
+  // B14 阶段边界（软约束）：产出不越过当前活跃阶段——host write_card 硬门禁的 prompt 层前哨
+  const boundary = stageBoundarySectionOf(stagePack)
+  if (boundary !== '') text += `\n\n${boundary}`
   // S16-E 阶段推荐：紧跟资产包段追加【阶段推荐】行（每命中包一行；已挂载不带引导、【能力包】行不重复）
   const stageRecLines = stageRecommendLinesOf(allPacks, activeStage, attachedPacks)
   if (stageRecLines.length > 0) text += `\n\n${stageRecLines.join('\n')}`
