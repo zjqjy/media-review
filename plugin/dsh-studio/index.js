@@ -1041,6 +1041,44 @@ export function apply(ctx) {
           clearTimeout(timer)
         }
       }
+      // ── B1 回复落画布：AI 卡处理轮次结束后，client 把本轮最终回复 POST 上来落成文本产物卡 ──
+      // 与 studio_write_artifact 的 text 分支同款落盘/登记/落位：.md 进 02_AI产出/<轮次>/，
+      // episode 记条目（origin 带发起卡与会话），画布生成产物节点并从发起卡连线（2s 轮询自动并屏）。
+      if (path === '/studio/api/push-reply' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const text = typeof body?.text === 'string' ? body.text : ''
+        if (text.trim() === '') throw new InputError('text 缺少：AI 最终回复全文')
+        const requestedNode = typeof body?.nodeId === 'string' ? body.nodeId.trim() : ''
+        const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+        const store = storeFor(dir)
+        const turn = `t${Date.now().toString(36)}`
+        const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        const rel = `${ARTIFACTS_ROOT}/${turn}/${id}.md`
+        const title = typeof body?.title === 'string' && body.title.trim() !== ''
+          ? body.title.trim()
+          : `AI 回复 · ${new Date().toTimeString().slice(0, 5)}`
+        await mkdir(join(dir, ARTIFACTS_ROOT, turn), { recursive: true })
+        await writeFile(join(dir, rel), text, 'utf8')
+        const snapshot = await store.read()
+        const episode = await store.write(snapshot.rev, ep => {
+          if (!Array.isArray(ep.artifacts)) ep.artifacts = []
+          ep.artifacts.push({ id, kind: 'text', title, rel, turn, origin: { nodeId: requestedNode, session: sessionId }, createdAt: new Date().toISOString() })
+        })
+        const canvas = await store.readCanvas()
+        // 与工具同口径：发起卡必须在画布上才连线，缺省回退最近一次处理登记的发起元素
+        const sourceNodeId = requestedNode !== '' && canvas.nodes[requestedNode] !== undefined
+          ? requestedNode
+          : (latestSourceOf(dir)?.nodeId ?? '')
+        const effectiveSource = sourceNodeId !== '' && canvas.nodes[sourceNodeId] !== undefined ? sourceNodeId : ''
+        const { prefix, startSeq, slots } = planArtifactNodes({ nodes: canvas.nodes, count: 1, sourceNodeId: effectiveSource })
+        const nodeId = `${prefix}${startSeq}`
+        const nextNodes = { ...canvas.nodes, [nodeId]: { kind: 'artifact', art: 'text', title, rel, ...slots[0] } }
+        const nextEdges = [...canvas.edges]
+        if (effectiveSource !== '') nextEdges.push({ from: effectiveSource, to: nodeId, seq: nextEdges.length })
+        await store.saveCanvas({ nodes: nextNodes, edges: nextEdges })
+        return sendJson(res, 200, { ok: true, turn, artifactId: id, nodeId, rel, episodeRev: episode.rev })
+      }
       // ── S11/M3 右键菜单 host 端点 ──
       // 在系统中打开：client 先算出登记绝对路径，host 复核登记 + 围栏后交 Electron shell。
       if (path === '/studio/api/open-path' && req.method === 'POST') {

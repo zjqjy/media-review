@@ -16,7 +16,7 @@ import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
 import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
-import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, sendPrompt, sessionTarget, TYPE_TO_KIND } from './bridge.js'
+import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
 import { stagePackOf } from '../../lib/stage_packs.js'
@@ -173,6 +173,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const edgesRef = useRef(edges)
   // C2 本轮对话：画布发起 prompt 的时刻（sessionId -> epoch ms），抽屉按它切「本轮」
   const lastCanvasPromptAtRef = useRef(new Map())
+  // B1 回复落画布：画布发起的处理结束后，最终回复自动落成文本产物卡（连发起卡）。
+  // pendingReplyPushRef：目标会话 -> { nodeId, promptAt }（processAiNode 发送成功时登记，按实际目标会话含回退）；
+  // replyPushBusyRef：同 tick 重入闸（读会话+POST 是异步，2s tick 可能叠加）。
+  const pendingReplyPushRef = useRef(new Map())
+  const replyPushBusyRef = useRef(false)
   const cameraRef = useRef(initial.camera)
   const rawNodesRef = useRef(initial.rawNodes)
   const guideDismissedRef = useRef(initial.guideDismissed === true)
@@ -1197,6 +1202,42 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }).catch(error => { notify(error?.message ?? '发送失败'); throw error })
   }, [ctx, lastCanvasPromptAt, notify])
 
+  // B1 回复落画布：2s tick 扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条 assistant
+  // 消息 = 最终回复，POST /studio/api/push-reply 落成文本产物卡（host 写盘+连线发起卡，2s 轮询自动并屏）。
+  // 防早推双保险：snapshot.running 与 readConversation().running 任一为 true 都继续等；本轮还没有
+  // assistant 消息=运行未起或仍在跑，同样留待下轮 tick。会话失效（重启/删除）则放弃该条 pending。
+  useEffect(() => {
+    if (pendingReplyPushRef.current.size === 0 || replyPushBusyRef.current === true) return
+    const snapshot = ctx?.sessions?.list?.getSnapshot?.()
+    if (snapshot?.byId === undefined) return
+    for (const [sessionId, pending] of pendingReplyPushRef.current) {
+      const state = snapshot.byId[sessionId]
+      if (state === undefined) { pendingReplyPushRef.current.delete(sessionId); continue }
+      if (state.running === true) continue
+      replyPushBusyRef.current = true
+      void (async () => {
+        try {
+          const result = await readConversation(ctx, sessionId)
+          if (result?.running === true) return
+          const round = thisRoundMessages(Array.isArray(result?.messages) ? result.messages : [], pending.promptAt)
+          const final = [...round].reverse().find(item => item.role === 'assistant')
+          if (final === undefined || typeof final.text !== 'string' || final.text.trim() === '') return
+          const res = await fetch('/studio/api/push-reply', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ cwd: cwd ?? undefined, sessionId, nodeId: pending.nodeId, text: final.text }),
+          })
+          if (res.ok !== true) throw new Error(`HTTP ${res.status}`)
+          pendingReplyPushRef.current.delete(sessionId)
+          notify('AI 最终回复已落画布：文本卡连在发起卡旁')
+        } catch { /* 网络抖动/端点失败：保留 pending，下轮 tick 重试 */ } finally {
+          replyPushBusyRef.current = false
+        }
+      })()
+      break // 一次 tick 只处理一个会话，其余下轮 tick 接力
+    }
+  }, [pollTick, ctx, cwd, notify])
+
   // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
   // overview（C1 输入全貌）非空时浮层走双栏可视化：左=指令/技能/连线清单，右=每路连线一张卡；发送仍走 buildAiNodePrompt 产物。
   // S11/M3 只看不发：send 缺省（非函数）=只读预览态，动作区只剩「关闭」，关闭视为正常 resolve。
@@ -1352,9 +1393,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         await sendViaBridge(finalText, boundSessionId)
         lastPromptByAiRef.current.set(id, finalText) // S11/M3 重跑上一轮的数据源（发送成功才记）
         if (conversation !== null) touchConversation({ cwd: cwd ?? undefined, id: conversation.id }).catch(() => {})
+        // B1 回复落画布：登记待推送——按实际目标会话记（含回退目标），空闲后最终回复自动落成文本产物卡
+        const target = sessionTarget(ctx, boundSessionId)
+        if (target !== null) {
+          pendingReplyPushRef.current.set(target.id, { nodeId: id, promptAt: lastCanvasPromptAtRef.current.get(target.id) ?? Date.now() })
+        }
       },
     })
-  }, [assembleAiNode, clearDirty, cwd, openPromptPreview, sendViaBridge])
+  }, [assembleAiNode, clearDirty, ctx, cwd, openPromptPreview, sendViaBridge])
 
   // S11/M3 查看输入全貌（只看不发）：同一套组装，浮层切只读态；不可组装时 assembleAiNode 已 notify 过原因。
   const viewAiOverview = useCallback(async id => {
