@@ -111,15 +111,20 @@ function canvasNodeTitleOf(id, node) {
   }
 }
 
-// 节点清单行：id/类型（kind+中文标签）/标题/坐标（坐标缺省省略）
+// 节点清单行：id/类型（kind+中文标签）/标题/坐标（坐标缺省省略）；
+// 便签/文本节点带 text 全文（B2：大文本不再整篇进处理包裹，AI 按需经本查询拉全文）
 function canvasNodeRowOf(id, node) {
   const x = Number.isFinite(node?.x) ? node.x : null
   const y = Number.isFinite(node?.y) ? node.y : null
+  const noteText = node?.kind === 'sticky' || node?.kind === 'text'
+    ? (typeof node.text === 'string' ? node.text : '')
+    : undefined
   return {
     id,
     kind: typeof node?.kind === 'string' ? node.kind : '',
     label: GRAPH_KIND_LABEL[node?.kind] ?? '其它',
     title: canvasNodeTitleOf(id, node),
+    ...(noteText !== undefined ? { text: noteText } : {}),
     ...(x !== null && y !== null ? { x, y } : {}),
   }
 }
@@ -254,7 +259,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
     },
     {
       name: 'studio_get_canvas',
-      description: '按需深查画布结构：节点清单（id/类型/标题/坐标）、连线（from/to/note）、产物谱系（id/title/rel/turn/derivedFrom）、批注统计（每产物未决数）、轮次历史（turn 列表）。需要了解画布全貌、某产物/节点的上下游链、之前轮次做过什么时调用，不要凭记忆猜。画布节点超过 50 个时按 token 预算只回邻域+计数，用 focus 参数指定要深查的中心节点 id。一期内容现状（镜头/脚本卡/批注明细）用 studio_get_episode，本工具补画布结构视角。',
+      description: '按需深查画布结构：节点清单（id/类型/标题/坐标；便签/文本节点带 text 全文）、连线（from/to/note）、产物谱系（id/title/rel/turn/derivedFrom）、批注统计（每产物未决数）、轮次历史（turn 列表）。需要了解画布全貌、某产物/节点的上下游链、之前轮次做过什么、或读取超长便签/文本卡全文时调用，不要凭记忆猜。画布节点超过 50 个时按 token 预算只回邻域+计数，用 focus 参数指定要深查的中心节点 id。一期内容现状（镜头/脚本卡/批注明细）用 studio_get_episode，本工具补画布结构视角。',
       parameters: plainObject({
         cwd: cwdSchema,
         focus: { type: 'string', description: '可选：中心节点 id，只回该节点一跳邻域（上下游直连节点与连线）；画布很大时必传' },

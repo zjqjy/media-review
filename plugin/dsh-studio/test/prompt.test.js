@@ -1,7 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { annotationsNoteOf, buildAiNodePrompt, buildCardPrompt, mergeWireNote, MAX_PROMPT } from '../client/src/bridge.js'
+import { annotationsNoteOf, buildAiNodePrompt, buildCardPrompt, compactTextBody, INLINE_PREVIEW_CHARS, INLINE_TEXT_LIMIT, mergeWireNote, MAX_PROMPT } from '../client/src/bridge.js'
 import { STAGE_PACKS, GENERIC_STAGE_PACK } from '../lib/stage_packs.js'
+
+// ── B2 拼包瘦身：compactTextBody 阈值内联 ──
+test('compactTextBody：短文原样返回（不添指路行）', () => {
+  const small = '一句话要求：改一下标题'
+  assert.equal(compactTextBody(small, '需要全文时读文件 x.md'), small)
+  assert.equal(compactTextBody('', 'hint'), '')
+  assert.equal(compactTextBody(null, 'hint'), null)
+})
+
+test('compactTextBody：超阈值转 240 字预览 + 字数 + 指路行', () => {
+  const big = '甲'.repeat(2000)
+  const out = compactTextBody(big, '需要全文时读产物文件 02_AI产出/t1/a1.md')
+  assert.ok(out.startsWith('甲'.repeat(INLINE_PREVIEW_CHARS)), '预览取前 240 字')
+  assert.ok(out.includes('…'), '预览带省略号')
+  assert.ok(out.includes(`全文约 ${big.length} 字未内联`), '标注真实字数')
+  assert.ok(out.includes('需要全文时读产物文件 02_AI产出/t1/a1.md'), '指路行原样带上')
+  assert.ok(out.length < 500, `瘦身后远小于原文（${out.length} < 500）`)
+  const boundary = '乙'.repeat(INLINE_TEXT_LIMIT)
+  assert.equal(compactTextBody(boundary, 'hint'), boundary, `恰好 ${INLINE_TEXT_LIMIT} 字仍全文内联`)
+})
 
 test('buildCardPrompt：{cwd} token 与尾部项目目录行', () => {
   const episode = {
@@ -223,7 +243,7 @@ test('buildAiNodePrompt：扁平路径图卡段置于指令文本之前', () => 
 
 // ── S12-N2 ② 阶段资产包注入（替代 stageMode 二判断硬编码尾部）──
 
-test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头设计）】，五件套+意图优先齐全', () => {
+test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头设计）】，三段+意图优先（B2 瘦身）', () => {
   const text = buildAiNodePrompt({
     instruction: '',
     materials: [],
@@ -233,13 +253,13 @@ test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头�
     stagePack: STAGE_PACKS.cards,
   })
   assert.ok(text.includes('【阶段资产包 · 分镜（镜头设计）】'))
-  assert.ok(text.includes('阶段说明：'), '五件套字段标签逐行注入')
-  assert.ok(text.includes('术语表：'))
+  assert.ok(text.includes('阶段说明：'), '操作必需段逐行注入')
   assert.ok(text.includes('产物规范：'))
-  assert.ok(text.includes('该连的图：'))
   assert.ok(text.includes('常见歧义：'))
-  assert.ok(text.includes('意图优先：用户指令或本路要求已明确任务时，以用户意图为准'), '意图优先原则文案保留')
+  assert.ok(text.includes('意图优先：用户指令或本路要求已明确任务时，以其为准'), '意图优先原则文案保留（B2 压缩篇幅）')
   assert.ok(text.includes('studio_get_canvas'), '段尾指路查询工具（S12-R0-2）')
+  assert.ok(text.includes('术语表：') === false, 'B2 瘦身：术语表（教学段）不再随包注入')
+  assert.ok(text.includes('该连的图：') === false, 'B2 瘦身：该连的图（教学段）不再随包注入')
   const packIndex = text.indexOf('【阶段资产包')
   const inputIndex = text.indexOf('【输入1')
   assert.ok(packIndex > inputIndex, '资产包段在输入块之后（阶段指令尾部位置）')
