@@ -252,6 +252,28 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   color: #5b8dff;
   font-size: 10px;
 }
+/* B14 显式阶段推进：当前阶段行的「进入下一阶段/跳过」小按钮组 */
+.stage-advance { display: inline-flex; gap: 4px; }
+.stage-advance-btn {
+  padding: 1px 7px;
+  background: rgba(91, 141, 255, .16);
+  border: 1px solid rgba(91, 141, 255, .55);
+  border-radius: 999px;
+  color: #8fb0ff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stage-advance-btn:hover { background: rgba(91, 141, 255, .3); }
+.stage-advance-btn:disabled { opacity: .5; cursor: not-allowed; }
+.stage-advance-btn.ghost {
+  background: transparent;
+  border-color: #2f3033;
+  color: #6f747d;
+  font-weight: 500;
+}
+.stage-advance-btn.ghost:hover { border-color: #3d3f45; color: #9aa0a6; }
 
 .studio-main { flex: 1; min-width: 0; position: relative; }
 .canvas-wrap { position: absolute; inset: 0; }
@@ -387,18 +409,19 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 }
 .node-card:active { cursor: grabbing; }
 
-/* ── P23 卡片/容器缩放：右下角把手（.nodrag 不触发卡拖拽；hover 显形） ── */
+/* ── P23/B4 卡片/容器缩放：右下角把手（.nodrag 不触发卡拖拽）——B4 视觉加强：
+   常态微显（opacity .3）让用户知道「这里能拉」，hover/active 全显+放大热区 ── */
 .resize-handle {
   position: absolute;
   right: 1px;
   bottom: 1px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 4px 0 8px 0;
   cursor: nwse-resize;
-  opacity: 0;
+  opacity: .3;
   transition: opacity .12s ease;
-  background: linear-gradient(135deg, transparent 42%, rgba(139, 141, 255, .65) 50%, transparent 58%, transparent 68%, rgba(139, 141, 255, .65) 76%, transparent 84%);
+  background: linear-gradient(135deg, transparent 42%, rgba(139, 141, 255, .85) 50%, transparent 58%, transparent 68%, rgba(139, 141, 255, .85) 76%, transparent 84%);
 }
 .node-card:hover > .resize-handle,
 .group-node:hover > .resize-handle,
@@ -1200,6 +1223,29 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   color: #9aa0a6;
   font-size: 11px;
 }
+/* B16 技能换绑下拉：输入全貌技能框可直接改绑会话技能（与绑定向导同落点） */
+.ipg-skill-select {
+  width: 100%;
+  padding: 3px 6px;
+  background: #101114;
+  border: 1px solid rgba(91, 141, 255, .45);
+  border-radius: 4px;
+  color: #dfe3ea;
+  font-family: inherit;
+  font-size: 11px;
+}
+.ipg-skill-select:focus { outline: none; border-color: rgba(91, 141, 255, .8); }
+.ipg-skill-select:disabled { opacity: .55; cursor: not-allowed; }
+/* B13 发送落点明示行：预览标题下「发到哪个会话」（回退目标带警示色） */
+.prompt-preview-target {
+  margin: 2px 0 6px;
+  padding: 5px 10px;
+  background: rgba(91, 141, 255, .08);
+  border: 1px solid rgba(91, 141, 255, .35);
+  border-radius: 6px;
+  color: #8fb0ff;
+  font-size: 11px;
+}
 .ipg-wire-list { display: flex; flex-direction: column; gap: 4px; }
 .ipg-wire-row {
   display: flex;
@@ -1572,9 +1618,12 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .group-node {
   width: 100%;
   height: 100%;
-  background: rgba(26, 27, 31, .5);
+  /* B9 连线视觉降噪：容器体改实色——跨容器连线画在容器体之下（xyflow 边层在节点层下），
+     半透明体曾让斜线「穿过」容器框体满画布抢视线；实色后线只露头尾（连到容器），框内不被穿 */
+  background: #1a1b1f;
   border: 1px dashed rgba(91, 141, 255, .45);
   border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .35);
 }
 .group-node-title {
   padding: 4px 10px;
@@ -1584,6 +1633,20 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   letter-spacing: .5px;
   /* N3 死区修复：容器头=拖动把手（标题行可拖走整个容器） */
   cursor: grab;
+}
+/* B3 容器重命名：双击标题就地编辑的 inline 输入框（Enter/失焦提交，Esc 取消） */
+.group-node-title-input {
+  width: calc(100% - 16px);
+  margin: 2px 8px;
+  padding: 2px 6px;
+  background: #141518;
+  border: 1px solid rgba(91, 141, 255, .6);
+  border-radius: 4px;
+  color: #dfe3ea;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  outline: none;
 }
 
 .stage-skipped .stage-name { text-decoration: line-through; color: #6f747d; }

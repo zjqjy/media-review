@@ -347,3 +347,21 @@ export async function postScriptOp({ cwd, op }) {
   if (!res.ok) throw new Error(body.error ?? `镜头操作失败（HTTP ${res.status}）`)
   return body
 }
+
+// ── B14 显式阶段推进：侧栏「进入下一阶段」/「跳过」唯一写入口 ──
+// mode 缺省 advance（当前阶段记 done、下一阶段转 active）；mode='skip'=当前阶段显式标 skipped。
+// 乐观 rev：过期提交回 409（error.conflict=true）。
+export async function postStageAdvance({ cwd, rev, mode }) {
+  const res = await fetch('/studio/api/stages/advance', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, rev, ...(mode ? { mode } : {}) }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `阶段推进失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}

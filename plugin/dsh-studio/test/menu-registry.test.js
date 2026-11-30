@@ -185,3 +185,13 @@ test('注册表：未知类型与空 env 回空清单（不渲染不炸）', () 
   assert.deepEqual(buildMenu(null), [])
   assert.deepEqual(buildMenu(undefined), [])
 })
+
+test('注册表：B3 重命名——容器首次进菜单（renamable 门控），产物卡补重命名', () => {
+  const group = buildMenu({ kind: 'node', type: 'group', node: { id: 'g1', type: 'group', data: {} }, renamable: true })
+  assert.deepEqual(group.map(item => item.id), ['rename'], '容器右键=重命名（首个容器菜单）')
+  const artifact = buildMenu({ kind: 'node', type: 'artifact', node: { id: 'n1', type: 'artifact', data: { art: 'text' } }, renamable: true, deletable: true })
+  assert.equal(artifact.some(item => item.id === 'rename'), true, '产物卡菜单含重命名')
+  // renamable 缺省（canvas 未给）不出现；锁定（renamable=false）不出现
+  assert.equal(buildMenu({ kind: 'node', type: 'group', node: { id: 'g1', type: 'group', data: {} } }).some(item => item.id === 'rename'), false)
+  assert.equal(buildMenu({ kind: 'node', type: 'artifact', node: { id: 'n1', type: 'artifact', data: {} }, renamable: false, deletable: true }).some(item => item.id === 'rename'), false, '锁定不可改名')
+})

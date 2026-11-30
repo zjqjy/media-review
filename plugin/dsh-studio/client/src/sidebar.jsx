@@ -82,12 +82,15 @@ function EpisodeSwitcher({ episode, recents, onOpenProject, onOpenWizard }) {
 
 // B6 阶段列表折叠：侧栏十段全铺占大半屏，默认收成一行「阶段 ▸ 当前阶段名」，
 // 点「阶段」标签开合；记忆在 localStorage（键固定，重启保持）。
+// B14 显式阶段推进：当前阶段行挂「进入下一阶段」（记 done、下一阶段转 active）与「跳过」
+//（显式标 skipped）——阶段推进的唯一入口（import 不再自动推进，AI 也不能替用户推）。
 const STAGES_COLLAPSED_KEY = 'dsh-studio.sidebar.stagesCollapsed'
 function stagesCollapsedInitial() {
   try { return window.localStorage.getItem(STAGES_COLLAPSED_KEY) !== '0' } catch { return true }
 }
-function StagesSection({ episode }) {
+function StagesSection({ episode, onAdvance }) {
   const [collapsed, setCollapsed] = useState(stagesCollapsedInitial)
+  const [busy, setBusy] = useState(false)
   const toggle = () => setCollapsed(value => {
     try { window.localStorage.setItem(STAGES_COLLAPSED_KEY, value ? '0' : '1') } catch { /* 无存储环境忽略 */ }
     return !value
@@ -95,6 +98,15 @@ function StagesSection({ episode }) {
   const active = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'active')
   const skipped = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'skipped')
   const currentLabel = active !== undefined ? active.label : skipped !== undefined ? `${skipped.label}（跳过）` : '未开始'
+  const runAdvance = async mode => {
+    if (busy === true || typeof onAdvance !== 'function') return
+    setBusy(true)
+    try {
+      await onAdvance(mode)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="side-section side-stages">
       <button
@@ -109,12 +121,33 @@ function StagesSection({ episode }) {
       </button>
       {!collapsed ? STAGES.map(stage => {
         const state = episode?.stages?.[stage.key] ?? 'locked'
+        const isCurrent = state === 'active'
         return (
           <div key={stage.key} className={`stage stage-${state}`}>
-            <span className="stage-mark">{state === 'done' ? '✓' : state === 'active' ? '•' : state === 'skipped' ? '∅' : ''}</span>
+            <span className="stage-mark">{state === 'done' ? '✓' : isCurrent ? '•' : state === 'skipped' ? '∅' : ''}</span>
             <span className="stage-name">{stage.label}</span>
-            {state === 'active' ? <span className="stage-current">当前</span> : null}
-            {state === 'skipped' ? <span className="stage-current stage-skipped">跳过</span> : null}
+            {isCurrent ? (
+              <>
+                <span className="stage-current">当前</span>
+                {/* B14：推进/跳过按钮挂当前阶段行（busy 置灰防双击双推；rev 冲突由 onAdvance 侧处理重试） */}
+                <span className="stage-advance">
+                  <button
+                    type="button"
+                    className="stage-advance-btn nodrag"
+                    disabled={busy}
+                    title={active?.key === 'review' ? '完成最后阶段（复盘记 done）' : `标记「${stage.label}」完成，进入下一阶段`}
+                    onClick={() => runAdvance('advance')}
+                  >进入下一阶段 ▸</button>
+                  <button
+                    type="button"
+                    className="stage-advance-btn ghost"
+                    disabled={busy}
+                    title={`显式跳过「${stage.label}」（标 skipped，不记 done）`}
+                    onClick={() => runAdvance('skip')}
+                  >跳过</button>
+                </span>
+              </>
+            ) : state === 'skipped' ? <span className="stage-current stage-skipped">跳过</span> : null}
           </div>
         )
       }) : null}
@@ -122,7 +155,7 @@ function StagesSection({ episode }) {
   )
 }
 
-export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, collapsed = false, onToggleCollapsed }) {
+export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, onAdvanceStage, collapsed = false, onToggleCollapsed }) {
   // 折叠态：细条——竖排「Studio」+ 展开 caret，整条可点
   if (collapsed) {
     return (
@@ -158,7 +191,7 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, collaps
         >«</button>
       </div>
       <EpisodeSwitcher episode={episode} recents={recents} onOpenProject={onOpenProject} onOpenWizard={onOpenWizard} />
-      <StagesSection episode={episode} />
+      <StagesSection episode={episode} onAdvance={onAdvanceStage} />
     </aside>
   )
 }

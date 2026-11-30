@@ -45,6 +45,14 @@ const copyPathItem = { id: 'copy-path', label: '复制绝对路径', when: env =
 const deleteItem = { id: 'delete', label: '删除', when: env => env.deletable === true && env.locked !== true }
 const duplicateItem = { id: 'duplicate', label: '复制', when: env => env.deletable === true }
 
+// B3 重命名：容器双击标题/右键，产物卡右键——有标题展示面的卡类才给（renamable 由 env 组装）
+const renameItem = {
+  id: 'rename',
+  label: '重命名',
+  when: env => env.renamable === true,
+  title: '改名后随画布持久化（容器/产物标题）',
+}
+
 // ── 产物（artifact）专属 ──
 
 const sendToAiItem = { id: 'send-to-ai', label: '发给现有 AI…', title: '弹目标选择器：画布上任意 AI 卡，选中自动连线作输入' }
@@ -187,9 +195,12 @@ const PANE_MENU = [
 ]
 
 // 按元素类型的动作清单（顺序=菜单展示序：类型专属在前，通用在后）
+// B3：group 首次进菜单（此前容器没有右键菜单）——重命名 + 解散口径的移出提示不给（成员自己右键移出）；
+// artifact 补重命名。
 const NODE_MENUS = {
   asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem],
+  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, renameItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem],
+  group: [renameItem],
   shot: [annotateItem, hangbackCopyItem, hangbackNewItem, insertShotItem, shotMoveUpItem, shotMoveDownItem, lockItem, tintItem, collapseItem, deleteItem],
   sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
   text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
