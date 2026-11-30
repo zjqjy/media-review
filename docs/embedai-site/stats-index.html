@@ -1,0 +1,75 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><meta name="description" content="本站访问数据一览——自建统计，每 10 分钟刷新"><title>站点数据 — 阿程的碎碎念</title><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/css/site.css"><link rel="stylesheet" href="/css/editorial.css"><style>.st-lead { color: var(--ink-2); max-width: 560px; font-size: .92rem; margin-bottom: 2rem; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 2.8rem; }
+.st-cell { background: var(--surface-soft); padding: 1.3rem 1.4rem; }
+.st-num { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 2rem; font-weight: 700; color: var(--ink); line-height: 1.15; }
+.st-label { font-size: .7rem; color: var(--ink-3); letter-spacing: .1em; margin-top: .4rem; }
+.st-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; margin-bottom: 2.5rem; }
+@media (max-width: 720px) { .st-cols { grid-template-columns: 1fr; gap: 2rem; } }
+.st-col-title { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: .8rem; color: var(--ink-2); letter-spacing: .04em; margin-bottom: .8rem; }
+.st-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+  padding: .68rem .2rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
+.st-row .st-name { color: var(--ink); text-decoration: none;
+  border-bottom: 1px solid transparent; transition: color .15s, border-color .15s; }
+.st-row .st-name:hover { color: var(--accent-deep); border-bottom-color: var(--accent); }
+.st-row .count { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  color: var(--accent-deep); flex-shrink: 0; }
+.st-updated { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: .7rem; color: var(--ink-3); }
+.pl-box { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px;
+  padding: 1.3rem 1.4rem; margin: 0 0 2.8rem; }
+.pl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.pl-num { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1.6rem; font-weight: 700; color: var(--accent-deep); }
+.pl-label { font-size: .7rem; color: var(--ink-3); letter-spacing: .1em; margin-top: .3rem; }
+.pl-cmd { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: .78rem; color: var(--ink-2); background: rgba(0,0,0,.04); border-radius: 6px;
+  padding: .55rem .8rem; margin-top: 1rem; word-break: break-all; user-select: all; }</style><meta name="generator" content="Hexo 8.1.2"></head><body><div class="container"><div class="topbar" data-reveal="fade"><div class="topbar-inner"><span><span class="status-dot"></span>阿程的碎碎念 &nbsp;//&nbsp; stats</span><div class="topbar-links"><a href="/">首页</a><a href="/about/">关于</a><a href="/tools/">工具箱</a><a href="https://b23.tv/vMZmSdE" target="_blank" rel="noopener">B 站 ↗</a></div></div></div><section class="section" id="stats" data-reveal="up"><div class="ghost-num">数</div><div class="section-head"><h2>站点数据</h2><div class="index">STATS</div></div><p class="st-lead">本站的访问快照：谁来看过、看了什么。统计在本站自己的服务器上跑，数据不交给任何第三方，约每 10 分钟更新一次。</p><div class="st-grid"><div class="st-cell"><div class="st-num" id="st-runtime">—</div><div class="st-label">上线天数</div></div><div class="st-cell"><div class="st-num" id="st-today-pv">—</div><div class="st-label">今日浏览 PV</div></div><div class="st-cell"><div class="st-num" id="st-today-uv">—</div><div class="st-label">今日访客 UV</div></div><div class="st-cell"><div class="st-num" id="st-total-pv">—</div><div class="st-label">累计浏览 PV</div></div><div class="st-cell"><div class="st-num" id="st-total-uv">—</div><div class="st-label">累计访客 UV</div></div></div><div class="pl-box" id="plugin-box"><h3 class="st-col-title" style="margin-bottom:.4rem">📦 插件下载 · dsh-studio（DSH 画布工作台）</h3><p style="font-size:.85rem;color:var(--ink-2);margin:.2rem 0 0">我做的 DeepSeek Harness 插件：自媒体一条视频的常驻无限画布工作台。在我的私有源发布，下载计数来自源服务器的真实拉取。</p><div class="pl-grid"><div><div class="pl-num" id="pl-installs">—</div><div class="pl-label">累计安装（tarball 拉取）</div></div><div><div class="pl-num" id="pl-installs-today">—</div><div class="pl-label">今日安装</div></div><div><div class="pl-num" id="pl-views">—</div><div class="pl-label">被查询次数</div></div></div><div class="pl-cmd">DSH 插件面板 → 添加插件 → 自定义地址 https://npm.embedai.top/ → 输入 dsh-studio@0.3.5</div></div><div class="st-cols"><div class="st-col"><h3 class="st-col-title">// 全期最热 TOP 5</h3><div class="st-table" id="st-top-all"></div></div><div class="st-col"><h3 class="st-col-title">// 近 7 天最热 TOP 5</h3><div class="st-table" id="st-top-week"></div></div></div><p class="st-updated" id="st-updated">正在取数……</p></section><div class="footer" id="elsewhere"><div class="ghost-num">阿程</div><div class="footer-rows"><a href="https://b23.tv/vMZmSdE" target="_blank" rel="noopener"><span class="num">01</span><span class="name">B 站</span><span class="note">视频 & 实践</span></a><a href="https://www.xiaohongshu.com/user/profile/5f10381b0000000001004af5" target="_blank" rel="noopener"><span class="num">02</span><span class="name">小红书</span><span class="note">图文 & 日常</span></a><a href="https://www.douyin.com/user/MS4wLjABAAAAm3jt0D1mIx2XzT2RLuJ5fstN3Zr2lnDh3a_-k6WKekCS-VoOhzd2KgJ0OxgAzQbX" target="_blank" rel="noopener"><span class="num">03</span><span class="name">抖音</span><span class="note">短视频 & 花絮</span></a><a href="/about/"><span class="num">04</span><span class="name">关于</span><span class="note">多聊两句</span></a><a href="/tools/"><span class="num">05</span><span class="name">工具箱</span><span class="note">精选工具</span></a></div><div class="footer-meta"><span>© 2026 阿程 · embedai.top</span><a class="beian" href="https://beian.miit.gov.cn" target="_blank" rel="noopener nofollow">闽ICP备2026045373号</a><div class="build"><span>sha: embedai@main</span><span>阿程的碎碎念</span></div></div></div></div><script defer src="/script.js" data-website-id="1862814a-3991-4713-8a07-5466c0fb1861"></script><script src="/js/site.js"></script><script src="/js/cat-widget.js"></script><script src="/js/cat-terminal.js"></script><script>window.__ST_TITLES = {"/":"首页","/tools/":"工具箱","/about/":"关于","/works/":"我做的","/projects/":"项目","/notes/":"工程笔记","/stats/":"站点数据","/archives/":"归档","/2026/04/02/claude-code-install-guide/":"Claude Code 安装教程","/2026/05/31/claude-code-oneclick-install/":"Claude Code 一键安装包：无需环境配置，开箱即用","/2026/08/16/embedded-ai-dev-env/":"嵌入式 AI 开发环境 · 四层工作流","/2026/11/08/ego-browser-tutorial/":"ego lite 安装与上手教程：给 AI 配一个能记住登录的浏览器","/2026/05/01/em-skill-install/":"EM-SKILL 嵌入式项目开发管家安装教程","/2026/10/26/esp32-i2s-speaker-mic-ai-driver/":"让 AI 给桌面搭子装上耳朵和嘴巴：喇叭麦克风驱动实录","/2026/10/06/media-review-skill/":"我把口播粗剪和复盘交给一个 skill：75 分钟素材剪到 19 分钟","/2026/11/08/esp32-lcd-ai-driver/":"AI 写嵌入式驱动靠谱吗：我让它三步点亮一块 LCD 触摸屏","/2026/11/29/dshgo-24h-agent/":"人离开电脑，AI 不停工：DSH Go 手机连笔记本教程（附官方下载）"};
+(function () {
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function nameOf(path) {
+    var t = window.__ST_TITLES && window.__ST_TITLES[path];
+    if (t) return t;
+    if (path === '/') return '首页';
+    return path.replace(/\/$/, '').split('/').pop() || path;
+  }
+  function fillRows(id, list) {
+    var box = document.getElementById(id);
+    if (!list || !list.length) {
+      box.innerHTML = '<div class="st-row"><span class="st-name">还没有数据</span></div>';
+      return;
+    }
+    box.innerHTML = list.map(function (r) {
+      return '<div class="st-row"><a class="st-name" href="' + esc(r.path) + '" title="' + esc(r.path) + '">' + esc(nameOf(r.path)) +
+        '</a><span class="count">' + (r.count || 0) + '</span></div>';
+    }).join('');
+  }
+  function fmt(n) { return (n || 0).toLocaleString('zh-CN'); }
+  fetch('/api/stats.json')
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('bad status')); })
+    .then(function (s) {
+      document.getElementById('st-runtime').textContent = fmt(s.runtimeDays) + ' 天';
+      document.getElementById('st-today-pv').textContent = fmt(s.today && s.today.pv);
+      document.getElementById('st-today-uv').textContent = fmt(s.today && s.today.uv);
+      document.getElementById('st-total-pv').textContent = fmt(s.total && s.total.pv);
+      document.getElementById('st-total-uv').textContent = fmt(s.total && s.total.uv);
+      fillRows('st-top-all', s.topAll);
+      fillRows('st-top-week', s.topWeek);
+      var p = s.plugin || {};
+      var inst = document.getElementById('pl-installs');
+      if (inst) {
+        document.getElementById('pl-installs').textContent = fmt(p.installs || 0);
+        document.getElementById('pl-installs-today').textContent = fmt(p.installsToday || 0);
+        document.getElementById('pl-views').textContent = fmt(p.packumentViews || 0);
+      }
+      document.getElementById('st-updated').textContent =
+        '数据更新于 ' + (s.updatedAt || '—') + ' · 每 10 分钟自动刷新';
+    })
+    .catch(function () {
+      document.getElementById('st-updated').textContent = '数据暂时取不到，猫会再去看一眼的';
+    });
+})();</script></body></html>
