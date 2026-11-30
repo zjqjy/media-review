@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  COLUMN_GAP, COLLIDE_STEP, DERIVED_GAP, EST_HEIGHT, ROW_GAP, NODE_WIDTHS, planArtifactNodes, planDerivedArtifactSlots,
+  COLUMN_GAP, COLLIDE_STEP, COORD_LIMIT, DERIVED_GAP, EST_HEIGHT, ROW_GAP, NODE_WIDTHS, planArtifactNodes, planDerivedArtifactSlots,
+  planShotNodes, saneCoordOf,
 } from '../lib/artifacts.js'
 
 const AI_W = NODE_WIDTHS.ai
@@ -147,4 +148,55 @@ test('P19 planDerivedArtifactSlots：容器内碰撞矩形按绝对位参与防�
     count: 1,
   })
   assert.ok(slots[0].y > 200 + EST_HEIGHT + DERIVED_GAP, '与容器内 blocker 绝对位重叠应下移')
+})
+
+// ── B10 软飞护栏：坏坐标（NaN/undefined）与超限坐标 ──
+
+test('B10 saneCoordOf：NaN/undefined/Infinity 归零；超限钳回 ±COORD_LIMIT；正常值原样', () => {
+  assert.equal(saneCoordOf(Number.NaN), 0)
+  assert.equal(saneCoordOf(undefined), 0)
+  assert.equal(saneCoordOf(null), 0)
+  assert.equal(saneCoordOf(Number.POSITIVE_INFINITY), COORD_LIMIT)
+  assert.equal(saneCoordOf(9e9), COORD_LIMIT)
+  assert.equal(saneCoordOf(-9e9), -COORD_LIMIT)
+  assert.equal(saneCoordOf(1234), 1234)
+  assert.equal(saneCoordOf(-1234.5), -1234.5)
+})
+
+test('B10 planArtifactNodes：坏坐标节点不产出 NaN/巨大槽位；超限上游被钳制', () => {
+  // undefined x/y 的脏节点参与落位运算（此前 NaN 会顺着 max/加法把槽位带飞）
+  const { slots } = planArtifactNodes({
+    nodes: { dirty: { kind: 'artifact' }, ai1: { kind: 'ai', x: 100, y: 200 } },
+    count: 1,
+    sourceNodeId: 'ai1',
+  })
+  assert.equal(Number.isFinite(slots[0].x), true, '槽位 x 为有限数')
+  assert.equal(Number.isFinite(slots[0].y), true, '槽位 y 为有限数')
+  // 超限脏节点：最右新列被钳回 COORD_LIMIT 域内，不再甩出极远
+  const clamped = planArtifactNodes({
+    nodes: { far: { kind: 'artifact', x: 9e9, y: -9e9 } },
+    count: 1,
+    sourceNodeId: '',
+  })
+  assert.ok(Math.abs(clamped.slots[0].x) <= COORD_LIMIT + 1000, `x 钳回（实际 ${clamped.slots[0].x}）`)
+  assert.ok(Math.abs(clamped.slots[0].y) <= COORD_LIMIT + 1000, `y 钳回（实际 ${clamped.slots[0].y}）`)
+})
+
+test('B10 planShotNodes / planDerivedArtifactSlots：坏坐标输入同样出有限槽位', () => {
+  const plan = planShotNodes({
+    nodes: { dirty: { kind: 'ai' }, anchor: { kind: 'artifact', x: 10, y: 20 } },
+    rowNos: ['R01', 'R02'],
+    sourceNodeId: 'anchor',
+  })
+  for (const no of ['R01', 'R02']) {
+    assert.equal(Number.isFinite(plan[no].x), true, `${no} x 有限`)
+    assert.equal(Number.isFinite(plan[no].y), true, `${no} y 有限`)
+  }
+  const derived = planDerivedArtifactSlots({
+    nodes: { dirty: { kind: 'artifact' }, v1: { kind: 'artifact', x: 0, y: 0 } },
+    upstreamNode: { kind: 'artifact', x: 0, y: 0 },
+    count: 1,
+  })
+  assert.equal(Number.isFinite(derived[0].x), true)
+  assert.equal(Number.isFinite(derived[0].y), true)
 })
