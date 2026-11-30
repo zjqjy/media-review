@@ -15,11 +15,14 @@ import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
 import { stagePackOf } from '../../lib/stage_packs.js'
+// S16-C kb 感知落卡：纯规划器（origin 命中 em_project 才落 + 幂等/噪音过滤）与节奏常量都在纯层，
+// node --test 可测；canvas 只照单落卡。
+import { KB_CHECK_INTERVAL_MS, KB_RESCAN_WINDOW_MS, planKbLandings } from '../../lib/kb_cards.js'
 
 // S16-A 卡种组件表收进 nodes.jsx 的 NODE_COMPONENTS（与 node-registry.js 数据层配对的视图层）
 const NODE_TYPES = NODE_COMPONENTS
@@ -378,6 +381,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // persist 与轮询统一剔除墓碑内容（5 分钟过期，放行 AI 工具显式重建同 id 节点）。
   const deletedNodesRef = useRef(new Map())
   const deletedEdgesRef = useRef(new Set())
+  // ── S16-C kb 知识卡感知落卡（挂 2s 轮询链路，30s 节流）的内存态 ──
+  // 检查点=上次 /kb/recent 回包的最大 mtime（内存态：刷新重置=重查 KB_RESCAN_WINDOW_MS 窗口，
+  // 幂等由「同 file 已落卡跳过」兜底）；busy=重入闸（fetch 是异步，2s tick 会叠加）；
+  // dismissed=本会话被手动删过的知识卡（vault\u0000file）——落卡 id 每次新生，节点墓碑拦不住
+  // 回流，这里按卡文件记名：删过的不再自动落回（刷新即忘，回到「重查最近窗口」语义）。
+  const kbCheckpointRef = useRef(Date.now() - KB_RESCAN_WINDOW_MS)
+  const kbCheckAtRef = useRef(0)
+  const kbBusyRef = useRef(false)
+  const kbDismissedRef = useRef(new Set())
+  const kbDismissKeyOf = useCallback((vaultValue, fileValue) => `${vaultValue ?? ''}\u0000${fileValue ?? ''}`, [])
   const stripDeleted = useCallback(doc => {
     const now = Date.now()
     for (const [id, ts] of deletedNodesRef.current) if (now - ts > 300000) deletedNodesRef.current.delete(id)
@@ -434,10 +447,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     snapshotDeletion(list, linked)
     for (const node of list) {
       deletedNodesRef.current.set(node.id, Date.now())
+      if (node.type === 'kb_card') kbDismissedRef.current.add(kbDismissKeyOf(node.data?.vault, node.data?.file)) // S16-C 删过的知识卡不再自动回流
       markDirty([node.id]) // N1 节点删 → 关联 AI 卡亮脏点
     }
     setTimeout(persist, 0)
-  }, [markDirty, persist, snapshotDeletion])
+  }, [kbDismissKeyOf, markDirty, persist, snapshotDeletion])
   // hover 工具条删节点：与 onNodesDelete 同走节点墓碑；相连边随节点移除（节点墓碑已覆盖 stripDeleted 的边过滤，无需边墓碑）。
   // P32：镜头卡放行——逐字稿映射卡，删除只摘画布卡不动画稿（episode 逐字稿/设计卡档案都在，
   // 换稿或工具写卡时按需重建）。
@@ -449,10 +463,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     snapshotDeletion([node], linked) // P26 撤销快照（节点+关联边）
     markDirty([id]) // N1 节点删 → 关联 AI 卡亮脏点（此刻边还在，先算后删）
     deletedNodesRef.current.set(id, Date.now())
+    if (node.type === 'kb_card') kbDismissedRef.current.add(kbDismissKeyOf(node.data?.vault, node.data?.file)) // S16-C 删过的知识卡不再自动回流
     applyNodes(nodesRef.current.filter(item => item.id !== id))
     applyEdges(edgesRef.current.filter(edge => edge.source !== id && edge.target !== id))
     persist()
-  }, [applyEdges, applyNodes, markDirty, notify, persist, snapshotDeletion])
+  }, [applyEdges, applyNodes, kbDismissKeyOf, markDirty, notify, persist, snapshotDeletion])
   // 边中点 × 删除：与 onEdgesDelete 同走边墓碑（按 from->to 记，id 带不带 seq 都能覆盖）。
   const deleteEdgeById = useCallback(edgeId => {
     const edge = edgesRef.current.find(item => item.id === edgeId)
@@ -947,6 +962,57 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
     notify(`EM 步骤卡已建：${target}`)
   }, [applyNodes, deletedNodesRef, locateNode, notify, persist, rf])
+
+  // ── S16-C kb 知识卡感知落卡：vault 有新卡（新 propose / 刚收下的候选卡）且 origin.project
+  // 命中画布 em_project 卡 → 自动建 kb_card（planNodeRightOf 落在该 EM 卡旁）+ origin 回链
+  // （origin.step 命中同项目 em_step 卡就连步骤卡，否则连项目卡）。挂在 2s 轮询链路上，30s 节流
+  // + 重入闸；画布上没有 EM 项目卡时连请求都不发（本期只做 EM 关联落卡，无命中不落防噪音）。
+  // kb 未配置（400）/网络抖动静默跳过——检查点不动，下轮窗口重查。vault 只读：这里只读不写。
+  useEffect(() => {
+    if (active === false || kbBusyRef.current === true) return
+    const now = Date.now()
+    if (now - kbCheckAtRef.current < KB_CHECK_INTERVAL_MS) return
+    if (draggingRef.current === true) return // 拖拽中不动图（与 2s 合并轮询同一纪律）
+    const hasEmProject = nodesRef.current.some(node =>
+      node.type === 'em_project' && typeof node.data?.emCwd === 'string' && node.data.emCwd !== '')
+    if (hasEmProject === false) return
+    kbCheckAtRef.current = now
+    kbBusyRef.current = true
+    void (async () => {
+      try {
+        const body = await fetchKbRecent(kbCheckpointRef.current)
+        const landings = planKbLandings({ cards: body?.cards, vault: body?.vault, nodes: nodesRef.current })
+          .filter(landing => kbDismissedRef.current.has(kbDismissKeyOf(landing.vault, landing.card?.file)) === false)
+        let landed = 0
+        for (const landing of landings) {
+          const source = nodesRef.current.find(node => node.id === landing.projectId)
+          if (source === undefined) continue // EM 卡刚被删：这轮放弃（下轮检查点已推进，不重试）
+          const id = nextSimpleId(nodesRef.current, 'kb_card')
+          deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+          const position = planNodeRightOf(nodesRef.current, source)
+          applyNodes([...nodesRef.current, { id, type: 'kb_card', position, data: { vault: landing.vault, file: landing.card.file } }])
+          // origin 回链：有对应 em_step 卡连步骤卡，否则连 em_project 卡（EM 卡 → 知识卡，产出方向）
+          const targetId = landing.stepId !== null && nodesRef.current.some(node => node.id === landing.stepId)
+            ? landing.stepId
+            : landing.projectId
+          applyEdges([...edgesRef.current, { id: `e:${targetId}->${id}:${edgeSeq++}`, source: targetId, target: id, type: 'studio' }])
+          landed += 1
+        }
+        if (landed > 0) {
+          persist()
+          notify(`知识卡已感知落画布 ×${landed}（origin 回链 EM 卡）`)
+        }
+        // 检查点推进到本轮最大 mtime：没落卡的（无 origin/无命中）也不重查——本期口径防噪音
+        let maxMtime = 0
+        for (const card of Array.isArray(body?.cards) ? body.cards : []) {
+          if (Number.isFinite(card?.mtime) && card.mtime > maxMtime) maxMtime = card.mtime
+        }
+        if (maxMtime > kbCheckpointRef.current) kbCheckpointRef.current = maxMtime
+      } catch { /* kb 未配置/网络抖动：静默跳过，检查点不动 */ } finally {
+        kbBusyRef.current = false
+      }
+    })()
+  }, [active, applyEdges, applyNodes, kbDismissKeyOf, notify, persist, pollTick])
 
   // ── S11/M3 右键菜单动作的取数小件 ──
 

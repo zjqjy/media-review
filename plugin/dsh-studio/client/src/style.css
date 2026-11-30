@@ -938,6 +938,85 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   white-space: nowrap;
 }
 
+/* ── S16-C kb 知识卡（绿系，vault 只读映射卡：感知落卡自动建，可删不动 vault）── */
+.kb-card-node { width: 300px; border-color: rgba(74, 222, 128, .5); }
+.kb-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(74, 222, 128, .5);
+  border-radius: 4px;
+  color: #4ade80;
+  font-size: 10px;
+  letter-spacing: .5px;
+}
+.kb-title {
+  color: #a7f3d0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 状态徽章：候选/生效中/存疑/历史/提议（vault 卡面状态原样展示） */
+.kb-status {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  background: rgba(74, 222, 128, .12);
+  border: 1px solid rgba(74, 222, 128, .45);
+  border-radius: 999px;
+  color: #4ade80;
+  font-size: 10px;
+  white-space: nowrap;
+}
+/* 出处行：origin 回链 project·step（感知落卡的来路；tooltip 有 origin 原文） */
+.kb-origin {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 10px 0;
+  padding: 6px 8px;
+  background: #141518;
+  border-radius: 6px;
+}
+.kb-origin-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(74, 222, 128, .4);
+  border-radius: 4px;
+  color: #4ade80;
+  font-size: 10px;
+}
+.kb-origin-text {
+  color: #9aa0a6;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 正文截断：host 已按 KB_CARD_BODY_LIMIT 剪过，卡面再限高（超出裁切不看全文，省得撑爆卡面） */
+.kb-body {
+  margin: 8px 10px 10px;
+  padding: 6px 8px;
+  background: #141518;
+  border-radius: 6px;
+  color: #9aa0a6;
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 120px;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+/* 加载/失败占位（对齐 .em-state）；失败带「重试」（复用 .artifact-retry） */
+.kb-state {
+  margin: 10px;
+  padding: 10px 8px;
+  background: #141518;
+  border-radius: 6px;
+  color: #9aa0a6;
+  text-align: center;
+}
+.kb-state.kb-error { color: #e08585; }
+.kb-state .artifact-retry { margin-left: 6px; }
+
 .sticky-node { width: 220px; background: #f5c85a; border-color: #dca73b; box-shadow: 0 4px 14px rgba(245, 200, 90, .16); }
 .sticky-text {
   display: block;

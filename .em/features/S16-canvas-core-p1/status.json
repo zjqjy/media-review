@@ -11,6 +11,6 @@
     "writeback": "completed"
   },
   "substeps": ["A", "B", "C", "D", "E"],
-  "done": ["A", "B"],
+  "done": ["A", "B", "C"],
   "updated": "2026-11-30"
 }

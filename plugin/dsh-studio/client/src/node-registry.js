@@ -156,6 +156,27 @@ export const NODE_TYPE_DEFS = {
       ...position,
     }),
   },
+  // ── S16-C kb 知识卡（vault 只读映射卡）：数据只存 vault/file 指针不存内容，卡面活取
+  // /studio/api/kb/card（nodes.jsx KbCardNode）。无创建入口——只有感知落卡（canvas 30s 轮询，
+  // origin 命中画布 EM 卡才落）。只读映射卡可删，删除不动 vault。
+  kb_card: {
+    kinds: ['kb_card'],
+    toFlow: (id, docNode, position) => ({
+      id,
+      type: 'kb_card',
+      position,
+      data: {
+        vault: typeof docNode.vault === 'string' ? docNode.vault : '',
+        file: typeof docNode.file === 'string' ? docNode.file : '',
+      },
+    }),
+    toDoc: (rfNode, position) => ({
+      kind: 'kb_card',
+      vault: typeof rfNode.data?.vault === 'string' ? rfNode.data.vault : '',
+      file: typeof rfNode.data?.file === 'string' ? rfNode.data.file : '',
+      ...position,
+    }),
+  },
   group: {
     kinds: ['group'],
     toFlow: (id, docNode, position) => {

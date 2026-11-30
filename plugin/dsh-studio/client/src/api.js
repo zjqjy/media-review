@@ -307,3 +307,19 @@ export async function fetchEmSummary(emCwd) {
   if (!res.ok) throw new Error(body.error ?? `EM 摘要读取失败（HTTP ${res.status}）`)
   return body
 }
+
+// ── S16-C kb 知识卡：vault 最近卡列表（感知落卡轮询用；vault 缺省=host 按 KB_VAULT/用户配置解析，
+// 未配置时报错由调用方静默吞掉）+ 单卡读取（KbCardNode 活取）──
+export async function fetchKbRecent(since = 0) {
+  const res = await fetch(`/studio/api/kb/recent?since=${encodeURIComponent(String(since ?? 0))}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `知识卡列表读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function fetchKbCard(vault, file) {
+  const res = await fetch(`/studio/api/kb/card?vault=${encodeURIComponent(vault ?? '')}&file=${encodeURIComponent(file ?? '')}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `知识卡读取失败（HTTP ${res.status}）`)
+  return body
+}

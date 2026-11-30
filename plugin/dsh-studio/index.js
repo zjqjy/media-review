@@ -13,6 +13,7 @@ import { pickAsset, pickFile } from './lib/pick_file.js'
 import { displayKindOf } from './lib/artifact_kind.js'
 import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
+import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -92,6 +93,8 @@ const GRAPH_KIND_LABEL = {
   sticky: '便签', text: '文本', asset: '素材', artifact: '产物', group: '容器',
   // S16-B EM 只读适配卡：EM 项目账本在画布上的只读映射卡（可删，不影响 .em）
   em_project: 'EM 项目', em_step: 'EM 步骤',
+  // S16-C kb 知识卡：vault 卡片在画布上的只读映射卡（感知落卡自动建，可删，不影响 vault）
+  kb_card: '知识卡',
 }
 
 // token 预算阈值：节点超过此数时不再回全图，只回 focus 邻域（或无 focus 时只回计数）
@@ -113,6 +116,12 @@ function canvasNodeTitleOf(id, node) {
     // S16-B EM 卡：项目卡=emCwd 末段目录名，步骤卡=步骤编号（S<N>）
     case 'em_project': return emTitleOf(node.emCwd) || 'EM 项目'
     case 'em_step': return typeof node.stepId === 'string' && node.stepId !== '' ? node.stepId : 'EM 步骤'
+    // S16-C kb 知识卡：数据只存 vault/file 指针 → 标题取卡文件名主干（活取正文才有真标题）
+    case 'kb_card': {
+      const file = typeof node.file === 'string' && node.file !== '' ? node.file : ''
+      const stem = file !== '' ? file.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? '' : ''
+      return stem || '知识卡'
+    }
     default: return id
   }
 }
@@ -964,6 +973,21 @@ export function apply(ctx) {
       if (path === '/studio/api/em/summary' && req.method === 'GET') {
         const summary = await readEmSummary(url.searchParams.get('emCwd') ?? '')
         return sendJson(res, 200, { ok: true, summary })
+      }
+      // ── S16-C kb 知识卡只读适配器：vault 最近卡列表 + 单卡读取（画布 kb_card 活取数据源）──
+      // vault 全程只读；vault 来源：URL 参数 > KB_VAULT 环境变量 > ~/.kb/config.toml（运行时读配置，
+      // 不硬编码；都没有 → KbNotConfiguredError 400「kb 未配置」）。file 围栏：realpath 后必须落在
+      // vault 内，防穿越。解析宽容在 lib/kb_vault.js（纯解析层 lib/kb_cards.js，client 可共用）。
+      if (path === '/studio/api/kb/recent' && req.method === 'GET') {
+        const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
+        const since = Number(url.searchParams.get('since') ?? '')
+        const cards = await listKbCards(vault, { since: Number.isFinite(since) && since > 0 ? since : 0 })
+        return sendJson(res, 200, { ok: true, vault, cards })
+      }
+      if (path === '/studio/api/kb/card' && req.method === 'GET') {
+        const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
+        const card = await readKbCard(vault, url.searchParams.get('file') ?? '')
+        return sendJson(res, 200, { ok: true, card })
       }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
