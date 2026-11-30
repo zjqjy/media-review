@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { apply } from '../index.js'
 import { episodeFileOf, canvasFileOf } from '../lib/episode.js'
 import { DERIVED_GAP, EST_HEIGHT } from '../lib/artifacts.js'
-import { fakeCtx } from './helpers.js'
+import { fakeCtx, fakeRes } from './helpers.js'
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-'))
@@ -207,6 +207,72 @@ test('studio_*：cwd 显式指向另一项目，缺省仍走会话工作区', as
   )
 })
 
+test('B8 回写串台：cwd 缺省按调用会话归属（exec.agent.session），不看会话列表第一个', async t => {
+  const { dir, captured } = await setup(t)
+  // 另一个项目 dirB：A 的会话在 ctx.sessions.list 里排第一（resolveCwd 旧口径会取到它），
+  // 但发起调用的会话（exec.agent.session）属于 dirB——回写必须落 dirB。
+  const dirB = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-owner-'))
+  t.after(() => rm(dirB, { recursive: true, force: true }))
+  const episodeB = {
+    version: 1,
+    rev: 1,
+    title: 'B 项目',
+    script: { mdPath: '', sha256: '', rows: [{ no: 'B01', section: '正片', voice: 'B 词', visual: '' }] },
+    cards: {},
+    annotations: [],
+    stages: { cards: 'active' },
+    promptTemplate: 't',
+  }
+  await mkdir(dirname(episodeFileOf(dirB)), { recursive: true })
+  await writeFile(episodeFileOf(dirB), JSON.stringify(episodeB, null, 2), 'utf8')
+
+  const exec = { signal: signal(), agent: { session: { id: 'session-b', header: { cwd: dirB } } } }
+  const got = await captured['studio_get_episode'].execute({}, exec)
+  assert.equal(got.title, 'B 项目', 'cwd 缺省时按调用会话的 header.cwd 解析')
+
+  const written = await captured['studio_write_card'].execute({ no: 'B01', design: '归属落盘' }, exec)
+  assert.equal(written.ok, true)
+  const onDiskB = JSON.parse(await readFile(episodeFileOf(dirB), 'utf8'))
+  assert.equal(onDiskB.cards.B01.design, '归属落盘', '回写落到发起会话自己的项目')
+  const onDiskA = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(onDiskA.rev, 3, '另一个项目（会话列表第一个）不被误写')
+})
+
+test('B8 回写串台：header.cwd 缺失时回退 client 登记的 sessionId→cwd 表', async t => {
+  const dirA = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-reg-'))
+  const dirB = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-reg-b-'))
+  t.after(() => { rm(dirA, { recursive: true, force: true }); rm(dirB, { recursive: true, force: true }) })
+  for (const [dir, title] of [[dirA, 'A 项目'], [dirB, 'B 项目']]) {
+    const episode = {
+      version: 1, rev: 1, title,
+      script: { mdPath: '', sha256: '', rows: [] },
+      cards: {}, annotations: [], stages: {}, promptTemplate: 't',
+    }
+    await mkdir(dirname(episodeFileOf(dir)), { recursive: true })
+    await writeFile(episodeFileOf(dir), JSON.stringify(episode), 'utf8')
+  }
+  // 单一 apply 实例：HTTP 端点（登记）与工具（回写）共享同一份 sessionId→cwd 归属表（生产形态）
+  const tools = {}
+  const boot = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dirA } }] })
+  boot.ctx.webServer.register = definition => boot.registered.push(definition)
+  boot.ctx.inject = (_deps, cb) => cb({ get: key => (key === 'tools' ? { register: d => { tools[d.name] = d } } : undefined), effect: fn => fn() })
+  apply(boot.ctx)
+  const handler = boot.registered.find(d => d.kind === 'prefix' && d.path === '/studio/api').handler
+  const post = async (url, body) => {
+    const res = fakeRes()
+    const data = Buffer.from(JSON.stringify(body), 'utf8')
+    await handler({ method: 'POST', url, headers: { 'content-type': 'application/json' }, *[Symbol.asyncIterator]() { yield data } }, res)
+    return JSON.parse(res.body)
+  }
+  // client（B 项目画布页）POST last-source 登记 conv-session 归属 dirB
+  const regBody = await post('/studio/api/last-source', { cwd: dirB, sessionId: 'conv-session', nodeId: 'ai1' })
+  assert.equal(regBody.ok, true)
+  // 该会话发起工具调用且 header.cwd 缺失（老宿主形状）→ 按登记表归属落 dirB（不看会话列表第一个=A）
+  const exec = { signal: signal(), agent: { session: { id: 'conv-session', header: {} } } }
+  const got = await tools['studio_get_episode'].execute({}, exec)
+  assert.equal(got.title, 'B 项目', 'header.cwd 缺失回退登记表归属')
+})
+
 const AI_MD = [
   '## 冷开场',
   '',
@@ -215,7 +281,7 @@ const AI_MD = [
   '| 00:00-00:05 | AI 生成的口播 | 字幕卡 |',
 ].join('\n')
 
-test('studio_import_script：全链路（解析→rows→stages 翻转→rev+1→渲染）', async t => {
+test('studio_import_script：全链路（解析→rows→不推进阶段→rev+1→渲染）', async t => {
   const { dir, captured } = await setup(t)
   const value = await captured['studio_import_script'].execute(
     { cwd: dir, markdown: AI_MD, title: 'AI 生成稿' },
@@ -228,17 +294,17 @@ test('studio_import_script：全链路（解析→rows→stages 翻转→rev+1�
   assert.equal(onDisk.script.mdPath, '')
   assert.equal(onDisk.script.sha256, createHash('sha256').update(AI_MD, 'utf8').digest('hex'))
   assert.deepEqual(onDisk.script.rows.map(row => row.no), ['R01'])
-  assert.equal(onDisk.stages.research, 'done')
-  assert.equal(onDisk.stages.outline, 'done')
-  assert.equal(onDisk.stages.script, 'done')
-  assert.equal(onDisk.stages.voiceover, 'skipped', '直拆路径口播阶段应标跳过')
-  assert.equal(onDisk.stages.cards, 'active')
+  // B14 阶段越权修复：导入只导数据——stages 不再自动翻转（保持 setup 的 script=done/cards=active 原样）
+  assert.equal(onDisk.stages.research, undefined)
+  assert.equal(onDisk.stages.script, 'done', '既有阶段状态不被导入改动')
+  assert.equal(onDisk.stages.cards, 'active', '既有阶段状态不被导入改动')
   assert.equal(onDisk.title, 'AI 生成稿')
   const [block] = captured['studio_import_script'].output.render({}, value)
   assert.match(block.text, /已导入 1 个镜头（R01）/)
+  assert.match(block.text, /不推进阶段/, '渲染提示写明「导入不推进阶段」')
 })
 
-test('studio_import_script：无稿项目导入后 write_card 可写', async t => {
+test('studio_import_script：无稿项目导入只导数据，阶段由侧栏显式推进后 write_card 才放行', async t => {
   const { captured } = await setup(t)
   const dirB = await mkdtemp(join(tmpdir(), 'dsh-studio-tools-empty-'))
   t.after(() => rm(dirB, { recursive: true, force: true }))
@@ -250,7 +316,7 @@ test('studio_import_script：无稿项目导入后 write_card 可写', async t =
     cards: {},
     annotations: [],
     conversations: [],
-    stages: { research: 'active', outline: 'locked', script: 'locked', cards: 'locked' },
+    stages: { research: 'active', outline: 'locked', script: 'locked', voiceover: 'locked', cards: 'locked' },
     promptTemplate: 't',
   }
   await mkdir(dirname(episodeFileOf(dirB)), { recursive: true })
@@ -264,11 +330,50 @@ test('studio_import_script：无稿项目导入后 write_card 可写', async t =
   assert.equal(imported.count, 2)
   assert.equal(imported.range, 'R01…R02')
 
+  // B14：导入后阶段仍是 research=active——write_card 直接硬拒绝（阶段越权门禁）
+  await assert.rejects(
+    captured['studio_write_card'].execute({ cwd: dirB, no: 'R02', design: '越权写卡' }, { signal: signal() }),
+    error => /当前处于「调研」阶段，写画面设计请先推进到分镜/.test(error.message),
+  )
+  const afterImport = JSON.parse(await readFile(episodeFileOf(dirB), 'utf8'))
+  assert.equal(afterImport.stages.research, 'active', '导入不推进阶段')
+
+  // 用户在侧栏显式推进（research→outline→script→voiceover→cards 四步）后 write_card 放行。
+  // 推进端点走 HTTP 路由（stages_advance.test.js 细测），这里直接改盘模拟用户已推进到位。
+  afterImport.stages = { research: 'done', outline: 'done', script: 'done', voiceover: 'skipped', cards: 'active' }
+  await writeFile(episodeFileOf(dirB), JSON.stringify(afterImport, null, 2), 'utf8')
   const written = await captured['studio_write_card'].execute(
-    { cwd: dirB, no: 'R02', design: '导入后即可写卡' },
+    { cwd: dirB, no: 'R02', design: '推进到分镜后即可写卡' },
     { signal: signal() },
   )
-  assert.deepEqual(written, { ok: true, no: 'R02', cardRev: 1, episodeRev: 3 })
+  assert.deepEqual(written, { ok: true, no: 'R02', cardRev: 1, episodeRev: afterImport.rev + 1 })
+})
+
+test('studio_write_card：非 cards 活跃阶段硬拒绝（B14 阶段越权门禁）', async t => {
+  const { dir, captured } = await setup(t)
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  onDisk.stages = { research: 'active', outline: 'locked', script: 'locked', cards: 'locked' }
+  await writeFile(episodeFileOf(dir), JSON.stringify(onDisk, null, 2), 'utf8')
+  await assert.rejects(
+    captured['studio_write_card'].execute({ no: 'R01', design: '口播阶段就想写设计' }, { signal: signal() }),
+    error => /当前处于「调研」阶段/.test(error.message) && /推进到分镜/.test(error.message),
+  )
+  // 拒绝后 episode 不落卡
+  const untouched = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  assert.equal(untouched.cards.R01.design, '旧设计', '拒绝时不改既有设计')
+  assert.equal(untouched.rev, 3, '拒绝不消耗 rev')
+})
+
+test('studio_write_card：cards 定稿（done）同样拒绝（done 非 active）', async t => {
+  const { dir, captured } = await setup(t)
+  const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
+  onDisk.stages = { script: 'done', cards: 'done' }
+  await writeFile(episodeFileOf(dir), JSON.stringify(onDisk, null, 2), 'utf8')
+  // done≠active：阶段门禁同样拒绝（无 active 时 currentStageOf 兜底取首个条目，拒绝话术随其回退键）
+  await assert.rejects(
+    captured['studio_write_card'].execute({ no: 'R01', design: '定稿后写卡' }, { signal: signal() }),
+    error => /写画面设计请先推进到分镜/.test(error.message),
+  )
 })
 
 test('studio_import_script：缺 markdown / cards 已定稿 → 中文报错', async t => {

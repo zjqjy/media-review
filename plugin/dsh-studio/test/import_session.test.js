@@ -97,21 +97,61 @@ test('GET episode?cwd= 显式优先于会话推断', async t => {
   assert.match(missing.body.error, /项目目录不存在/)
 })
 
-test('POST import-script：空稿项目补稿并翻到脚本阶段', async t => {
+test('POST import-script：空稿项目补稿——只导数据不推进阶段（B14）', async t => {
   const { dirA, api } = await setup(t)
   await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA })
   const { status, body } = await call(api, 'POST', '/studio/api/import-script', { cwd: dirA, mdPath: '稿A.md' })
   assert.equal(status, 200)
   assert.deepEqual(body.episode.script.rows.map(row => row.no), ['R01'])
   assert.equal(body.episode.script.mdPath, '稿A.md')
-  assert.equal(body.episode.stages.research, 'done')
-  assert.equal(body.episode.stages.outline, 'done')
-  assert.equal(body.episode.stages.script, 'done')
-  assert.equal(body.episode.stages.cards, 'active')
+  // B14 阶段越权修复：bootstrap（无稿）建的是 research=active——导入不再翻转 stages
+  assert.equal(body.episode.stages.research, 'active', '导入不推进：research 保持 active')
+  assert.equal(body.episode.stages.outline, 'locked')
+  assert.equal(body.episode.stages.script, 'locked')
+  assert.equal(body.episode.stages.cards, 'locked')
   assert.equal(body.episode.rev, 2)
 })
 
-test('POST import-script：换稿按 body.cwd 显式目录更新', async t => {
+test('POST stages/advance：显式推进（当前 done/下一 active）与跳过（skipped）', async t => {
+  const { dirA, api } = await setup(t)
+  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA })
+  // 先补稿（不推进阶段），再四步推进 research→outline→script→voiceover→cards
+  await call(api, 'POST', '/studio/api/import-script', { cwd: dirA, mdPath: '稿A.md' })
+  const advance = async () => {
+    const episode = JSON.parse(await readFile(episodeFileOf(dirA), 'utf8'))
+    return call(api, 'POST', '/studio/api/stages/advance', { cwd: dirA, rev: episode.rev })
+  }
+  const s1 = await advance()
+  assert.equal(s1.status, 200)
+  assert.equal(s1.body.stages.research, 'done')
+  assert.equal(s1.body.stages.outline, 'active')
+  const s2 = await advance()
+  assert.equal(s2.body.stages.outline, 'done')
+  assert.equal(s2.body.stages.script, 'active')
+  const s3 = await advance()
+  assert.equal(s3.body.stages.script, 'done')
+  assert.equal(s3.body.stages.voiceover, 'active')
+  // 跳过：voiceover 显式标 skipped（不记 done），cards 转 active
+  const episode3 = JSON.parse(await readFile(episodeFileOf(dirA), 'utf8'))
+  const s4 = await call(api, 'POST', '/studio/api/stages/advance', { cwd: dirA, rev: episode3.rev, mode: 'skip' })
+  assert.equal(s4.status, 200)
+  assert.equal(s4.body.stages.voiceover, 'skipped', '跳过=显式标 skipped')
+  assert.equal(s4.body.stages.cards, 'active')
+  // 推进到底：cards→storyboard→assets→compose→publish→review，最后阶段再推一次记 done、无下一阶段，仍 200
+  for (let i = 0; i < 6; i += 1) await advance()
+  const final = JSON.parse(await readFile(episodeFileOf(dirA), 'utf8'))
+  assert.equal(final.stages.review, 'done', '最后阶段推进记 done')
+  // 全部无 active：再推 → 400 中文
+  const finalRev = final.rev
+  const over = await call(api, 'POST', '/studio/api/stages/advance', { cwd: dirA, rev: finalRev })
+  assert.equal(over.status, 400)
+  assert.match(over.body.error, /没有活跃阶段/)
+  // 乐观 rev：过期 rev → 409
+  const stale = await call(api, 'POST', '/studio/api/stages/advance', { cwd: dirA, rev: 1 })
+  assert.equal(stale.status, 409)
+})
+
+test('POST import-script：换稿按 body.cwd 显式目录更新（stages 不动，B14）', async t => {
   const { dirA, dirB, api } = await setup(t)
   await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirA, mdPath: '稿A.md' })
   await call(api, 'POST', '/studio/api/bootstrap', { cwd: dirB, mdPath: '稿B.md' })
@@ -119,8 +159,7 @@ test('POST import-script：换稿按 body.cwd 显式目录更新', async t => {
   assert.equal(status, 200)
   assert.deepEqual(body.episode.script.rows.map(row => row.no), ['R01', 'R02'])
   assert.equal(body.episode.script.mdPath, '稿B.md')
-  assert.equal(body.episode.stages.research, 'done')
-  assert.equal(body.episode.stages.outline, 'done')
+  // B14：带稿 bootstrap 的默认 stages（script=done/cards=active）不被导入改动
   assert.equal(body.episode.stages.script, 'done')
   assert.equal(body.episode.stages.cards, 'active')
   assert.equal(body.episode.rev, 2)
