@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { STAGES } from './stages.js'
 
+// B6 整栏折叠：整个侧栏可收成细条（点细条展开），选择记忆 localStorage 重启保持。
+const SIDEBAR_COLLAPSED_KEY = 'dsh-studio.sidebar.collapsed'
+export function readSidebarCollapsed() {
+  try { return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1' } catch { return false }
+}
+export function writeSidebarCollapsed(value) {
+  try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? '1' : '0') } catch { /* 无存储环境忽略 */ }
+}
+
 function shortCwd(cwd) {
   const parts = cwd.split(/[\\/]/).filter(part => part !== '')
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : cwd
@@ -113,7 +122,25 @@ function StagesSection({ episode }) {
   )
 }
 
-export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
+export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, collapsed = false, onToggleCollapsed }) {
+  // 折叠态：细条——竖排「Studio」+ 展开 caret，整条可点
+  if (collapsed) {
+    return (
+      <aside
+        className="studio-sidebar collapsed"
+        role="button"
+        tabIndex={0}
+        title="展开侧栏"
+        aria-label="展开侧栏"
+        onClick={onToggleCollapsed}
+        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggleCollapsed?.() } }}
+      >
+        <span className="brand-mark">◆</span>
+        <span className="side-expand-word">工作台</span>
+        <span className="side-caret">▸</span>
+      </aside>
+    )
+  }
   return (
     <aside className="studio-sidebar">
       <div className="brand">
@@ -122,6 +149,13 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
           <div className="brand-name">Studio</div>
           <div className="brand-sub">自媒体工作台</div>
         </div>
+        <button
+          type="button"
+          className="side-collapse-btn"
+          aria-label="收起侧栏"
+          title="收起侧栏"
+          onClick={onToggleCollapsed}
+        >«</button>
       </div>
       <EpisodeSwitcher episode={episode} recents={recents} onOpenProject={onOpenProject} onOpenWizard={onOpenWizard} />
       <StagesSection episode={episode} />

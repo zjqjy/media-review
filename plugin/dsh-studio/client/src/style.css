@@ -95,6 +95,37 @@ button.side-label-toggle {
 button.side-label-toggle:hover { color: #dfe3ea; }
 .side-caret { color: #6f747d; font-size: 10px; }
 button.side-label-toggle .stage-current { margin-left: auto; }
+/* B6 整栏折叠：收起=细条（竖排，整条可点展开）；展开态 brand 行尾挂收起按钮 */
+.studio-sidebar.collapsed {
+  width: 36px;
+  min-width: 36px;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.studio-sidebar.collapsed:hover { background: #14151a; }
+.studio-sidebar.collapsed .side-expand-word {
+  writing-mode: vertical-rl;
+  letter-spacing: 4px;
+  color: #9aa0a6;
+  font-size: 11px;
+}
+.studio-sidebar.collapsed:hover .side-expand-word { color: #dfe3ea; }
+.side-collapse-btn {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: #6f747d;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.side-collapse-btn:hover { color: #dfe3ea; background: rgba(255, 255, 255, .08); }
 .side-section { min-width: 0; }
 .episode-title {
   padding: 8px 10px;
