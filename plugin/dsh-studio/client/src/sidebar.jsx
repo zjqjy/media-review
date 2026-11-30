@@ -71,6 +71,48 @@ function EpisodeSwitcher({ episode, recents, onOpenProject, onOpenWizard }) {
   )
 }
 
+// B6 阶段列表折叠：侧栏十段全铺占大半屏，默认收成一行「阶段 ▸ 当前阶段名」，
+// 点「阶段」标签开合；记忆在 localStorage（键固定，重启保持）。
+const STAGES_COLLAPSED_KEY = 'dsh-studio.sidebar.stagesCollapsed'
+function stagesCollapsedInitial() {
+  try { return window.localStorage.getItem(STAGES_COLLAPSED_KEY) !== '0' } catch { return true }
+}
+function StagesSection({ episode }) {
+  const [collapsed, setCollapsed] = useState(stagesCollapsedInitial)
+  const toggle = () => setCollapsed(value => {
+    try { window.localStorage.setItem(STAGES_COLLAPSED_KEY, value ? '0' : '1') } catch { /* 无存储环境忽略 */ }
+    return !value
+  })
+  const active = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'active')
+  const skipped = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'skipped')
+  const currentLabel = active !== undefined ? active.label : skipped !== undefined ? `${skipped.label}（跳过）` : '未开始'
+  return (
+    <div className="side-section side-stages">
+      <button
+        type="button"
+        className="side-label side-label-toggle"
+        aria-expanded={!collapsed}
+        title={collapsed ? '展开阶段列表' : '收起阶段列表'}
+        onClick={toggle}
+      >
+        阶段 <span className="side-caret">{collapsed ? '▸' : '▾'}</span>
+        {collapsed ? <span className="stage-current">{currentLabel}</span> : null}
+      </button>
+      {!collapsed ? STAGES.map(stage => {
+        const state = episode?.stages?.[stage.key] ?? 'locked'
+        return (
+          <div key={stage.key} className={`stage stage-${state}`}>
+            <span className="stage-mark">{state === 'done' ? '✓' : state === 'active' ? '•' : state === 'skipped' ? '∅' : ''}</span>
+            <span className="stage-name">{stage.label}</span>
+            {state === 'active' ? <span className="stage-current">当前</span> : null}
+            {state === 'skipped' ? <span className="stage-current stage-skipped">跳过</span> : null}
+          </div>
+        )
+      }) : null}
+    </div>
+  )
+}
+
 export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
   return (
     <aside className="studio-sidebar">
@@ -82,20 +124,7 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard }) {
         </div>
       </div>
       <EpisodeSwitcher episode={episode} recents={recents} onOpenProject={onOpenProject} onOpenWizard={onOpenWizard} />
-      <div className="side-section side-stages">
-        <div className="side-label">阶段</div>
-        {STAGES.map(stage => {
-          const state = episode?.stages?.[stage.key] ?? 'locked'
-          return (
-            <div key={stage.key} className={`stage stage-${state}`}>
-              <span className="stage-mark">{state === 'done' ? '✓' : state === 'active' ? '•' : state === 'skipped' ? '∅' : ''}</span>
-              <span className="stage-name">{stage.label}</span>
-              {state === 'active' ? <span className="stage-current">当前</span> : null}
-              {state === 'skipped' ? <span className="stage-current stage-skipped">跳过</span> : null}
-            </div>
-          )
-        })}
-      </div>
+      <StagesSection episode={episode} />
     </aside>
   )
 }

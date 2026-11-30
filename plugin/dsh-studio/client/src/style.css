@@ -79,6 +79,22 @@
 .brand-name { font-size: 14px; font-weight: 700; letter-spacing: .5px; }
 .brand-sub { margin-top: 1px; color: #9aa0a6; font-size: 11px; }
 .side-label { margin-bottom: 6px; color: #6f747d; font-size: 11px; letter-spacing: 1px; }
+/* B6 阶段折叠：「阶段」标签变可点开合按钮，收起时行内显示当前阶段徽标 */
+button.side-label-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.side-label-toggle:hover { color: #dfe3ea; }
+.side-caret { color: #6f747d; font-size: 10px; }
+button.side-label-toggle .stage-current { margin-left: auto; }
 .side-section { min-width: 0; }
 .episode-title {
   padding: 8px 10px;
