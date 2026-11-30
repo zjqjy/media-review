@@ -880,8 +880,11 @@ export function apply(ctx) {
         return sendJson(res, 200, episode)
       }
       if (path === '/studio/api/annotations' && req.method === 'POST') {
-        // 增：单条创建（409=乐观 rev 冲突）。锚定三件套（exact/prefix/suffix）由 host 按句块补齐——
-        // client 只给句号 start，hash 口径不分散到两端；client 已给 exact 时保留（引文回落凭据优先）。
+        // 增：单条创建（409=乐观 rev 冲突）。锚定分两模式（B5）：
+        // - 句号模式（exact 空，阶段视图/镜头卡）：锚定三件套由 host 按句块补齐——client 只给句号 start，
+        //   hash 口径不分散到两端；client 已给 exact 时保留（引文回落凭据优先）。
+        // - 引文模式（exact 非空，B5 产物预览划选）：start=划选字符偏移（1 起）、exact=quote 引文，
+        //   不做句号校验也不补锚定（client 持 quote 自校验，错位时预览内降级只显列表）；仅限产物批注。
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const store = storeFor(dir)
@@ -890,26 +893,35 @@ export function apply(ctx) {
         const artifactId = typeof raw?.target?.artifactId === 'string' ? raw.target.artifactId : ''
         const requestedStart = raw?.target?.selector?.start
         if (!Number.isSafeInteger(requestedStart) || requestedStart < 1) {
-          throw new InputError('target.selector.start 必须是正整数（句号）')
-        }
-        const { title, blocks } = await blocksForTarget(store, dir, artifactId)
-        const block = blocks[requestedStart - 1] ?? null
-        if (block === null) {
-          throw new InputError(`句号越界：start=${requestedStart}，${title} 共 ${blocks.length} 句`)
+          throw new InputError('target.selector.start 必须是正整数（句号/字符偏移）')
         }
         const rawExact = raw?.target?.selector?.exact
+        const quoteMode = typeof rawExact === 'string' && rawExact.trim() !== ''
+        if (quoteMode && artifactId === '') throw new InputError('引文锚定批注仅支持产物（target.artifactId 非空）')
+        const { title, blocks } = await blocksForTarget(store, dir, artifactId)
+        const block = quoteMode ? null : (blocks[requestedStart - 1] ?? null)
+        if (quoteMode !== true && block === null) {
+          throw new InputError(`句号越界：start=${requestedStart}，${title} 共 ${blocks.length} 句`)
+        }
         const annotation = {
           id: typeof raw?.id === 'string' && raw.id.trim() !== ''
             ? raw.id.trim()
             : `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           target: {
             artifactId,
-            selector: {
-              start: block.start,
-              exact: typeof rawExact === 'string' && rawExact !== '' ? rawExact : block.exact,
-              prefix: block.prefix,
-              suffix: block.suffix,
-            },
+            selector: quoteMode
+              ? {
+                start: requestedStart,
+                exact: rawExact,
+                prefix: typeof raw?.target?.selector?.prefix === 'string' ? raw.target.selector.prefix : '',
+                suffix: typeof raw?.target?.selector?.suffix === 'string' ? raw.target.selector.suffix : '',
+              }
+              : {
+                start: block.start,
+                exact: typeof rawExact === 'string' && rawExact !== '' ? rawExact : block.exact,
+                prefix: block.prefix,
+                suffix: block.suffix,
+              },
           },
           body: {
             type: raw?.body?.type,
