@@ -1,6 +1,9 @@
 // canvas.json ↔ React Flow 的双向映射：voice/script_card 按 rxx 合并渲染成组卡。
 // S11/M2 挂回落位复用 host 落位引擎的同一套口径常量（列距/估高/碰撞步长/节点宽）。
 import { COLUMN_GAP, COLLIDE_STEP, EST_HEIGHT, NODE_WIDTHS } from '../../lib/artifacts.js'
+// S16-A 卡种注册表：卡种数据接缝（doc↔RF 双向映射）收进 node-registry.js，本文件只按 kind/type 查表；
+// voice/script_card 按 rxx 合并的特例仍留在 deriveFlow（画布级合并，不属单卡种规则）。
+import { NODE_TYPE_BY_KIND, NODE_TYPE_DEFS } from './node-registry.js'
 const GROUP_KINDS = new Set(['voice', 'script_card'])
 // 可删除元素：随手记、文本、素材、AI 处理器、产物登记卡与镜头卡；成品段（deliverable）保护。
 // S11/M3：锁定（data.locked）的卡同样挡回（锁定=不可拖不可删）。
@@ -66,71 +69,11 @@ export function deriveFlow(canvas) {
   for (const [id, node] of entries) {
     if (remap.has(id)) continue
     const position = positionOf(node, id, positions) ?? { x: 0, y: 0 }
-    if (node.kind === 'ai') {
-      nodes.push({
-        id,
-        type: 'ai',
-        position,
-        data: {
-          instruction: typeof node.instruction === 'string' ? node.instruction : '',
-          conversation: typeof node.conversation === 'string' ? node.conversation : undefined,
-          // S11/M2 挂回副本标记：复制自哪个 AI 结点（卡头「复制自」徽章展示用）
-          clonedFrom: typeof node.clonedFrom === 'string' && node.clonedFrom !== '' ? node.clonedFrom : undefined,
-          // S11/M3 切换预设：未绑定会话的 AI 卡可挂 agentPreset（新建会话时生效）
-          ...(typeof node.agentPreset === 'string' && node.agentPreset !== '' ? { agentPreset: node.agentPreset } : {}),
-        },
-      })
-    } else if (node.kind === 'deliverable') {
-      nodes.push({ id, type: 'deliverable', position, data: { rxx: typeof node.rxx === 'string' ? node.rxx : '' } })
-    } else if (node.kind === 'sticky' || node.kind === 'text') {
-      nodes.push({ id, type: node.kind, position, data: { text: typeof node.text === 'string' ? node.text : '' } })
-    } else if (node.kind === 'asset') {
-      nodes.push({
-        id,
-        type: 'asset',
-        position,
-        data: {
-          path: typeof node.path === 'string' ? node.path : '',
-          // A2 素材备注：canvas 节点 note 字段随 round-trip 往返
-          note: typeof node.note === 'string' ? node.note : '',
-        },
-      })
-    } else if (node.kind === 'artifact') {
-      nodes.push({
-        id,
-        type: 'artifact',
-        position,
-        data: {
-          art: typeof node.art === 'string' ? node.art : 'file',
-          title: typeof node.title === 'string' ? node.title : '产物',
-          rel: typeof node.rel === 'string' ? node.rel : '',
-          mime: typeof node.mime === 'string' ? node.mime : '',
-        },
-      })
-    } else if (node.kind === 'link') {
-      // S15 网页链接卡：URL 粘贴/AI 挂链接 → iframe 实时预览
-      nodes.push({
-        id,
-        type: 'link',
-        position,
-        data: { url: typeof node.url === 'string' ? node.url : '' },
-      })
-    } else if (node.kind === 'group') {
-      const sized = Number.isFinite(node.width) && Number.isFinite(node.height)
-        && node.width > 0 && node.height > 0
-        ? { style: { width: node.width, height: node.height } }
-        : {}
-      nodes.push({
-        id,
-        type: 'group',
-        position,
-        zIndex: -1,
-        data: {
-          title: typeof node.title === 'string' ? node.title : '容器',
-          members: Array.isArray(node.members) ? node.members : [],
-        },
-        ...sized,
-      })
+    // S16-A 卡种注册表：per-kind 分支收进 node-registry.js，按 kind 查 def 直出 RF 节点；
+    // 未注册 kind 走 unknown 兜底（rawNodes 保底 + unknown 卡展示 kind）。
+    const def = NODE_TYPE_BY_KIND.get(node.kind)
+    if (def !== undefined) {
+      nodes.push(def.toFlow(id, node, position))
     } else {
       rawNodes[id] = node
       nodes.push({ id, type: 'unknown', position, data: { kind: node.kind, label: id } })
@@ -184,51 +127,12 @@ export function flowToCanvas(nodes, edges, camera, rawNodes) {
   const doc = { nodes: {}, edges: [], camera: { x: camera.x, y: camera.y, zoom: camera.zoom } }
   for (const node of nodes) {
     const position = { x: node.position.x, y: node.position.y }
-    if (node.type === 'shot') {
-      doc.nodes[node.id] = { kind: 'script_card', rxx: node.id, ...position }
-    } else if (node.type === 'ai') {
-      const entry = {
-        kind: 'ai',
-        instruction: node.data?.instruction ?? '',
-        conversation: typeof node.data?.conversation === 'string' ? node.data.conversation : '',
-        ...position,
-      }
-      // S11/M2：挂回副本的来源 AI 标记随 round-trip 落盘（非空才写，落盘不残留）
-      if (typeof node.data?.clonedFrom === 'string' && node.data.clonedFrom !== '') entry.clonedFrom = node.data.clonedFrom
-      doc.nodes[node.id] = entry
-    } else if (node.type === 'deliverable') {
-      doc.nodes[node.id] = { kind: 'deliverable', rxx: node.data?.rxx ?? '', ...position }
-    } else if (node.type === 'sticky' || node.type === 'text') {
-      doc.nodes[node.id] = { kind: node.type, text: typeof node.data?.text === 'string' ? node.data.text : '', ...position }
-    } else if (node.type === 'asset') {
-      const entry = { kind: 'asset', path: typeof node.data?.path === 'string' ? node.data.path : '', ...position }
-      // A2 素材备注：非空才写 note 字段（清空后落盘不残留）
-      if (typeof node.data?.note === 'string' && node.data.note !== '') entry.note = node.data.note
-      doc.nodes[node.id] = entry
-    } else if (node.type === 'artifact') {
-      const entry = {
-        kind: 'artifact',
-        art: typeof node.data?.art === 'string' ? node.data.art : 'file',
-        title: typeof node.data?.title === 'string' ? node.data.title : '',
-        rel: typeof node.data?.rel === 'string' ? node.data.rel : '',
-        ...position,
-      }
-      if (typeof node.data?.mime === 'string' && node.data.mime !== '') entry.mime = node.data.mime
-      doc.nodes[node.id] = entry
-    } else if (node.type === 'link') {
-      // S15 网页链接卡往返：url 非空才落盘（空壳不残留）
-      const url = typeof node.data?.url === 'string' ? node.data.url : ''
-      if (url !== '') doc.nodes[node.id] = { kind: 'link', url, ...position }
-    } else if (node.type === 'group') {
-      const entry = {
-        kind: 'group',
-        title: typeof node.data?.title === 'string' ? node.data.title : '容器',
-        members: Array.isArray(node.data?.members) ? node.data.members : [],
-        ...position,
-      }
-      if (Number.isFinite(node.style?.width) && node.style.width > 0) entry.width = node.style.width
-      if (Number.isFinite(node.style?.height) && node.style.height > 0) entry.height = node.style.height
-      doc.nodes[node.id] = entry
+    // S16-A 卡种注册表：per-type 序列化收进 node-registry.js，按 type 查 def；
+    // toDoc 返回 null = 不落盘（如 link 的空 url），未注册 type 走 rawNodes 兜底。
+    const def = NODE_TYPE_DEFS[node.type]
+    if (def !== undefined && def.toDoc !== undefined) {
+      const entry = def.toDoc(node, position)
+      if (entry !== null) doc.nodes[node.id] = entry
     } else {
       doc.nodes[node.id] = { ...(rawNodes?.[node.id] ?? { kind: node.data?.kind ?? 'unknown' }), ...position }
     }
