@@ -772,6 +772,11 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .conv-bind-skill select:focus { outline: none; border-color: rgba(91, 141, 255, .6); }
 .conv-bind-empty { margin-top: 4px; color: #4a4d53; font-size: 11px; text-align: center; }
 .conv-bind-error { margin: 8px 0 0; color: #f87171; font-size: 11px; line-height: 1.5; word-break: break-all; }
+
+/* ── B12 在此后插入镜头：迷你输入浮层（口播必填+画面可选） ── */
+.shot-insert .conv-search { font-family: inherit; line-height: 1.5; resize: vertical; }
+.shot-insert-actions { display: flex; gap: 6px; margin-top: 10px; }
+.shot-insert-actions .conv-option { flex: 1; text-align: center; }
 .ai-title { color: #a76cff; }
 .ai-instruction {
   display: block;
