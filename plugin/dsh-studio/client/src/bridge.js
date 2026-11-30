@@ -436,16 +436,39 @@ function stagePackSectionOf(stagePack) {
   return lines.join('\n')
 }
 
+// S16-D 能力挂载注入行：挂载技能（【技能】可用技能）+ 能力包（【能力包】名称：描述）各一行，
+// 位置=技能段之后——让 AI 知道自己挂着什么能力。坏项跳过；无描述/提示省略冒号段；空数组零行。
+function capabilityLinesOf(attachedSkills, attachedPacks) {
+  const lines = []
+  for (const row of Array.isArray(attachedSkills) ? attachedSkills : []) {
+    if (row === null || typeof row !== 'object' || typeof row.id !== 'string' || row.id === '') continue
+    lines.push(typeof row.hint === 'string' && row.hint !== ''
+      ? `【技能】处理本任务时可用技能 ${row.id}：${row.hint}`
+      : `【技能】处理本任务时可用技能 ${row.id}`)
+  }
+  for (const row of Array.isArray(attachedPacks) ? attachedPacks : []) {
+    if (row === null || typeof row !== 'object' || typeof row.name !== 'string' || row.name === '') continue
+    lines.push(typeof row.description === 'string' && row.description !== ''
+      ? `【能力包】${row.name}：${row.description}`
+      : `【能力包】${row.name}`)
+  }
+  return lines
+}
+
 // 组装 AI 卡 prompt。两条素材通道：
 // - wires（结构化，C1.4 边注）：每路 { kind, title, body, note } → 【输入N · 类型 · 标题 · 本路要求:xxx】块；
 // - materials（扁平行，旧口径）：兼容镜头卡等无连线路径与既有测试。
 // N1 图卡段：graphCard 非空时注入（结构化路径在【总要求】前，扁平路径在指令前）——发送前现拉的画布邻域。
 // S12-R0-3 阶段资产包：stagePack（lib/stage_packs.js 取包）非空时在阶段指令尾部位置注入
 // 【阶段资产包】段——不再硬编码任务类型，未传包不生成该段。
+// S16-D 能力挂载：attachedSkills/attachedPacks（assembleAiNode 反查清单后的 {id,hint}/{name,description}）
+// 在技能段之后注入【技能】/【能力包】行，让 AI 知道卡上挂着什么能力。
 export function buildAiNodePrompt({
   instruction, materials = [], wires = [], skipped, projectCwd, skill, stagePack = null, sourceNodeId = '', artifacts = [], graphCard = '',
+  attachedPacks = [], attachedSkills = [],
 }) {
   const structured = Array.isArray(wires) && wires.length > 0
+  const capLines = capabilityLinesOf(attachedSkills, attachedPacks)
   let text
   if (structured) {
     // 结构化口径：【图卡】+【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
@@ -457,6 +480,7 @@ export function buildAiNodePrompt({
         ? `【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
         : `【技能指令】处理本任务时使用技能 ${skill.id}`)
     }
+    if (capLines.length > 0) sections.push(capLines.join('\n'))
     const blocks = wires.map((wire, index) => {
       const note = typeof wire.note === 'string' && wire.note.trim() !== '' ? wire.note.trim() : ''
       const head = `【输入${index + 1} · ${wire.kind} · ${wire.title}${note !== '' ? ` · 本路要求:${note}` : ''}】`
@@ -474,6 +498,7 @@ export function buildAiNodePrompt({
         ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
         : `\n【技能指令】处理本任务时使用技能 ${skill.id}`
     }
+    for (const line of capLines) text += `\n${line}`
     if (list.length > 0) {
       text += `\n\n引用素材（按连线顺序）：\n${list.join('\n')}`
       if (skipped > 0) text += '\n（未知节点已略过）'

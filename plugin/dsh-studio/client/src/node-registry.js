@@ -15,6 +15,15 @@
 // - toFlow(id, docNode, position)：doc 条目 → RF 节点（deriveFlow 用）；
 // - toDoc(rfNode, position)：RF 节点 → doc 条目；返回 null = 不落盘（如 link 的空 url）。
 // 逐条复刻 S16-A 之前 graph.js else-if 链的行为（默认值/条件字段/键序照抄），round-trip 逐字节一致。
+
+// S16-D 能力挂载数组清洗：字符串数组 → 去坏项（非字符串/空串），全空回 undefined=
+// 调用方省略字段（doc 落盘不残留、RF data 不挂空数组）。attachedPacks/attachedSkills 共用。
+const attachedIdsOf = value => {
+  if (Array.isArray(value) === false) return undefined
+  const ids = value.filter(item => typeof item === 'string' && item !== '')
+  return ids.length > 0 ? ids : undefined
+}
+
 export const NODE_TYPE_DEFS = {
   // 镜头卡：doc 侧是 voice/script_card 两个 kind，deriveFlow 里按 rxx 合并成一张 shot 卡
   //（合并特例保留在 deriveFlow 内，不查本表——toFlow 描述的是合并后单卡的形状，id 即 rxx）。
@@ -25,19 +34,22 @@ export const NODE_TYPE_DEFS = {
   },
   ai: {
     kinds: ['ai'],
-    toFlow: (id, docNode, position) => ({
-      id,
-      type: 'ai',
-      position,
-      data: {
+    toFlow: (id, docNode, position) => {
+      const data = {
         instruction: typeof docNode.instruction === 'string' ? docNode.instruction : '',
         conversation: typeof docNode.conversation === 'string' ? docNode.conversation : undefined,
         // S11/M2 挂回副本标记：复制自哪个 AI 结点（卡头「复制自」徽章展示用）
         clonedFrom: typeof docNode.clonedFrom === 'string' && docNode.clonedFrom !== '' ? docNode.clonedFrom : undefined,
         // S11/M3 切换预设：未绑定会话的 AI 卡可挂 agentPreset（新建会话时生效）
         ...(typeof docNode.agentPreset === 'string' && docNode.agentPreset !== '' ? { agentPreset: docNode.agentPreset } : {}),
-      },
-    }),
+      }
+      // S16-D 能力挂载：attachedPacks/attachedSkills 字符串数组随 round-trip（空/坏项省略，落盘不残留）
+      const packs = attachedIdsOf(docNode.attachedPacks)
+      if (packs !== undefined) data.attachedPacks = packs
+      const skills = attachedIdsOf(docNode.attachedSkills)
+      if (skills !== undefined) data.attachedSkills = skills
+      return { id, type: 'ai', position, data }
+    },
     toDoc: (rfNode, position) => {
       const entry = {
         kind: 'ai',
@@ -47,6 +59,11 @@ export const NODE_TYPE_DEFS = {
       }
       // S11/M2：挂回副本的来源 AI 标记随 round-trip 落盘（非空才写，落盘不残留）
       if (typeof rfNode.data?.clonedFrom === 'string' && rfNode.data.clonedFrom !== '') entry.clonedFrom = rfNode.data.clonedFrom
+      // S16-D：能力挂载随 round-trip 落盘（非空字符串数组才写，清空后落盘不残留）
+      const packs = attachedIdsOf(rfNode.data?.attachedPacks)
+      if (packs !== undefined) entry.attachedPacks = packs
+      const skills = attachedIdsOf(rfNode.data?.attachedSkills)
+      if (skills !== undefined) entry.attachedSkills = skills
       return entry
     },
   },
