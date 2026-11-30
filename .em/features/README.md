@@ -16,6 +16,7 @@
 | S12 | P18-中段：AI 画布感知契约（脏标记+现拉图卡/查询工具+阶段资产包/鼠标键盘重映射+死区修复） | ✅ 开发完成（N1~N3 全 done：228 插件测试全绿）· 待宿主真流线复验 → /em verify s12 → 分批入库 | `S12-ai-canvas-contract/` |
 | S13 | P18-收尾：kind 修正（可提前热修）+ 预览登记表围栏 + 素材整理三层约定/工具/晋升制（音轨阶段已撤销） | ✅ 开发完成（T1~T3 全 done：246 插件测试+504 python 测试全绿）· 待宿主复验 → /em verify s13 → 分批入库 | `S13-p18-cleanup/` |
 | S14 | 插件发布管线：服务器私域分发（npm.embedai.top + Verdaccio Docker）+ 发布命令审核门禁（敏感规则表硬拒+可疑复核） | ✅✅ 全链闭环（公网 200+0.2.1 入源+门禁发布命令；待好友实测+em verify） | `S14-release-pipeline/` |
-| S15 | 画布粘贴（图片/文件→01_素材/剪贴板素材卡、文字→便签）+ 更新自检浮条（registry latest 对比+面板引导） | 🔄 立项完成（R3 已落盘：方案 A 选定，S15-A~C 待开发） | `S15-paste-and-update/` |
+| S15 | 画布粘贴（图片/文件→01_素材/剪贴板素材卡、文字→便签）+ 更新自检浮条（registry latest 对比+面板引导） | ✅ 完成（S15-A/B/C 已随 0.3.0~0.3.9 发布实锚；em verify 待补） | `S15-paste-and-update/` |
+| S16 | canvas-core-p1 画布核心一期（EM 能力包试点+kb 注册与知识卡回链+palette v1+阶段推荐；方案依据 S24 报告） | 🆕 计划完成（S16-A 待执行；分支 feature/canvas-core） | `S16-canvas-core-p1/` |
 
 <!-- 完成的步骤整目录由 /em result 提示 mv 到 history/（LIFECYCLE #8） -->
