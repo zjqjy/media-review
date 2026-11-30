@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
-import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, markSegmentsOf, normalizeQuote, relPathUnder } from './bridge.js'
+import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, markSegmentsOf, normalizeQuote, normalizeQuoteFull, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
 import { fetchEmSummary, fetchKbCard } from './api.js'
 import { parseOrigin } from '../../lib/kb_cards.js'
@@ -728,11 +728,11 @@ function ArtifactTextPreview({ title, rel, src, onClose, artifactId = '' }) {
   const pendingCount = artifactAnnotations.filter(item => item?.resolved !== true).length
   const annoSig = artifactAnnotations.map(item => `${item?.id ?? ''}:${item?.resolved === true ? 1 : 0}`).join('|')
 
-  // 划选→偏移：选区两端相对正文容器的字符偏移（Range 串接长度=textContent 域），quote 规范化截 120
+  // 划选→偏移：选区两端相对正文容器的字符偏移（Range 串接长度=textContent 域），quote 全量规范化（不截断——大段划选存全量，对位引擎空白不敏感，B5 复验 v2）
   const onBodyMouseUp = event => {
     if (artifactId === '') return
     const selection = window.getSelection()
-    const quote = normalizeQuote(selection?.toString() ?? '')
+    const quote = normalizeQuoteFull(selection?.toString() ?? '')
     const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
     const body = bodyRef.current
     if (quote === '' || range === null || body === null || body.contains(range.commonAncestorContainer) === false) {

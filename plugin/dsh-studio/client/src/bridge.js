@@ -124,6 +124,13 @@ export function normalizeQuote(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
 }
 
+// B5 复验 v2：产物预览划选专用——压缩空白+去首尾，**不截断**（大纲/AI 回复卡的大段划选
+// 动辄几百字，截 120 会让高亮只落前 120 字跨度、其余「跳掉」；对位引擎是空白不敏感的，
+// 全量 quote 照样定位）。ShotNode 口播划选保持截 120 旧口径不变。
+export function normalizeQuoteFull(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim()
+}
+
 // 未决区间切分：text=预览正文纯文本（textContent 域），annotations=该产物的批注清单。
 // B5 复验修正（多行选区全跳）：quote 是规范化文本（换行→空格、去首尾、截 120），与原文逐字比对
 // 必然错位——改为**空白不敏感对位**：构建正文的规范化视图+原文位置映射，在视图里定位 quote 后
