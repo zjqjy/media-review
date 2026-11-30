@@ -656,6 +656,65 @@
 - 修复:compactTextBody 阈值内联（≤600 全文;超出 240 字预览+字数+指路:产物/素材→读 rel 文件,便签/文本→studio_get_canvas,host 摘要补 sticky/text 节点 text 全文字段补齐读取通道）;资产包渲染砍术语表/该连的图（数据保留可恢复）;意图优先行压缩
 - 验证:275 测试绿;0.3.9 发布实锚;批量模式继续,队列清空
 
+## [2026-11-30 18:25] 会话续: S24 一期前的分支策略（用户裁定）
+- 用户定:`feature/dsh-studio` 为**正式版本分支**（0.3.x 发布线,媒体功能与 bug 队列修复都在它上面走）;新开 `feature/canvas-core` 承载能力编排画布开发（S24 一期 EM 能力包试点起）
+- 期约:一~三期在 canvas-core 分支做加法（卡种注册表/EM 适配器/kb 能力/palette）,零碰媒体现有功能;四期媒体并入才动媒体代码,且「只开 [media]=现行 Studio」体验不变
+- 现有自媒体连续性:朋友装的 0.3.x 与私有源 latest 不受影响;正式分支随时可发版;canvas-core 稳定后再考虑合并回正式线
+- 后续:bug 队列 B3/B4/B5 在正式分支走「统一修」;一期开工前树干净（0.3.11 = 0d9a47a）
+
+## [2026-11-30 18:55] 会话续: S16 计划落盘（画布核心一期：EM 能力包试点+kb+palette+阶段推荐，中档 R0-R2 确认）
+- 起因:S24 评估验收后用户开工一期（/em new，feature/canvas-core 分支）;方案依据=S24 报告八章（引用不重讨）
+- R0 两问:①范围=全量一期五件套（EM 只读卡+卡种注册表+kb-mcp 注册+知识卡回链+palette v1 拖挂与能力显示+阶段推荐 v1,M~L;用户点破 kb 已是 MCP→kb 部分收缩为注册+知识卡落画布）②同画布混排（EM 卡落现有 Code 画布,不引入空间机制;用户追加聚合优先约束——常驻仅 1 张项目卡,禁止全量铺卡）
+- R2 拆分 S16-A~E:A 注册表接缝+client 跨插件 spike（S24 ⑧.3 首件事）→B EM 只读适配器（/studio/api/em/*+项目卡聚合+下钻）→C kb 注册+知识卡回链→D palette v1+/studio/api/packs+拖挂+能力组 chips→E 阶段推荐 v1+验收;依赖 A→B/C/D→E,2.5~3 天
+- 下一步:执行 S16-A → /em verify s16-a
+
+## [2026-11-30 19:05] 会话续: 需求记录盘点（用户问「其的几个需求有记录吗」）
+- 全量对照确认:散落需求全部有账可查——S24 后置项（EM 写路径/空间机制/媒体包化/L3 市场索引）在 report.md 分期;B3/B4/B5 在 bug-queue.md;B1 扩展点（镜头卡链路推送）在 journal;P23 残留与四阶段资产包在 state.md 后置池;Hexo 覆盖风险在 EM 仓库 journal
+- 补记一个语义缺口:S16-E 用户原话是「内置**或者**推荐」技能/插件/MCP——一期只交付推荐标记,**自动挂载（内置）深度留验收时定**,已在 plan.md S16-E 标注开放项
+- 分支策略/合并时机在 journal 分支策略条目;n8n 划界（不做触发器/DAG）在 S24 报告 ⑧.3 与 §②
+
+## [2026-11-30 19:20] 会话续: S16-A 完成（子 agent 开发）
+- 交付 1 卡种注册表接缝:新建 client/src/node-registry.js（NODE_TYPE_DEFS 每卡种一条 {kinds,toFlow,toDoc},toDoc 返 null=不落盘;NODE_TYPE_BY_KIND=kind→def Map）;graph.js deriveFlow/flowToCanvas 的 if/else 链改查表（未命中保留 unknown/rawNodes 兜底）,voice/script_card 合并特例与 flags/agentPreset 后处理一行未动;nodes.jsx 末尾追加 NODE_COMPONENTS 组件表（视图层,.jsx 与纯 JS 数据层分文件——node --test 解析不了 JSX）;canvas.jsx 组件字面量改 `const NODE_TYPES = NODE_COMPONENTS`。行为零变化,round-trip 逐字节一致
+- 交付 2 spike 结论:DSH client 插件=共享模块表注册 lazy factory(id=包名,React 不重装,非基线依赖走 dsh.client.external);UI 贡献走 slots.inject(owner 塌缩即销毁恢复即重装);官方同款先例=uiConversation.events.register()+conversation.chat.node 槽位按 kind 贡献渲染器(Conversation 管摆放)。**二~三期拆包=核心画布暴露卡种注册 API+槽位(复刻该模式),EM/媒体包 slots.inject 贡献卡种工厂;host 侧各包本就是独立插件自带 webServer,零新机制**。未验证(如实):自定义 slot props 契约/第三方自持 slot key 需运行时 cordis_inspect_list/query(本会话无此工具);多插件 bundle 加载顺序对注册时序的影响。详见 .em/features/S16-canvas-core-p1/s16-a-spike.md
+- 对一期意义:一期不拆插件(EM 适配器=核心插件内部模块),node-registry.js 接口形态与未来 slots 注册同构,届时迁移是搬家非重构
+- 验证:基线与改后均 275 测试全绿(graph.test.js 往返凭证),npm run build 成功(73 modules,dist/client.js 601.46 kB);账本 done=["A"],substep→S16-B
+
+## [2026-11-30 19:40] 会话续: S16-B 完成（子 agent 开发）
+- 交付 1 解析层:新建 lib/em_summary.js——readEmSummary(emCwd) 聚合摘要 {title=目录末段,current=当前步骤行原文,steps=features 表[{id,name,status}]按出现序,blockers=阻塞段未勾选项,decision=决策段首条原文};宽容行解析（段标题两种命名「最近关键决策/最近 3 条关键决策」都认,空段/坏行/残缺表给空值不炸）;缺 emCwd/相对路径→InputError(400),目录不存在/无 .em/state.md→EmNotFoundError extends NotFoundError 带 notFound:true(404);features README 缺失→steps=[] 不炸;纯 JS 可单测
+- 交付 2 端点:GET /studio/api/em/summary?emCwd=（加在 canvas-graph 之后）→ {ok,summary};围栏**不限定项目目录内**（EM 项目本来别处）,但必须绝对路径且存在;canvas-graph 视图补 em_project/em_step 中文标签与标题口径（项目卡=emCwd 末段,步骤卡=S<N>）
+- 交付 3 卡种:node-registry.js 注册 em_project/em_step 两条 def（data 只存 emCwd/stepId,摘要活取不落快照）;nodes.jsx 加 EmProjectNode（标题/当前步骤一行/步骤 chips=S<N>+状态截断/阻塞徽章黄底「⚠ N 项待办」/决策行）与 EmStepNode（名称/状态徽章/所在目录,找不到给「步骤不存在」）,共用 useEmSummary hook（mount+每 pollTick fetch /studio/api/em/summary,刷新期保留上一份好数据,失败态「读取失败+重试」）;graph.js DELETABLE_TYPES 放行两卡种（只读映射卡可删不动 .em）;NODE_WIDTHS 补 340/260;style.css 蓝系 em-* class（复用 node-card/artifact-retry 体系）
+- 交付 4 交互:canvas.jsx 工具条「+ EM 项目卡」（pick-directory 选目录→summary 端点试读校验含 .em/state.md 才建卡,失败 notify 原因）;context 加 addEmStepCard(emCwd,stepId)——项目卡右侧 planNodeRightOf 落位建步骤卡,同项目同步骤已建过→定位不重建,走 applyNodes+persist+墓碑通用机制
+- 验证:284 测试全绿（基线 275+新增 9:解析/端点/registry round-trip/可删集,test/em-summary.test.js 临时 fixture 零个人路径）;npm run build 成功（73 modules,dist/client.js 609.42 kB）;真 EM 目录运行时验证:当前步骤/chips 含 S21~S24/阻塞徽章/决策行全出真实数据（待宿主画布流线复验）;账本 done=["A","B"],substep→S16-C
+
+## [2026-11-30 20:00] 会话续: S16-C 完成（子 agent 开发）
+- 交付 1 kb-mcp 注册（配置型 MCP bundle，官方 mcp-bundle.md 模板格式落 profile）：bundle 在 profile 的 kb-mcp/（package.json+cordis.patch.yml+icon+locale+docs，patch=insert @deepseek-ai/dsh-mcp-client, serverName=kb, transport=stdio, command=绝对路径 python, args=-m kb.mcp_server, env.KB_VAULT=vault 绝对路径, failOnStartupError:true）；注册=profile package.json dependencies 加 @local/kb-mcp link:+dsh.profile.bundles 列表加同名+pnpm-lock importers 镜像一行（复刻 relay-quota-badge 的 link: 模式）+node_modules/@local/kb-mcp junction。**路径全部只在 profile 配置里，media-review 仓库零个人路径**。启动命令实测：`python -m kb.mcp_server`（kb 已 pip 装进全局 python 用户 site-packages，pyproject 另有 kb-mcp 脚本入口但不在 PATH）——stdio 探针 initialize+tools/list 实测通，**7 工具**返回：search/read/note/review/status/skills_promotable/promote_skill（比任务书说的 5 个多：status/skills_promotable/promote_skill 是后加的）
+- 交付 2 vault 布局发现（只读调查 config.py/store.py/card.py/frontmatter.py+真实 vault 验证）：vault 发现顺序=--vault > KB_VAULT 环境变量 > cwd 逐级向上找 .kb/ > 用户配置 ~/.kb/config.toml 的 vault 键；卡=.md 文件（frontmatter 一层键值+正文一级标题），提议在 <vault>/.kb/inbox/*.md（status:提议，AI propose 落这），转正卡在 <vault>/<cards_dir>/*.md（默认 09_知识卡，真实 vault 即此），冻结区 history_dirs（默认 08_快捕，真实 vault 有约百张旧快捕卡）；origin 是一层小字典内联写法 `origin: {project: media-review, step: S10}`（真实 vault 实锚）；旧状态映射（沉淀/成熟→生效中、快捕/待确认→候选）随解析层一起移植
+- 交付 3 解析层拆两文件（client bundle 不能含 node 内建——vite 对 node:fs externalize 运行时炸）：lib/kb_cards.js 纯 JS 零 import（parseFrontmatterText 宽容 key:value+行内注释/引号/BOM/坏行跳过、parseOrigin 各形态统一 {project,step,raw}、canonicalStatusOf 旧状态归一、parseKbConfigText 最小 toml（非法目录丢弃回默认）、planKbLandings 感知落卡规划纯函数、lastSegmentOf）；lib/kb_vault.js node 端 IO（resolveKbVault 三路发现=URL 参数>KB_VAULT>KB_CONFIG 或 ~/.kb/config.toml，全空→KbNotConfiguredError 400「kb 未配置」不炸；listKbCards(vault,{since}) 扫 inbox 不递归+cards/history 递归、隐藏目录跳过、mtime 升序上限 200；readKbCard 围栏=拒绝对路径/../段/非 md，realpath 后必须落在 realpath(vault) 内——symlink/junction 越界也堵死；KbNotFoundError 带 notFound:true 与 em_summary 同惯例）。**vault 全程只读**
+- 交付 4 端点+卡种+感知落卡：GET /studio/api/kb/recent?vault=&since= → {ok,vault,cards:[{file,title,status,origin,mtime}]}（vault 回显供 client 存指针）、GET /studio/api/kb/card?vault=&file= → {ok,card:{...body 截断 1200}}；node-registry.js 注册 kb_card def（data={vault,file} 指针不存内容）+nodes.jsx KbCardNode（绿系 kb-*，useKbCard 活取 hook 与 useEmSummary 同款：mount+每 pollTick，title/status/出处行 origin project·step/正文限高，失败态重试）+api.js fetchKbRecent/fetchKbCard+graph.js DELETABLE_TYPES 放行 kb_card+canvas-graph 标签「知识卡」标题=文件名主干。**无创建入口（本期只做感知落卡）**
+- 交付 5 感知落卡：canvas.jsx 2s 轮询链路挂 30s 节流检查（pollTick 驱动+busy 闸+拖拽中跳过+画布无 em_project 卡不发包）→ /kb/recent?since=检查点 → planKbLandings（origin.project 命中画布 emCwd 末段才落；origin.step 命中同项目 em_step 连步骤卡否则连项目卡，EM→知识卡方向；同 file 已落卡幂等跳过）→ planNodeRightOf 落 EM 卡旁+连线+persist+notify；检查点=本轮 max mtime 存内存（刷新重置=重查最近 30 分钟窗口）；kbDismissedRef 会话内记手动删过的卡（落卡 id 每次新生，节点墓碑拦不住回流，按 vault+file 记名——刷新即忘回退重查窗口语义）
+- 验证:307 测试全绿（基线 284+新增 23：parseOrigin 各形态/frontmatter 宽容/状态归一/toml 非法值丢弃/planKbLandings 命中与幂等/listKbCards since 过滤与坏文件跳过/readKbCard 截断与穿越全拒（含 junction 越界）/resolveKbVault 三路与未配置 400/端点 fakeCtx 直调/registry round-trip/可删集）；npm run build 成功（74 modules，dist/client.js 616.67 kB，产物含 kb_card 无 node 内建）；真实 vault 只读实测：listKbCards 扫出 110 张（含旧快捕），唯一带 origin 卡 `origin:{project: media-review, step: S10}` 解析正确；账本 done=["A","B","C"]，substep→S16-D
+- 生效条件与未验证（如实）：①kb-mcp 五工具（实为 7）需**重启 DSH** 后新会话生效——cordis 组合树在启动时装配，本会话不能自证；profile 注册已按 @local/relay-quota-badge 同款 link+junction 模式三处对齐（package.json/bundles 列表/lockfile），bundle patch YAML 实测可解析、junction 可读，但组合器实跑未验证（dsh CLI 不在 PATH，app.asar 内无法直跑 --dump-config）②画布感知落卡需画布上有 EM 项目卡+host 进程可见 vault 配置（KB_VAULT 或 ~/.kb/config.toml——当前两者都没设，真实 vault 走端点验证时用 URL 参数直传；生产生效建议设其一）③30s 内自动落卡端到端未在真实画布流线复验（宿主侧复验项）
+
+## [2026-11-30 20:20] 会话续: S16-D 完成（子 agent 开发）
+- 交付 1 扫描层:新建 lib/packs.js——listPacks({projectCwd,globalRoot?}) 官方包恒在（official:media 媒体包=本插件自身/official:em EM 包=S16-B 卡种能力,内置无目录）+本地目录包扫描:项目 <cwd>/.canvas-packs/*/pack.json + 全局 ~/.dsh/canvas-packs/*/pack.json（通用约定路径,home 展开在调用时做;globalRoot 仅测试接缝）;pack.json 清单 {name,description,skill?}——宽容解析:BOM/空白先剥,坏 json/空文件/非对象清单/无 manifest 目录/隐藏目录一律跳过不炸,name 缺失回退目录名,skill 非空才透传（S16-E 阶段推荐声明位,本期不消费）;每包 {id,name,description,source:'official'|'project'|'global',dir},id=<source>:<目录名>（官方与本地永不冲突）,组内按 id 排序输出稳定,顺序官方→项目→全局;projectCwd 缺失/相对/目录不存在→项目级静默缺省不炸
+- 交付 2 端点:GET /studio/api/packs?cwd=<项目目录> → {ok,packs,skills}（加在 kb/card 之后）;cwd 宽容（缺失/坏目录不 400,只回官方+全局）;skills 原样复用 BUILTIN_SKILLS 现成清单（8 项,每项 {id,label,hint},label 即挂载显示名——任务书说 {id,name},以既有清单 label 口径为准,palette 对 {id,name} 形态也兼容）;package.json build 链补 node --check lib/packs.js
+- 交付 3 palette 面板:新建 client/src/palette.jsx（portal 到 body+fixed 定位,复用 conv-bind 浮层体系;点外/Esc 关闭照 CanvasShortcutsPanel 自写——需排除工具条开合按钮本身,否则 mousedown 关一次 click 再 toggle 立刻重开）;工具条「🧩 能力」按钮开合;三组列表:官方包/项目包/全局包（空本地组不渲染）+技能组,每组项含名称/描述/来源徽章（内置/项目/全局）/「挂载」按钮;每项预留 recommended?: true 渲染位（⭐,S16-E 阶段推荐接口,本期数据恒缺省不显示）;底部指路行写自建包放置路径;选中一张 AI 卡后各项出现「挂载」,无选中只浏览
+- 交付 4 挂载交互:最小版点挂（真拖拽后置）——包→data.attachedPacks 数组幂等去重;技能→data.attachedSkills 数组（任务书给的回退选项「直接写 data.attachedSkills 数组」,未走 conv.skill 绑定向导——绑会话语义留 S16-E 定夺）;走 patchNodeData 通用通道（合并 data+persist 落盘）,重复点击「已挂」置灰;palette 打开时 fetchPacks 重扫（.canvas-packs 新放包点开即现）
+- 交付 5 round-trip+组包注入:node-registry.js ai def 补 attachedPacks/attachedSkills（attachedIdsOf 清洗:非字符串/空串滤掉,全空省略字段——doc 侧与 RF 侧双向非空才写,清空落盘不残留）;assembleAiNode 反查清单（挂载 id→packs/skills 字典取名称/描述/提示,清单缺该 id（包目录已删）静默跳过）传 buildAiNodePrompt 新参 attachedPacks/attachedSkills;capabilityLinesOf 注入:技能段之后每包一行「【能力包】<name>：<description>」（无描述省略冒号段）+挂载技能每项一行「【技能】处理本任务时可用技能 <id>：<hint>」,结构化/扁平两条路径都注入,位置都在【技能指令】之后、输入块/素材清单之前
+- 交付 6 AI 卡能力组显示:卡头 node-head 下新增 .ai-caps 行——挂载技能 chip（紫,🧠+技能尾段）+kb chip（固定显示「🔎 kb」,绿系对齐知识卡,title「AI 可查询/记录个人知识库」——S24 v2 定调 kb 是每个 AI 自带）+attachedPacks 每包一枚 chip（紫系,🧩+包名,超 12 字截断,title 全名+描述,清单缺 id 回退 id 显示）;现成 conv-skill chip（绑定会话的技能,点击换绑）原样保留在 conv-row
+- 交付 7 kb 未配置提示:palette 打开时 fetchKbRecent 探一次,错误含「kb 未配置」→ 黄色提示行「kb 未配置：设置 KB_VAULT 环境变量或 ~/.kb/config.toml 后重启」（S16-C 发现的现状如实呈现;其他网络/服务异常不误报成未配置）
+- 验证:317 测试全绿（基线 307+新增 10:test/packs.test.js——官方恒在/项目级好包坏包/全局级与同名单独成包/宽容参数/packs 端点 200 与 skills 复用/cwd 缺省与坏 cwd 不 400/ai 卡 attachedPacks+attachedSkills round-trip/缺省空数组坏项字段省略/prompt 结构化路径注入位置断言/扁平路径+无挂载零注入+坏项跳过;fixture 全临时目录零个人路径）;npm run build 成功（75 modules,dist/client.js 626.40 kB）;账本 done=["A","B","C","D"],substep→S16-E
+- 未验证（如实）:真拖拽挂载本期未做（任务书明示后置）;挂载→prompt 注入端到端需真实画布发起一次「处理」在输入全貌浮层核对（client 逻辑链路已通,宿主侧复验项）;palette/kb 探测依赖 host 进程的 KB_VAULT 或 ~/.kb/config.toml（当前本机未设,palette 会如实显示未配置提示）
+
+## [2026-11-30 20:30] 会话续: S16-E 完成（子 agent 开发）——A~E 全过待用户验收
+- 交付 1 阶段推荐声明:lib/packs.js 官方包清单加 recommendStages——media=['research','cards']（对标/调研+镜头设计）,em=[]（无阶段语义,空数组=暂不推荐）;本地 L2 包 pack.json 同名字段宽容透传（数组滤非字符串项+trim 去空,非数组/滤完全坏/空数组一律省略不设键——与不声明同义,匹配侧对缺字段宽容）
+- 交付 2 推荐匹配纯函数:lib/stage_packs.js 导出 recommendedPacksOf(packs,stageKey)——recommendStages 含 stageKey 即命中,返回命中条目保持传入序;stageKey 空串/非串=无活跃阶段恒空;packs 非数组/条目 null/非对象/声明坏形全跳过;文件零 node 依赖,client bundle 可 import（palette 与 bridge 共用一个口径,不犯 packs.js 的 node:fs externalize 禁区）;活跃阶段 key 复用既有 activeStageKeyOf（STAGE_PACK_ORDER 先者,storyboard/publish 等包外阶段不参与推荐）
+- 交付 3 palette ⭐ 徽章:canvas.jsx useMemo 算 activeStage 传 CapabilityPalette 新 prop;palette 按 recommendedPacksOf 推导命中 id 集——命中项渲染 pal-rec 预留位 ⭐（title「本阶段推荐」,沿用现成样式）且排组内最前（Number 比较稳定排序,其余项相对序不动）;不命中不显示;技能项 recommended 渲染位保留（阶段推荐 v1 不含技能）
+- 交付 4 组包提示行:buildAiNodePrompt 新参 allPacks（能力包全量清单）/activeStage——命中推荐包每包一行「【阶段推荐】当前阶段建议使用能力包 <name>（<description>）」追加在【阶段资产包】段之后、【回写定位】之前;已挂载的推荐包行内不带引导（挂载事实由【能力包】行承担,不重复——单测断言「【能力包】媒体能力包」全文只出现一次）;未挂载的附「——尚未挂载，可在画布工具条「🧩 能力」面板挂载到 AI 卡」引导;结构化/扁平两条路径同注入,assembleAiNode 发送与全貌 rebuild 两次组装同参（stageKey 按 episodeRef.current 现算,palette 用 episode prop useMemo,同吃 activeStageKeyOf 口径）
+- 交付 5 整体验收清单:新建 .em/features/S16-canvas-core-p1/hvr.md（按 S24 hvr 表格式）——6 条全 ⬜ 待用户回填:①注册表零回归（275→322 全绿+build）②EM 聚合仪表盘+下钻③kb 注册（重启 DSH 后 kb 七工具）+感知落卡回链④palette v1 三组+挂载+chips+prompt 注入⑤阶段推荐 v1（⭐+组包提示行）⑥spike 结论与 S24 ⑧.3 一致;每条带核对方式（宿主侧前提如 KB_VAULT/真实 EM 目录写在核对方式里）
+- 验证:322 测试全绿（基线 317+新增 5:test/packs.test.js——官方包 recommendStages 声明/本地包 pack.json 透传各形态/recommendedPacksOf 命中不命中宽容/prompt 注入命中带引导+不命中零注入+无阶段无包零注入/已挂载行不带引导+【能力包】行不重复+位置在资产包段后）;npm run build 成功（75 modules,dist/client.js 627.43 kB）;账本 done=["A","B","C","D","E"],stage→verifying,substep 保持 S16-E
+- 待验收（宿主侧）:hvr.md 六条走查——①跑测试+build+画布日常操作②+EM 项目卡选本仓目录③重启 DSH 验 kb 工具+设 KB_VAULT 后落卡④palette 挂载+浮层注入行⑤调研/cards 阶段开 palette 看 ⭐ 与【阶段推荐】行⑥读 spike 对照 S24 报告
+
 ## [2026-11-30 22:55] 会话续: 部分统一修 B5+B7 两分支落地（0.3.12 发布）
 - 用户点名:「大纲的和对话/工作台的现在改,其它的先不改,两个分支都改一下」——首条部分统一修指令
 - B5/B11:ArtifactTextPreview 接划选四件套(选区字符偏移→composer,target 同 stage-view 产物批注)+未决高亮(markSegmentsOf 对位校验,重叠降级只显列表)+「💬 批注×N」列表入口;host 批注 POST 加引文锚定模式(大纲类产物无 Rxx 表格,exact 字符偏移透传跳句号校验,仅限 artifactId 非空)——「发给 AI」链路验证已有(annoNote)未重复开发
