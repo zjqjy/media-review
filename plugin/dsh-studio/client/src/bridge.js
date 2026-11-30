@@ -112,6 +112,39 @@ export function mergeWireNote(edgeNote, annoNote) {
   return anno
 }
 
+// ── B5 产物文本预览划选批注：选区偏移与未决区间切分的纯函数（test/preview-anno.test.js）──
+// 口径：预览正文划选 → selector.start=相对正文容器的字符偏移（1 起）、selector.exact=quote 引文
+// （target 形状与 stage-view 的产物批注一致：artifactId+selector{start,exact,prefix,suffix}）。
+// host 对 exact 非空的批注走「引文锚定模式」透传存储（句号模式照旧），client 侧按 quote 自校验。
+
+// 选区 quote 规范化：压缩空白+去首尾+截 120（ShotNode 口播划选同口径）
+export function normalizeQuote(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+}
+
+// 未决区间切分：text=预览正文纯文本（textContent 域），annotations=该产物的批注清单。
+// 逐条校验：start 为 1 起正整数、quote 非空、按偏移切出的文本规范化后与 quote 一致；
+// 全部通过且区间互不重叠 → 按起点升序返回 [{ id, quote, start, end }]（start/end 为 0 基半开，
+// 直供 slice/包裹高亮）；任一错位或重叠 → null（调用方降级为只显示列表，不内联标记）。
+export function markSegmentsOf(text, annotations) {
+  const source = String(text ?? '')
+  const rows = (Array.isArray(annotations) ? annotations : []).map(item => {
+    const start = item?.target?.selector?.start
+    const quote = normalizeQuote(item?.target?.selector?.exact)
+    if (!Number.isSafeInteger(start) || start < 1 || quote === '') return null
+    const begin = start - 1
+    if (begin >= source.length) return null
+    if (normalizeQuote(source.slice(begin, begin + quote.length)) !== quote) return null
+    return { id: typeof item?.id === 'string' ? item.id : '', quote, start: begin, end: begin + quote.length }
+  })
+  if (rows.some(row => row === null)) return null
+  const segments = rows.sort((a, b) => a.start - b.start)
+  for (let index = 1; index < segments.length; index += 1) {
+    if (segments[index].start < segments[index - 1].end) return null // 重叠降级
+  }
+  return segments
+}
+
 // 尾部固定「项目目录：」行（AI 调 studio_* 工具的 cwd 依据），截断不吞掉该行。
 function withProjectCwd(text, projectCwd) {
   const body = text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT) : text
