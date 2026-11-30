@@ -332,3 +332,18 @@ export async function fetchKbCard(vault, file) {
   if (!res.ok) throw new Error(body.error ?? `知识卡读取失败（HTTP ${res.status}）`)
   return body
 }
+
+// ── B12 画布镜头操作（在此后插入/上移/下移）──
+// op={type:'insert-after',no,voice,visual?} | {type:'up'|'down',no}；返回 { ok, rows, remap, createdNo?, note }，
+// remap=旧镜头编号→新编号的精确映射（client 据此本地改名镜头卡防并集复活双卡）。
+// 注意 body.note：改动不回写逐字稿源 md（工作态口径），调用方可择要提示。
+export async function postScriptOp({ cwd, op }) {
+  const res = await fetch('/studio/api/script/op', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ cwd, op }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `镜头操作失败（HTTP ${res.status}）`)
+  return body
+}
