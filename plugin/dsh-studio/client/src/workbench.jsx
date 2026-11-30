@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchCanvas, fetchEpisode } from './api.js'
 import { readRecents, upsertRecent } from './recents.js'
-import { Sidebar } from './sidebar.jsx'
+import { Sidebar, readSidebarCollapsed, writeSidebarCollapsed } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
 import { InitWizard } from './init-wizard.jsx'
 
@@ -14,6 +14,14 @@ export function Workbench({ active, ctx, switchToDialog }) {
   const [recents, setRecents] = useState(readRecents)
   const [wizardOpen, setWizardOpen] = useState(false)
   const draggingRef = useRef(false)
+  // B6 整栏折叠：侧栏整体可收起（收成细条，点一下展开），选择记忆在本地
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed(value => {
+      writeSidebarCollapsed(!value)
+      return !value
+    })
+  }, [])
 
   const reload = useCallback((cwd = projectCwd) => {
     setEpisodeError(null)
@@ -68,6 +76,8 @@ export function Workbench({ active, ctx, switchToDialog }) {
           recents={recents}
           onOpenProject={openProject}
           onOpenWizard={() => setWizardOpen(true)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
         />
         <main className="studio-main">
           <div className="studio-empty">
@@ -85,6 +95,8 @@ export function Workbench({ active, ctx, switchToDialog }) {
         recents={recents}
         onOpenProject={openProject}
         onOpenWizard={() => setWizardOpen(true)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
       <main className="studio-main">
         {canvasDoc === null
