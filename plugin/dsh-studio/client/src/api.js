@@ -299,3 +299,11 @@ export async function postPromoteArtifact({ cwd, artifactId, dest }) {
   if (!res.ok) throw new Error(body.error ?? `晋升失败（HTTP ${res.status}）`)
   return body
 }
+
+// ── S16-B EM 只读适配器：EM 项目账本聚合摘要（emCwd 直传，不限本项目目录）──
+export async function fetchEmSummary(emCwd) {
+  const res = await fetch(`/studio/api/em/summary?emCwd=${encodeURIComponent(emCwd ?? '')}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `EM 摘要读取失败（HTTP ${res.status}）`)
+  return body
+}

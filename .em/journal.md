@@ -678,3 +678,10 @@
 - 交付 2 spike 结论:DSH client 插件=共享模块表注册 lazy factory(id=包名,React 不重装,非基线依赖走 dsh.client.external);UI 贡献走 slots.inject(owner 塌缩即销毁恢复即重装);官方同款先例=uiConversation.events.register()+conversation.chat.node 槽位按 kind 贡献渲染器(Conversation 管摆放)。**二~三期拆包=核心画布暴露卡种注册 API+槽位(复刻该模式),EM/媒体包 slots.inject 贡献卡种工厂;host 侧各包本就是独立插件自带 webServer,零新机制**。未验证(如实):自定义 slot props 契约/第三方自持 slot key 需运行时 cordis_inspect_list/query(本会话无此工具);多插件 bundle 加载顺序对注册时序的影响。详见 .em/features/S16-canvas-core-p1/s16-a-spike.md
 - 对一期意义:一期不拆插件(EM 适配器=核心插件内部模块),node-registry.js 接口形态与未来 slots 注册同构,届时迁移是搬家非重构
 - 验证:基线与改后均 275 测试全绿(graph.test.js 往返凭证),npm run build 成功(73 modules,dist/client.js 601.46 kB);账本 done=["A"],substep→S16-B
+
+## [2026-11-30 19:40] 会话续: S16-B 完成（子 agent 开发）
+- 交付 1 解析层:新建 lib/em_summary.js——readEmSummary(emCwd) 聚合摘要 {title=目录末段,current=当前步骤行原文,steps=features 表[{id,name,status}]按出现序,blockers=阻塞段未勾选项,decision=决策段首条原文};宽容行解析（段标题两种命名「最近关键决策/最近 3 条关键决策」都认,空段/坏行/残缺表给空值不炸）;缺 emCwd/相对路径→InputError(400),目录不存在/无 .em/state.md→EmNotFoundError extends NotFoundError 带 notFound:true(404);features README 缺失→steps=[] 不炸;纯 JS 可单测
+- 交付 2 端点:GET /studio/api/em/summary?emCwd=（加在 canvas-graph 之后）→ {ok,summary};围栏**不限定项目目录内**（EM 项目本来别处）,但必须绝对路径且存在;canvas-graph 视图补 em_project/em_step 中文标签与标题口径（项目卡=emCwd 末段,步骤卡=S<N>）
+- 交付 3 卡种:node-registry.js 注册 em_project/em_step 两条 def（data 只存 emCwd/stepId,摘要活取不落快照）;nodes.jsx 加 EmProjectNode（标题/当前步骤一行/步骤 chips=S<N>+状态截断/阻塞徽章黄底「⚠ N 项待办」/决策行）与 EmStepNode（名称/状态徽章/所在目录,找不到给「步骤不存在」）,共用 useEmSummary hook（mount+每 pollTick fetch /studio/api/em/summary,刷新期保留上一份好数据,失败态「读取失败+重试」）;graph.js DELETABLE_TYPES 放行两卡种（只读映射卡可删不动 .em）;NODE_WIDTHS 补 340/260;style.css 蓝系 em-* class（复用 node-card/artifact-retry 体系）
+- 交付 4 交互:canvas.jsx 工具条「+ EM 项目卡」（pick-directory 选目录→summary 端点试读校验含 .em/state.md 才建卡,失败 notify 原因）;context 加 addEmStepCard(emCwd,stepId)——项目卡右侧 planNodeRightOf 落位建步骤卡,同项目同步骤已建过→定位不重建,走 applyNodes+persist+墓碑通用机制
+- 验证:284 测试全绿（基线 275+新增 9:解析/端点/registry round-trip/可删集,test/em-summary.test.js 临时 fixture 零个人路径）;npm run build 成功（73 modules,dist/client.js 609.42 kB）;真 EM 目录运行时验证:当前步骤/chips 含 S21~S24/阻塞徽章/决策行全出真实数据（待宿主画布流线复验）;账本 done=["A","B"],substep→S16-C

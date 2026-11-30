@@ -835,6 +835,109 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .unknown-node { width: 200px; color: #9aa0a6; }
 .unknown-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ── S16-B EM 只读适配卡（蓝系，与 deliverable/link 同 token 体系；只读映射卡可删不影响 .em）── */
+.em-project-node { width: 340px; border-color: rgba(91, 141, 255, .55); }
+.em-step-node { width: 260px; border-color: rgba(91, 141, 255, .55); }
+.em-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(91, 141, 255, .5);
+  border-radius: 4px;
+  color: #5b8dff;
+  font-size: 10px;
+  letter-spacing: .5px;
+}
+.em-title {
+  color: #9fc0ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 阻塞徽章：blockers.length>0 时黄底「⚠ N 项待办」（tooltip 列出全部条目） */
+.em-blockers {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  background: rgba(245, 158, 11, .16);
+  border: 1px solid rgba(245, 158, 11, .55);
+  border-radius: 999px;
+  color: #f5c85a;
+  font-size: 10px;
+  white-space: nowrap;
+}
+/* 当前步骤/最近决策行：tag + 原文一行（CSS 省略号截断，全文在 title tooltip） */
+.em-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 10px 0;
+  padding: 6px 8px;
+  background: #141518;
+  border-radius: 6px;
+}
+.em-row-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(91, 141, 255, .4);
+  border-radius: 4px;
+  color: #5b8dff;
+  font-size: 10px;
+}
+.em-row-text {
+  color: #9aa0a6;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 步骤 chips：S<N>+状态截断，点击下钻步骤卡（hover 加深，同 ai-out-chip 手感） */
+.em-steps { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px 0; }
+.em-step-chip {
+  max-width: 160px;
+  padding: 2px 8px;
+  background: rgba(91, 141, 255, .12);
+  border: 1px solid rgba(91, 141, 255, .45);
+  border-radius: 999px;
+  color: #9fc0ff;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.em-step-chip:hover { background: rgba(91, 141, 255, .24); }
+/* 加载/失败占位（两卡共用）；失败带「重试」（复用 .artifact-retry） */
+.em-state {
+  margin: 10px;
+  padding: 10px 8px;
+  background: #141518;
+  border-radius: 6px;
+  color: #9aa0a6;
+  text-align: center;
+}
+.em-state.em-error { color: #e08585; }
+.em-state .artifact-retry { margin-left: 6px; }
+/* 步骤卡详情：名称块/状态徽章/所在目录 */
+.em-step-name {
+  margin: 8px 10px 0;
+  padding: 6px 8px;
+  background: #141518;
+  border-radius: 6px;
+  color: #c6cad2;
+  line-height: 1.5;
+}
+.em-step-status { margin: 6px 10px 0; color: #9aa0a6; font-size: 11px; }
+.em-status-badge { color: #9fc0ff; }
+.em-step-dir {
+  margin: 6px 10px 10px;
+  color: #6f7580;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sticky-node { width: 220px; background: #f5c85a; border-color: #dca73b; box-shadow: 0 4px 14px rgba(245, 200, 90, .16); }
 .sticky-text {
   display: block;

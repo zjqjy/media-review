@@ -12,7 +12,8 @@ const GROUP_KINDS = new Set(['voice', 'script_card'])
 // 返回集为准）。容器（group）不走本表：删除选中容器=解散语义，canvas.jsx onBeforeDelete 特判。
 // P32：shot 放行——镜头卡是逐字稿在画布上的「映射卡」，删除只摘画布卡不动画稿本体
 //（episode 逐字稿/设计卡档案都在），换稿或工具写卡时按需重建；墓碑防 5 分钟内回流。
-export const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai', 'artifact', 'shot'])
+// S16-B：em_project/em_step 放行——EM 账本的只读映射卡，删除只摘卡不动 .em（活取数据随时可重建）。
+export const DELETABLE_TYPES = new Set(['sticky', 'text', 'asset', 'ai', 'artifact', 'shot', 'em_project', 'em_step'])
 
 export function selectDeletable(nodes) {
   return (nodes ?? []).filter(node => DELETABLE_TYPES.has(node.type) && node?.data?.locked !== true)

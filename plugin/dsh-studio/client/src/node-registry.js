@@ -125,6 +125,37 @@ export const NODE_TYPE_DEFS = {
       return null
     },
   },
+  // ── S16-B EM 只读适配器（聚合优先：项目卡常驻 1 张 + 步骤卡按需下钻）──
+  // 数据只存 emCwd/stepId，摘要活取不做持久化快照（.em 账本随时在变，卡面永远反映最新态）——
+  // 组件 mount + 每 pollTick fetch /studio/api/em/summary（nodes.jsx）。只读映射卡可删，不影响 .em。
+  em_project: {
+    kinds: ['em_project'],
+    toFlow: (id, docNode, position) => ({
+      id,
+      type: 'em_project',
+      position,
+      data: { emCwd: typeof docNode.emCwd === 'string' ? docNode.emCwd : '' },
+    }),
+    toDoc: (rfNode, position) => ({ kind: 'em_project', emCwd: typeof rfNode.data?.emCwd === 'string' ? rfNode.data.emCwd : '', ...position }),
+  },
+  em_step: {
+    kinds: ['em_step'],
+    toFlow: (id, docNode, position) => ({
+      id,
+      type: 'em_step',
+      position,
+      data: {
+        emCwd: typeof docNode.emCwd === 'string' ? docNode.emCwd : '',
+        stepId: typeof docNode.stepId === 'string' ? docNode.stepId : '',
+      },
+    }),
+    toDoc: (rfNode, position) => ({
+      kind: 'em_step',
+      emCwd: typeof rfNode.data?.emCwd === 'string' ? rfNode.data.emCwd : '',
+      stepId: typeof rfNode.data?.stepId === 'string' ? rfNode.data.stepId : '',
+      ...position,
+    }),
+  },
   group: {
     kinds: ['group'],
     toFlow: (id, docNode, position) => {

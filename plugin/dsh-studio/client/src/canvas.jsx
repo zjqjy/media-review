@@ -15,7 +15,7 @@ import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioPickerModal } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { checkForUpdate } from './update-check.js'
@@ -897,6 +897,57 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     openBindPanel(id)
   }, [applyEdges, applyNodes, deletedNodesRef, hangBackSourceIdOf, markDirty, notify, openBindPanel, persist])
 
+  // ── S16-B EM 只读适配器（聚合优先：项目卡常驻 1 张，步骤卡按需下钻）──
+  // EM 项目卡创建入口：/studio/api/pick-directory 选目录 → summary 端点试读校验（含 .em/state.md
+  // 才建卡）→ em_project 卡落视口中心（数据只存 emCwd，摘要活取）。取消/校验失败 notify 原因不建卡。
+  const addEmProjectNode = useCallback(async () => {
+    let picked = ''
+    try {
+      const pickedBody = await pickDirectory()
+      if (pickedBody?.ok === true && typeof pickedBody.path === 'string') picked = pickedBody.path.trim()
+      else if (typeof pickedBody?.error === 'string' && pickedBody.error !== '') { notify(pickedBody.error); return }
+    } catch (error) {
+      notify(error?.message ?? '目录选择失败')
+      return
+    }
+    if (picked === '') return // 用户取消选择
+    try {
+      await fetchEmSummary(picked) // 校验：不是 EM 项目（缺 .em/state.md）→ 404 拒建
+    } catch (error) {
+      notify(`不是 EM 项目目录：${error?.message ?? '摘要读取失败'}`)
+      return
+    }
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    const center = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const id = nextSimpleId(nodesRef.current, 'em_project')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, { id, type: 'em_project', position: rf.screenToFlowPosition(center), data: { emCwd: picked } }])
+    persist()
+    notify('EM 项目卡已建（只读聚合视图，点步骤 chip 下钻）')
+  }, [applyNodes, deletedNodesRef, notify, persist, rf])
+
+  // EM 步骤卡下钻：项目卡步骤 chip → 项目卡右侧建 em_step 卡（planNodeRightOf 同款落位，
+  // 走 applyNodes+persist；只读映射卡，删除不影响 .em）。同项目同步骤已建过 → 定位不重建。
+  const addEmStepCard = useCallback((emCwd, stepId) => {
+    const dir = typeof emCwd === 'string' ? emCwd.trim() : ''
+    const target = typeof stepId === 'string' ? stepId.trim() : ''
+    if (dir === '' || target === '') return
+    const existing = nodesRef.current.find(node =>
+      node.type === 'em_step' && node.data?.emCwd === dir && node.data?.stepId === target)
+    if (existing !== undefined) { locateNode(existing.id); notify(`步骤卡已存在：${target}`); return }
+    const source = nodesRef.current.find(node => node.type === 'em_project' && node.data?.emCwd === dir)
+    const position = source !== undefined
+      ? planNodeRightOf(nodesRef.current, source)
+      : rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+    const id = nextSimpleId(nodesRef.current, 'em_step')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, { id, type: 'em_step', position, data: { emCwd: dir, stepId: target } }])
+    persist()
+    notify(`EM 步骤卡已建：${target}`)
+  }, [applyNodes, deletedNodesRef, locateNode, notify, persist, rf])
+
   // ── S11/M3 右键菜单动作的取数小件 ──
 
   // 绝对路径拼接（系统打开/复制路径用，与 nodes.jsx 同口径）
@@ -1758,7 +1809,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     deleteEdgeById,
     locateNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
+    // S16-B EM 下钻：项目卡步骤 chip → 建步骤卡（EM 卡组件经 context 调用）
+    addEmStepCard,
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt, addEmStepCard])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -1820,6 +1873,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           }}
         >+ 网页</button>
         <button type="button" onClick={addAssetNode}>+ 素材</button>
+        {/* S16-B EM 项目卡创建入口：选目录（含 .em/state.md 才建）→ 只读聚合卡（摘要活取不落快照） */}
+        <button
+          type="button"
+          title="选择 EM 项目目录（需含 .em/state.md），画布挂只读项目卡"
+          onClick={() => { addEmProjectNode().catch(() => notify('EM 项目卡创建失败')) }}
+        >+ EM 项目卡</button>
         {/* 导入逐字稿：任意阶段可用(底稿/换稿都合理);脚本卡定稿态由工具侧拦截 */}
         <button type="button" onClick={importScript}>导入逐字稿</button>
         <button type="button" disabled={selectedCount === 0} onClick={packContainer}>打包为容器</button>
