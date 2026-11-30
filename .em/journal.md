@@ -655,3 +655,10 @@
 - 根因（B2）:①文本类输入全文内联无上限②资产包五段教学材料全量随包③固定段叠加——一句需求膨胀几千字
 - 修复:compactTextBody 阈值内联（≤600 全文;超出 240 字预览+字数+指路:产物/素材→读 rel 文件,便签/文本→studio_get_canvas,host 摘要补 sticky/text 节点 text 全文字段补齐读取通道）;资产包渲染砍术语表/该连的图（数据保留可恢复）;意图优先行压缩
 - 验证:275 测试绿;0.3.9 发布实锚;批量模式继续,队列清空
+
+## [2026-11-30 22:55] 会话续: 部分统一修 B5+B7 两分支落地（0.3.12 发布）
+- 用户点名:「大纲的和对话/工作台的现在改,其它的先不改,两个分支都改一下」——首条部分统一修指令
+- B5/B11:ArtifactTextPreview 接划选四件套(选区字符偏移→composer,target 同 stage-view 产物批注)+未决高亮(markSegmentsOf 对位校验,重叠降级只显列表)+「💬 批注×N」列表入口;host 批注 POST 加引文锚定模式(大纲类产物无 Rxx 表格,exact 字符偏移透传跳句号校验,仅限 artifactId 非空)——「发给 AI」链路验证已有(annoNote)未重复开发
+- B7:胶囊 fixed 定位+pointer 拖拽(4px 阈值,纯点击不捕获防按钮失灵)+localStorage 记忆(dsh-studio.switchPos)+clampSwitchPos 纯函数三处夹紧;缺省居中无感升级
+- 两分支:正式分支 41f6c40(288 绿)+canvas-core cherry-pick 3c4c491(335 绿;dist 生成物冲突按重建解法,账本各自独立 commit)
+- 发布:0.3.12(registry latest 实锚);待用户:面板更新复验(大纲卡划选批注/胶囊拖动);队列剩 B3/B4/B8/B9/B10
