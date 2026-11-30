@@ -714,3 +714,41 @@
 - 交付 5 整体验收清单:新建 .em/features/S16-canvas-core-p1/hvr.md（按 S24 hvr 表格式）——6 条全 ⬜ 待用户回填:①注册表零回归（275→322 全绿+build）②EM 聚合仪表盘+下钻③kb 注册（重启 DSH 后 kb 七工具）+感知落卡回链④palette v1 三组+挂载+chips+prompt 注入⑤阶段推荐 v1（⭐+组包提示行）⑥spike 结论与 S24 ⑧.3 一致;每条带核对方式（宿主侧前提如 KB_VAULT/真实 EM 目录写在核对方式里）
 - 验证:322 测试全绿（基线 317+新增 5:test/packs.test.js——官方包 recommendStages 声明/本地包 pack.json 透传各形态/recommendedPacksOf 命中不命中宽容/prompt 注入命中带引导+不命中零注入+无阶段无包零注入/已挂载行不带引导+【能力包】行不重复+位置在资产包段后）;npm run build 成功（75 modules,dist/client.js 627.43 kB）;账本 done=["A","B","C","D","E"],stage→verifying,substep 保持 S16-E
 - 待验收（宿主侧）:hvr.md 六条走查——①跑测试+build+画布日常操作②+EM 项目卡选本仓目录③重启 DSH 验 kb 工具+设 KB_VAULT 后落卡④palette 挂载+浮层注入行⑤调研/cards 阶段开 palette 看 ⭐ 与【阶段推荐】行⑥读 spike 对照 S24 报告
+
+## [2026-11-30 22:55] 会话续: 部分统一修 B5+B7 两分支落地（0.3.12 发布）
+- 用户点名:「大纲的和对话/工作台的现在改,其它的先不改,两个分支都改一下」——首条部分统一修指令
+- B5/B11:ArtifactTextPreview 接划选四件套(选区字符偏移→composer,target 同 stage-view 产物批注)+未决高亮(markSegmentsOf 对位校验,重叠降级只显列表)+「💬 批注×N」列表入口;host 批注 POST 加引文锚定模式(大纲类产物无 Rxx 表格,exact 字符偏移透传跳句号校验,仅限 artifactId 非空)——「发给 AI」链路验证已有(annoNote)未重复开发
+- B7:胶囊 fixed 定位+pointer 拖拽(4px 阈值,纯点击不捕获防按钮失灵)+localStorage 记忆(dsh-studio.switchPos)+clampSwitchPos 纯函数三处夹紧;缺省居中无感升级
+- 两分支:正式分支 41f6c40(288 绿)+canvas-core cherry-pick 3c4c491(335 绿;dist 生成物冲突按重建解法,账本各自独立 commit)
+- 发布:0.3.12(registry latest 实锚);待用户:面板更新复验(大纲卡划选批注/胶囊拖动);队列剩 B3/B4/B8/B9/B10
+
+## [2026-11-30 23:05] 会话续: 0.3.13 热修——B5 复验反馈「多行选区划选批注全跳」
+- 用户实测 0.3.12:大纲卡划选三行标题,批注条出来但标记全跳(「没有输入内容的地方直接跳掉了」)
+- 根因:quote 存规范化文本(normalizeQuote 换行压空格+截 120),markSegmentsOf 对位拿规范化 quote 从原文 start 切同长度逐字比——多行选区原文含换行,长度/内容必然错位→任一条 null 整批降级(一票否决放大)
+- 修复:markSegmentsOf 改空白不敏感对位——构建正文规范化视图+原文位置映射(posMap),视图里定位 quote 后映射回原文真实区间高亮(换行差异/截断都不再跳);语义放宽为尽力而为:单条对不上只跳它自己,重叠仍整批降级;旧 8 断言全过(真不存在的 quote 仍 null),新增 3 断言(多行选区映射回原文/截断命中/单条失败不连累)
+- 两分支:正式分支 9b11182(291 绿)+canvas-core cherry-pick e09c2db(338 绿,dist 冲突重建解法);0.3.13 发布实锚
+- 待用户:面板更新 0.3.13,重划三行标题验证高亮落上
+
+## [2026-12-01 00:15] 会话续: 0.3.14 热修第二轮——quote 全量不截断（用户录屏实测 0.3.13 仍「大段划选高亮不全」）
+- 用户录屏（OBS 14s,ffmpeg 抽帧逐帧看完）:大段划选 400 字跨空行点「评」提交动作完成;截图确认已更新 0.3.13（「已更新后是最新版本 v0.3.13」toast）——即 0.3.13 的空白不敏感对位生效了但**高亮只落前一小段**
+- 第二层根因:quote 存储仍截 120（ShotNode 口播旧口径）——划 400 字存前 120 字,对位再准高亮也只能落前 120 字的跨度
+- 修复:normalizeQuoteFull（压缩空白去首尾不截断）给产物预览划选专用;ShotNode 口播划选保持截 120 旧口径;markSegmentsOf 对位引擎天然支持任意长度;测试 292 绿(新增数百字跨空行完整高亮断言——过程中自己踩了「测试没 import 新函数」与「quote 恰好 100 字>100 断言失败」两个坑)
+- 两分支:正式分支+canvas-core 6ae40ff(339 绿,dist 冲突重建);0.3.14 发布实锚
+- 待用户:面板更新 0.3.14,重划大段验证完整高亮
+
+## [2026-12-01 00:25] 会话续: 0.3.15 真凶修复——「四个按钮一个有用的都没有」（用户澄清:根本没有输入窗口）
+- 用户澄清:不是高亮问题——划选后四件套按钮出现,但**点任何按钮都没有输入窗口**,一个有用的都没有
+- 真凶:AnnotationComposer/AnnotationListPanel portal 到 document.body,不在预览 boxRef 子树——预览自身的 useDismiss 把点按钮判成「点外」→ onClose() **整个预览连输入界面一起被关掉**;镜头卡没这行为(卡无点外关闭)——解释了「镜头卡好使、大纲卡不行」
+- 修复:①annotate.jsx 两个浮层根节点打 data-anno-portal 标记 ②ArtifactTextPreview 弃用通用 useDismiss 改自定义 dismiss(点预览内/标注浮层内都放行,Esc 照旧关预览)
+- 0.3.12/0.3.13/0.3.14 三轮修的高亮是真实存在的另一层(空白不敏感对位+全量 quote),但用户从未走到那一步——点按钮即关
+- 两分支:正式分支+canvas-core 629a55a(339 绿);0.3.15 发布实锚
+- 待用户:面板更新 0.3.15 → 划选 → 点「评」应出现输入框 → 输入确认 → 高亮落上(0.3.14 引擎)
+- 教训:portal 组件+宿主 useDismiss 的组合是「点外关闭」的隐形坑;用户说「按钮没用」时先查按钮点击后的存活链路,别只盯数据链路
+
+## [2026-12-01 00:35] 会话续: B12 即时修（用户点名「画布上新增镜头/调整镜头顺序」）——Rxx 精确映射迁移,批注设计跟内容走
+- 机制:插入/上移/下移都是 episode.script.rows 数组操作,操作直接算出旧 no→新 no 精确映射,按映射一次性迁移设计卡键/W3C 批注句号/画布镜头卡 id——无指纹无歧义
+- 数据层 lib/script_ops.js 纯函数:applyScriptOp(insert-after/up/down,含 createdNo+startRemap 句号映射;unchanged/error 返回不 throw)+migrateRemap(cards 键换/批注句号跟内容/旧扁平 rxx 兜底,不 mutate 入参);关键发现:现行 W3C 批注锚的是 selector.start 句号不是 rxx 字段,迁移靠 startRemap
+- host POST /studio/api/script/op:乐观 rev 写 episode(rows/cards/annotations 一起),syncShotNodesForOp 按映射改画布镜头卡 id+rxx+边 from/to+遗留 positions+容器 members,insert-after 补建新卡(planShotNodes 参照行右侧碰撞口径,cards 无键自然「未设计」);**md 不回写明示**:工作态改动不回写 episode.script.mdPath 源 md,重导入 md 会覆盖(回执 note 带提示)
+- client:镜头卡右键三项(插入/上移/下移,首末行置灰,锁定卡不显示);插入走 StudioInsertShotDialog 迷你浮层(口播必填+画面可选,conv-bind 观感,失败保留可重试);成功后本地改名镜头卡+边引用+墓碑对齐(防 mergeCanvas 并集语义把 in-flight 轮询快照里的旧 id 卡/边回流成双份——不这么做 2s 轮询并屏会永久留脏边),toast 明确回话
+- 验证:test/script-ops.test.js 13 条(11 纯函数+2 端点),全套 305 绿;npm run build 成功(顺带把 lib/script_ops.js 加进 build 的 node --check 清单)
+- 口径提醒:成品段(deliverable)卡 rxx 不在本次迁移范围(遗留占位卡,无活创建路径);待用户复验插入/调序全链路
