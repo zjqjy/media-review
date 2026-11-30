@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
-import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile } from './lib/bootstrap.js'
+import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile, STAGE_KEYS } from './lib/bootstrap.js'
 import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
 import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/script_md.js'
 import { lineDiff } from './lib/diff.js'
@@ -15,6 +15,7 @@ import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSET
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
 import { listPacks } from './lib/packs.js'
+import { STAGE_PACKS } from './lib/stage_packs.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -234,11 +235,26 @@ async function canvasGraphSummary(store, focus = '') {
   }
 }
 
-function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
-  // cwd 显式传入（prompt 尾部「项目目录：」行）优先；缺省回退会话工作区。
-  const cwdFor = async explicit => (typeof explicit === 'string' && explicit.trim() !== ''
-    ? assertProjectDir(explicit.trim())
-    : resolveCwd())
+function toolDefinitions({ resolveCwd, storeFor, latestSourceOf, sessionCwdOf }) {
+  // cwd 解析三级（B8 串台修复）：① 显式参数（prompt 尾部「项目目录：」行）优先；
+  // ② **调用会话归属**——exec.agent.session 是发起本次工具调用的会话本身，取它的 header.cwd
+  //   （DSH 工具官方口径，同 dsh-tool-fs 的 sessionResolveOptions），绝不扫「全部会话列表取第一个」
+  //   ——那正是多工作区并行时回写串台的根因（第一个会话可能是另一个项目的）；header.cwd 缺失时
+  //   回退 client 登记的 sessionId->cwd 表；③ 兜底 resolveCwd（无 agent 上下文的场景，保持旧行为）。
+  const cwdFor = async (explicit, exec) => {
+    if (typeof explicit === 'string' && explicit.trim() !== '') return assertProjectDir(explicit.trim())
+    const session = exec?.agent?.session ?? null
+    if (session !== null && typeof session === 'object') {
+      const bound = typeof session.header?.cwd === 'string' && session.header.cwd.trim() !== ''
+        ? session.header.cwd.trim()
+        : ''
+      if (bound !== '') return assertProjectDir(bound)
+      const sessionId = typeof session.id === 'string' ? session.id.trim() : ''
+      const registered = sessionId !== '' && typeof sessionCwdOf === 'function' ? sessionCwdOf(sessionId) : ''
+      if (typeof registered === 'string' && registered.trim() !== '') return assertProjectDir(registered.trim())
+    }
+    return resolveCwd()
+  }
   const cwdSchema = { type: 'string', description: '项目目录绝对路径（一期工作目录，来自 prompt 尾部的「项目目录：」行）；省略则用当前会话工作区' }
   return [
     {
@@ -251,7 +267,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
       }]),
       execute: async (args, exec) => {
         exec?.signal?.throwIfAborted?.()
-        const episode = await storeFor(await cwdFor(args?.cwd)).read()
+        const episode = await storeFor(await cwdFor(args?.cwd, exec)).read()
         return {
           title: episode.title,
           stage: currentStageOf(episode.stages),
@@ -288,13 +304,13 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
       }]),
       execute: async (args, exec) => {
         exec?.signal?.throwIfAborted?.()
-        const store = storeFor(await cwdFor(args?.cwd))
+        const store = storeFor(await cwdFor(args?.cwd, exec))
         return canvasGraphSummary(store, typeof args?.focus === 'string' ? args.focus.trim() : '')
       },
     },
     {
       name: 'studio_write_card',
-      description: '把某一镜头（Rxx）的画面设计回写进工作台脚本卡。只允许写 cards，不改批注、不定稿、不推进阶段。画布缺该镜头卡时自动补建。写前先用 studio_get_episode 确认镜头编号。',
+      description: '把某一镜头（Rxx）的画面设计回写进工作台脚本卡。阶段门禁（硬拒绝）：只有「分镜（镜头设计）」阶段活跃时才允许调用——其它阶段调用直接报错拒绝，请先提示用户在侧栏显式推进阶段。只允许写 cards，不改批注、不定稿、不推进阶段。画布缺该镜头卡时自动补建。写前先用 studio_get_episode 确认镜头编号与当前阶段。',
       parameters: plainObject({
         no: { type: 'string', description: '镜头编号，如 R01' },
         design: { type: 'string', description: '画面设计文本' },
@@ -311,13 +327,20 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
         const design = typeof args?.design === 'string' ? args.design.trim() : ''
         if (no === '') throw new InputError('缺少参数 no：请传镜头编号（如 R01）')
         if (design === '') throw new InputError('缺少参数 design：请传画面设计文本')
-        const dir = await cwdFor(args?.cwd)
+        const dir = await cwdFor(args?.cwd, exec)
         const store = storeFor(dir)
+        // 阶段中文标签（B14 门禁提示用；包里没有的阶段回退英文键）
+        const stageLabelOf = key => STAGE_PACKS[key]?.name ?? key
         let conflict = null
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const snapshot = await store.read()
           try {
             const episode = await store.write(snapshot.rev, ep => {
+              // B14 阶段越权硬门禁：非 cards 活跃阶段一律拒绝——AI 不得替用户跳阶段产出画面设计。
+              const stage = currentStageOf(ep.stages)
+              if (stage !== 'cards') {
+                throw new InputError(`当前处于「${stageLabelOf(stage)}」阶段，写画面设计请先推进到分镜（镜头设计）阶段——请用户在侧栏阶段列表点「进入下一阶段」显式推进，不要替用户跳阶段产出`)
+              }
               if (!ep.script.rows.some(row => row.no === no)) {
                 throw new InputError(`镜头编号不存在：${no}。可用编号：${ep.script.rows.map(row => row.no).join('、') || '（暂无）'}`)
               }
@@ -344,7 +367,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
     },
     {
       name: 'studio_import_script',
-      description: '把完整逐字稿文本写入项目（无稿项目的开环入口）：解析镜头行、刷新脚本内容并推进阶段到脚本卡激活。markdown 为逐字稿全文（## 分节 + 时间轴/口播/画面表格行）。',
+      description: '把完整逐字稿文本写入项目（无稿项目的开环入口）：解析镜头行、刷新脚本内容。只导数据、不推进阶段（阶段推进由用户在侧栏显式点「进入下一阶段」）；脚本卡阶段已定稿（cards=done）时拒绝导入。markdown 为逐字稿全文（## 分节 + 时间轴/口播/画面表格行）。',
       parameters: plainObject({
         cwd: cwdSchema,
         markdown: { type: 'string', description: '完整逐字稿文本（## 分节 + 时间轴/口播/画面表格行）' },
@@ -353,26 +376,24 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
       }, ['cwd', 'markdown']),
       output: objectOutput((_args, value) => [{
         type: 'text',
-        text: `已导入 ${value.count} 个镜头（${value.range}）`,
+        text: `已导入 ${value.count} 个镜头（${value.range}）。注意：导入只更新逐字稿数据，不推进阶段——写画面设计前请用户在侧栏显式推进到分镜（镜头设计）阶段`,
       }]),
       execute: async (args, exec) => {
         exec?.signal?.throwIfAborted?.()
         const markdown = typeof args?.markdown === 'string' ? args.markdown : ''
         if (markdown.trim() === '') throw new InputError('缺少参数 markdown：请传完整逐字稿文本')
-        const dir = await cwdFor(args?.cwd)
+        const dir = await cwdFor(args?.cwd, exec)
         const store = storeFor(dir)
         const { rows } = parseScriptMd(markdown)
         const sha256 = createHash('sha256').update(markdown, 'utf8').digest('hex')
         const title = typeof args?.title === 'string' && args.title.trim() !== '' ? args.title.trim() : ''
         const snapshot = await store.read()
+        // B14 阶段越权修复：导入只导数据（script 内容与镜头卡），不再自动翻转 stages——
+        // 此前「导入即 script=done/cards=active」是 AI 替用户跳阶段的元凶；阶段推进收口到
+        // 侧栏「进入下一阶段」（POST /studio/api/stages/advance）。
         const episode = await store.write(snapshot.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），导入逐字稿前请先回退脚本卡阶段')
           ep.script = { mdPath: '', sha256, rows }
-          ep.stages.research = 'done'
-          ep.stages.outline = 'done'
-          ep.stages.script = 'done'
-          ep.stages.voiceover = 'skipped'
-          ep.stages.cards = 'active'
           if (title !== '') ep.title = title
         })
         await ensureShotNodes(store, episode.script.rows.map(row => row.no), typeof args?.sourceNodeId === 'string' ? args.sourceNodeId : '')
@@ -410,7 +431,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
         exec?.signal?.throwIfAborted?.()
         const list = Array.isArray(args?.artifacts) ? args.artifacts : []
         if (list.length === 0) throw new InputError('artifacts 不能为空：至少携带一个产物')
-        const dir = await cwdFor(args?.cwd)
+        const dir = await cwdFor(args?.cwd, exec)
         const store = storeFor(dir)
         const turn = `t${Date.now().toString(36)}`
         const safeId = /^[A-Za-z0-9_-]{1,64}$/
@@ -568,7 +589,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf }) {
         const y = Number(args?.y)
         if (nodeId === '') throw new InputError('缺少参数 nodeId：请传画布节点 id')
         if (!Number.isFinite(x) || !Number.isFinite(y)) throw new InputError('x/y 必须是数字')
-        const store = storeFor(await cwdFor(args?.cwd))
+        const store = storeFor(await cwdFor(args?.cwd, exec))
         const canvas = await store.readCanvas()
         if (canvas.nodes[nodeId] === undefined) throw new NotFoundError(`画布节点不存在：${nodeId}`)
         const nextNodes = { ...canvas.nodes, [nodeId]: { ...canvas.nodes[nodeId], x, y } }
@@ -704,6 +725,15 @@ export function apply(ctx) {
     }
     return latest
   }
+  // ── B8 会话→项目归属登记：多工作区并行时，回写/推送必须落「发起会话自己的项目」，
+  // 绝不看「用户当前在看哪个」。client 在登记发起元素/绑会话/推回复时带上 cwd+sessionId，
+  // host 在此记 sessionId->cwd（内存表，重启即空；仅作 exec 缺 agent 时的兜底）。
+  const sessionCwds = new Map()
+  const rememberSessionCwd = (sessionId, cwd) => {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') return
+    if (typeof cwd !== 'string' || cwd.trim() === '') return
+    sessionCwds.set(sessionId.trim(), cwd)
+  }
   // cwd 取会话工作区；多会话取第一个带 cwd 的。开发期可用 DSH_STUDIO_CWD 兜底。
   const resolveCwd = () => {
     for (const session of ctx.sessions?.list?.() ?? []) {
@@ -782,14 +812,10 @@ export function apply(ctx) {
         const script = await resolveScriptFile({ cwd: body?.cwd ?? await resolveCwd(), mdPath: body?.mdPath })
         const store = storeFor(script.dir)
         const current = await store.read()
+        // B14 阶段越权修复：与 studio_import_script 工具同口径——导入只导数据，不再翻转 stages。
         const episode = await store.write(current.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），换稿前请先回退脚本卡阶段')
           ep.script = { mdPath: script.mdPathRecorded, sha256: script.sha256, rows: script.rows }
-          ep.stages.research = 'done'
-          ep.stages.outline = 'done'
-          ep.stages.script = 'done'
-          ep.stages.voiceover = 'skipped'
-          ep.stages.cards = 'active'
           if (typeof body?.title === 'string' && body.title.trim() !== '') ep.title = body.title.trim()
         })
         // 与 studio_import_script 工具同款：导入后补建画布镜头卡（此前 HTTP 路由漏调=镜头卡不出现）
@@ -802,7 +828,10 @@ export function apply(ctx) {
         const dir = await cwdFrom(body?.cwd)
         const nodeId = typeof body?.nodeId === 'string' ? body.nodeId.trim() : ''
         if (nodeId === '') throw new InputError('nodeId 缺少：处理发起元素 id')
-        rememberSource(dir, typeof body?.sessionId === 'string' ? body.sessionId : '', nodeId)
+        const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+        rememberSource(dir, sessionId, nodeId)
+        // B8：会话→项目归属登记（回写端点按会话归属落盘的兜底数据源）
+        rememberSessionCwd(sessionId, dir)
         return sendJson(res, 200, { ok: true })
       }
       if (path === '/studio/api/last-source' && req.method === 'GET') {
@@ -814,6 +843,8 @@ export function apply(ctx) {
       if (path === '/studio/api/conversations' && req.method === 'POST') {
         const body = await readJson(req)
         const store = storeFor(await cwdFrom(body?.cwd))
+        // B8：会话绑定落库时一并登记会话→项目归属
+        if (body?.touch === undefined) rememberSessionCwd(body?.conversation?.sessionId, body?.cwd)
         const current = await store.read()
         const now = new Date().toISOString()
         let episode
@@ -853,10 +884,13 @@ export function apply(ctx) {
       }
       if (path === '/studio/api/session' && req.method === 'POST') {
         const body = await readJson(req)
-        const store = storeFor(await cwdFrom(body?.cwd))
+        const dir = await cwdFrom(body?.cwd)
+        const store = storeFor(dir)
         const current = await store.read()
         const raw = body?.session
         if (raw === undefined) throw new InputError('缺少 session 参数（null 表示解绑）')
+        // B8：整期会话绑定/解绑时登记会话→项目归属
+        if (raw !== null) rememberSessionCwd(raw.id, dir)
         const session = raw === null
           ? null
           : { id: typeof raw.id === 'string' ? raw.id.trim() : '', title: typeof raw.title === 'string' ? raw.title : '' }
@@ -866,6 +900,30 @@ export function apply(ctx) {
         }
         const episode = await store.write(current.rev, ep => { ep.session = session })
         return sendJson(res, 200, { ok: true, episode })
+      }
+      // ── B14 显式阶段推进：侧栏「进入下一阶段」/「跳过」的唯一写入口（乐观 rev）。
+      // AI 无法调用本端点（HTTP 端点只服务 client 面板），阶段推进从此收口到用户手动操作。
+      if (path === '/studio/api/stages/advance' && req.method === 'POST') {
+        const body = await readJson(req)
+        const store = storeFor(await cwdFrom(body?.cwd))
+        // 乐观 rev：client 提交的 rev 与盘上最新比对（不匹配 store.write 抛 ConflictError → 409）
+        if (!Number.isSafeInteger(body?.rev)) {
+          throw new InputError('rev 缺少：乐观版本号（取自最近一次 episode 读取的 rev）')
+        }
+        const mode = body?.mode === 'skip' ? 'skip' : 'advance'
+        const episode = await store.write(body.rev, ep => {
+          const stages = ep.stages ?? {}
+          const currentKey = STAGE_KEYS.find(key => stages[key] === 'active')
+          if (currentKey === undefined) {
+            throw new InputError('没有活跃阶段：无可推进（全部完成或尚未开始）')
+          }
+          const nextKey = STAGE_KEYS[STAGE_KEYS.indexOf(currentKey) + 1]
+          // 跳过=显式标记 skipped（spec 口径）；推进=当前阶段记 done
+          stages[currentKey] = mode === 'skip' ? 'skipped' : 'done'
+          if (nextKey !== undefined) stages[nextKey] = 'active'
+          ep.stages = stages
+        })
+        return sendJson(res, 200, { ok: true, stages: episode.stages, episodeRev: episode.rev })
       }
       if (path === '/studio/api/annotations' && req.method === 'GET') {
         // 只读：rev + 全量批注（浮层打开时对齐最新乐观 rev）
@@ -880,11 +938,13 @@ export function apply(ctx) {
         return sendJson(res, 200, episode)
       }
       if (path === '/studio/api/annotations' && req.method === 'POST') {
-        // 增：单条创建（409=乐观 rev 冲突）。锚定分两模式（B5）：
-        // - 句号模式（exact 空，阶段视图/镜头卡）：锚定三件套由 host 按句块补齐——client 只给句号 start，
+        // 增：单条创建（409=乐观 rev 冲突）。锚定分三模式（B5/B15）：
+        // - 句号模式（exact 空，阶段视图/镜头卡口播）：锚定三件套由 host 按句块补齐——client 只给句号 start，
         //   hash 口径不分散到两端；client 已给 exact 时保留（引文回落凭据优先）。
         // - 引文模式（exact 非空，B5 产物预览划选）：start=划选字符偏移（1 起）、exact=quote 引文，
         //   不做句号校验也不补锚定（client 持 quote 自校验，错位时预览内降级只显列表）；仅限产物批注。
+        // - 设计引文模式（B15：target.rxx 非空 + exact 非空）：锚定镜头卡画面设计文本片段——
+        //   exact 必须出现在 cards[rxx].design（空白不敏感比对），AI 收批注时知道评的是设计里哪一段。
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const store = storeFor(dir)
@@ -897,10 +957,39 @@ export function apply(ctx) {
         }
         const rawExact = raw?.target?.selector?.exact
         const quoteMode = typeof rawExact === 'string' && rawExact.trim() !== ''
-        if (quoteMode && artifactId === '') throw new InputError('引文锚定批注仅支持产物（target.artifactId 非空）')
+        const requestedRxx = typeof raw?.target?.rxx === 'string' ? raw.target.rxx.trim() : ''
+        // B15 设计引文批注：artifactId='' 但 rxx 非空 = 镜头卡画面设计引文（放行）；
+        // 其余 artifactId='' 的引文批注仍拒绝（引文锚定仅限产物/设计两个面）。
+        if (quoteMode && artifactId === '' && requestedRxx === '') {
+          throw new InputError('引文锚定批注仅支持产物（target.artifactId 非空）或镜头画面设计（target.rxx 非空）')
+        }
+        if (requestedRxx !== '' && artifactId !== '') {
+          throw new InputError('target.rxx 与 target.artifactId 互斥：rxx=镜头卡画面设计批注，artifactId=产物批注')
+        }
+        if (requestedRxx !== '' && quoteMode === false) {
+          throw new InputError('设计批注必须带引文（target.selector.exact=画面设计文本片段）')
+        }
+        let designQuote = ''
+        if (requestedRxx !== '') {
+          // 设计引文锚定校验：镜头行存在 + 已有画面设计 + 引文在设计中（空白不敏感）
+          const current = await store.read()
+          if (current.script.rows.some(row => row.no === requestedRxx) === false) {
+            throw new InputError(`镜头编号不存在：${requestedRxx}`)
+          }
+          const designText = typeof current.cards?.[requestedRxx]?.design === 'string' ? current.cards[requestedRxx].design : ''
+          if (designText.trim() === '') {
+            throw new InputError(`镜头 ${requestedRxx} 还没有画面设计，无法按设计引文锚定批注`)
+          }
+          const squash = value => String(value).replace(/\s+/g, ' ').trim()
+          const designFlat = squash(designText)
+          designQuote = squash(rawExact)
+          if (designQuote !== '' && designFlat.includes(designQuote) === false) {
+            throw new InputError(`引文在设计文本中找不到（空白不敏感比对）：${designQuote.slice(0, 60)}`)
+          }
+        }
         const { title, blocks } = await blocksForTarget(store, dir, artifactId)
         const block = quoteMode ? null : (blocks[requestedStart - 1] ?? null)
-        if (quoteMode !== true && block === null) {
+        if (quoteMode !== true && requestedRxx === '' && block === null) {
           throw new InputError(`句号越界：start=${requestedStart}，${title} 共 ${blocks.length} 句`)
         }
         const annotation = {
@@ -909,19 +998,27 @@ export function apply(ctx) {
             : `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           target: {
             artifactId,
-            selector: quoteMode
+            ...(requestedRxx !== '' ? { rxx: requestedRxx } : {}),
+            selector: requestedRxx !== ''
               ? {
-                start: requestedStart,
-                exact: rawExact,
+                start: 1,
+                exact: designQuote,
                 prefix: typeof raw?.target?.selector?.prefix === 'string' ? raw.target.selector.prefix : '',
                 suffix: typeof raw?.target?.selector?.suffix === 'string' ? raw.target.selector.suffix : '',
               }
-              : {
-                start: block.start,
-                exact: typeof rawExact === 'string' && rawExact !== '' ? rawExact : block.exact,
-                prefix: block.prefix,
-                suffix: block.suffix,
-              },
+              : quoteMode
+                ? {
+                  start: requestedStart,
+                  exact: rawExact,
+                  prefix: typeof raw?.target?.selector?.prefix === 'string' ? raw.target.selector.prefix : '',
+                  suffix: typeof raw?.target?.selector?.suffix === 'string' ? raw.target.selector.suffix : '',
+                }
+                : {
+                  start: block.start,
+                  exact: typeof rawExact === 'string' && rawExact !== '' ? rawExact : block.exact,
+                  prefix: block.prefix,
+                  suffix: block.suffix,
+                },
           },
           body: {
             type: raw?.body?.type,
@@ -1112,6 +1209,8 @@ export function apply(ctx) {
         if (text.trim() === '') throw new InputError('text 缺少：AI 最终回复全文')
         const requestedNode = typeof body?.nodeId === 'string' ? body.nodeId.trim() : ''
         const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+        // B8：推送落盘也登记会话→项目归属（client 传的 cwd=发起画布自己的项目，以此为准）
+        rememberSessionCwd(sessionId, dir)
         const store = storeFor(dir)
         const turn = `t${Date.now().toString(36)}`
         const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -1471,7 +1570,13 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/studio/api', handler: api }), 'studio: api')
 
   // tools 注册双保险：主路 ctx.inject(['tools'])（remote 同款）；inject 缺失时兜底 ctx.tools 直注。tools 不进导出 inject，免得旧 harness 缺服务时 apply 挂起。
-  const definitions = toolDefinitions({ resolveCwd, storeFor, latestSourceOf })
+  const definitions = toolDefinitions({
+    resolveCwd,
+    storeFor,
+    latestSourceOf,
+    // B8：client 登记的 sessionId->cwd 表（exec 缺 header.cwd 时的归属兜底）
+    sessionCwdOf: sessionId => sessionCwds.get(sessionId) ?? '',
+  })
   let toolsRegistered = false
   try {
     ctx.inject?.(['tools'], tc => {
