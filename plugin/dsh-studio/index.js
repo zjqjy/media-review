@@ -32,6 +32,10 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-studio'
 // B12 镜头操作回执提示：画布增删调序是工作态，不回写逐字稿源 md（重导入 md 会覆盖）
 const SCRIPT_OP_NOTE = '镜头调整只进工作台（episode.json），不回写逐字稿源 md；重新导入 md 会以源文件为准覆盖本次调整'
+// B17 行编辑回执提示：与镜头操作同款工作态口径——用户直改口播/画面/分镜也不回写源 md
+const ROW_EDIT_NOTE = '行编辑只进工作台（episode.json），不回写逐字稿源 md；重新导入 md 会以源文件为准覆盖本次编辑'
+// B17 行编辑可改字段：voice/visual=逐字稿行字段；design=脚本卡 cards[no].design（分镜列）
+const ROW_EDIT_FIELDS = ['voice', 'visual', 'design']
 
 // 内置技能注册表（MVP 代码默认值，不做用户配置覆盖）。
 const BUILTIN_SKILLS = Object.freeze([
@@ -1150,6 +1154,59 @@ export function apply(ctx) {
           episodeRev: episode.rev,
           note: SCRIPT_OP_NOTE,
         })
+      }
+      // ── B17 阶段视图行内编辑：口播/画面/分镜三列的用户直改通道（此前唯一写路是 AI 工具/批注代笔）──
+      // 口径：只改文字不动句号编号（无 remap，批注句号锚/画布镜头卡全不动）；design 编辑记
+      // source='human'（用户编辑不写 AI 来源，studio_write_card 同款形状）、不推进阶段；
+      // 乐观 rev 冲突回 409 并附最新 episode（client 拿它即时对齐重试）。HTTP 端点只服务 client
+      // 面板（同 stages/advance 口径，AI 工具不可达），阶段门禁是 AI 侧行为，用户直改不受限。
+      // 明示口径（note 随回执）：改动只进 episode.json 工作态，不回写逐字稿源 md。
+      if (path === '/studio/api/script/row-edit' && req.method === 'POST') {
+        const body = await readJson(req)
+        const no = typeof body?.no === 'string' ? body.no.trim() : ''
+        const field = typeof body?.field === 'string' ? body.field : ''
+        if (no === '') throw new InputError('缺少 no 参数（镜头编号，如 R01）')
+        if (ROW_EDIT_FIELDS.includes(field) === false) {
+          throw new InputError('field 必须是 voice/visual/design 之一（voice/visual=逐字稿行字段，design=脚本卡画面设计）')
+        }
+        if (typeof body?.text !== 'string') throw new InputError('text 必须是文本（清空传空串）')
+        if (!Number.isSafeInteger(body?.rev)) {
+          throw new InputError('rev 缺少：乐观版本号（取自最近一次 episode 读取的 rev）')
+        }
+        const store = storeFor(await cwdFrom(body?.cwd))
+        let episode
+        try {
+          episode = await store.write(body.rev, ep => {
+            if (ep.script.rows.some(row => row.no === no) === false) {
+              throw new InputError(`镜头编号不存在：${no}。可用编号：${ep.script.rows.map(row => row.no).join('、') || '（暂无）'}`)
+            }
+            if (field === 'design') {
+              // 分镜列=脚本卡 cards[no].design：版本递增+human 来源（缺卡=首版新建，阶段视图「—」占位编辑后即有卡）；
+              // B15 设计引文批注锚的是旧 design 文本，改文后失配走既有降级语义（落库不拦、显示侧降级列表）
+              const previous = ep.cards[no]
+              ep.cards[no] = {
+                rev: (Number.isSafeInteger(previous?.rev) ? previous.rev : 0) + 1,
+                design: body.text,
+                source: 'human',
+                updatedAt: new Date().toISOString(),
+              }
+            } else {
+              // 口播/画面：行字段原地改写——map 重建 rows，编号/顺序/其余行/分镜列全不动
+              ep.script = {
+                ...ep.script,
+                rows: ep.script.rows.map(row => (row.no === no ? { ...row, [field]: body.text } : row)),
+              }
+            }
+          })
+        } catch (error) {
+          if (error instanceof ConflictError) {
+            // 乐观冲突：409 带最新 episode（client 直接并屏对齐，重试即用新 rev）
+            const latest = await store.read()
+            return sendJson(res, 409, { error: error.message, rev: latest.rev, episode: latest })
+          }
+          throw error
+        }
+        return sendJson(res, 200, { ok: true, no, field, rev: episode.rev, episode, note: ROW_EDIT_NOTE })
       }
       if (path === '/studio/api/canvas' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).readCanvas())
