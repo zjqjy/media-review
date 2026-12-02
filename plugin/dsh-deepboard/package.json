@@ -1,6 +1,6 @@
 {
   "name": "dsh-deepboard",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "常驻无限画布工作台：人批注、会话干活、零切换。逐字稿镜头卡与逐句批注、AI 处理器连线加工、剪贴板直贴、产物谱系挂回续聊。DeepSeek Harness 插件。",
   "type": "module",
   "main": "index.js",
