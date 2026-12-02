@@ -1,6 +1,13 @@
 # 工作台画布（dsh-deepboard）
 
 ## 更新日志
+### v0.4.1（2026-12-03）
+
+B19 即时修（改名 dsh-deepboard 后首个修复版）：
+
+- **IME 组合输入防打断（B19）**：便签/文本/AI 指令框三个编辑器从受控改非受控 ItextArea（ime.jsx，回灌闸 ime-core.js 纯函数+4 单测）——聚焦期间 DOM 是唯一真源，外部值（store/2s 轮询回吐）不回灌，失焦才接受。根因=受控 value 在组词中途被轮询重渲染重置，IME 被强制上屏（nihao→ni好、标点被截后 compositionend 再落一次=「，，」）
+- **open-path 探针（P41d）**：「在系统中打开」记日志（路径+通道 shell/explorer），供排查资源管理器反复弹窗
+
 
 ### v0.4.0（2026-12-02）
 
