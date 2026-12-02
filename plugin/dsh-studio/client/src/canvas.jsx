@@ -19,6 +19,7 @@ import { StageViewPanel } from './stage-view.jsx'
 import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchPacks, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
+import { CLIPBOARD_MIME, COPYABLE_TYPES, loadClipboard, payloadForProject, pastePlacement, readClipboardPayload, saveClipboard, serializeCopy } from './clipboard.js'
 import { checkForUpdate } from './update-check.js'
 import { activeStageKeyOf, stagePackOf } from '../../lib/stage_packs.js'
 // S16-C kb 感知落卡：纯规划器（origin 命中 em_project 才落 + 幂等/噪音过滤）与节奏常量都在纯层，
@@ -185,6 +186,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const [guideDismissed, setGuideDismissed] = useState(initial.guideDismissed === true)
   const timersRef = useRef(new Map())
   const generatedRef = useRef(false)
+  // ── B18 画布复制粘贴：内存剪贴板 + localStorage 双写（刷新后仍可粘，B6 存储惯例）──
+  // clipRef=内存载荷（mount 时从 localStorage 回灌）；clipHasContent 驱动右键「粘贴」置灰。
+  // 载荷带项目戳（cwd），跨项目粘贴自动剔除引用文件的素材/产物卡（path/rel 断链），只留纯内容卡。
+  const clipRef = useRef(loadClipboard())
+  const [clipHasContent, setClipHasContent] = useState(clipRef.current !== null)
 
   const applyNodes = useCallback(next => {
     const value = typeof next === 'function' ? next(nodesRef.current) : next
@@ -507,6 +513,72 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     persist()
   }, [applyEdges, deletedEdgesRef, markDirty, persist])
 
+  // ── B18 画布复制粘贴：Ctrl+C 序列化选中卡 → 内存+localStorage 双写；Ctrl+V（paste 事件）识别
+  // 自定义 MIME（copy 事件挂上系统剪贴板的载体）或内存载荷回放出新卡。新 id 生成天然无墓碑冲突，
+  // mergeCanvas 并集按 id 收敛不回流双份。镜头卡/容器/网页卡不参与（P30 先例+本批口径）。
+  const copyNodes = useCallback(list => {
+    const payload = serializeCopy(list, nodesRef.current)
+    if (payload === null) {
+      notify('该元素不支持复制（镜头卡/容器/网页卡不参与）')
+      return false
+    }
+    const stamped = { ...payload, ...(cwd ? { cwd } : {}) } // 项目戳：跨项目粘贴时剔除断链的素材/产物卡
+    clipRef.current = stamped
+    saveClipboard(stamped)
+    setClipHasContent(true)
+    notify(`已复制 ${payload.nodes.length} 张卡，Ctrl+V 或右键粘贴`)
+    return true
+  }, [cwd, notify])
+
+  // 粘贴执行（Ctrl+V 与右键粘贴共用）：跨项目过滤 → pastePlacement 出新卡 → 本地立即生效+persist
+  const pasteNodes = useCallback((payload, origin = null) => {
+    const applicable = payloadForProject(payload, cwd ?? '')
+    if (applicable === null || applicable.nodes.length === 0) {
+      notify('剪贴板里的卡引用其它项目的文件，本项目不可粘')
+      return
+    }
+    const { nodes } = pastePlacement(applicable, nodesRef.current, origin)
+    if (nodes.length === 0) { notify('剪贴板是空的'); return }
+    for (const node of nodes) deletedNodesRef.current.delete(node.id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, ...nodes])
+    markDirty(nodes.map(node => node.id)) // N1 节点增 → 关联 AI 卡亮脏点
+    persist()
+    notify(`已粘贴 ${nodes.length} 张卡`)
+  }, [applyNodes, cwd, deletedNodesRef, markDirty, notify, persist])
+
+  // B18 Ctrl+C：输入框聚焦/有文字选区时不抢键（让位正常复制文本）；无选中或选中不可复制时轻提示。
+  // 不在 keydown preventDefault——默认 copy 事件照发，由下方 copy 监听接管系统剪贴板。
+  useEffect(() => {
+    const onKey = event => {
+      if ((event.ctrlKey || event.metaKey) === false || event.isComposing || event.defaultPrevented) return
+      if (event.key.toLowerCase() !== 'c') return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if ((window.getSelection()?.toString() ?? '') !== '') return // 文字选区：让位正常复制
+      const selected = nodesRef.current.filter(node => node.selected === true)
+      if (selected.length === 0) return // 空选：无动作
+      copyNodes(selected)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [copyNodes])
+
+  // B18 copy 事件：把内存载荷以自定义 MIME 挂上系统剪贴板（preventDefault 接管，默认复制取消）——
+  // 后续 Ctrl+V 的 paste 事件凭它识别「粘的是画布卡」；挂不上时 localStorage 兜底仍然可粘。
+  useEffect(() => {
+    const onCopy = event => {
+      const payload = clipRef.current
+      if (payload === null || event.clipboardData === null) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if ((window.getSelection()?.toString() ?? '') !== '') return
+      event.clipboardData.setData(CLIPBOARD_MIME, JSON.stringify(payload))
+      event.preventDefault()
+    }
+    document.addEventListener('copy', onCopy, true)
+    return () => document.removeEventListener('copy', onCopy, true)
+  }, [])
+
 
   // C4 输出 chips 点击定位：画布中心平移到目标节点并选中（复用 selected 描边样式）；容器成员坐标换算回绝对位。
   const locateNode = useCallback(targetId => {
@@ -755,6 +827,21 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
     const clipboard = event.clipboardData
     if (clipboard === null) return
+    // ── B18 画布卡粘贴（优先级：系统剪贴板自定义 MIME > 内存/localStorage 载荷兜底）──
+    // 自定义 MIME=本次会话 Ctrl+C 复制的卡随系统剪贴板回流；空文件+空文字时才走内存载荷兜底
+    //（覆盖「刷新后系统剪贴板为空」场景，localStorage 双写保证仍可粘）。有文件/文字时让位
+    // 既有粘贴链路（外部复制会覆盖自定义格式，天然不冲突：截图→素材卡、网址→网页卡、文字→便签）。
+    const hasFile = [...clipboard.items].some(item => item.kind === 'file')
+    const plainText = clipboard.getData('text/plain')
+    const fromEvent = readClipboardPayload(clipboard.getData(CLIPBOARD_MIME))
+    const cardPayload = fromEvent ?? (hasFile === false && plainText.trim() === ''
+      ? payloadForProject(clipRef.current, cwd ?? '')
+      : null)
+    if (cardPayload !== null && cardPayload.nodes.length > 0) {
+      event.preventDefault()
+      pasteNodes(cardPayload)
+      return
+    }
     const items = [...clipboard.items]
     const fileItem = items.find(item => item.kind === 'file')
     const center = (() => {
@@ -820,7 +907,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       persist()
       notify('便签卡已建')
     }
-  }, [applyNodes, cwd, deletedNodesRef, isHttpUrl, notify, persist, rf])
+  }, [applyNodes, cwd, deletedNodesRef, isHttpUrl, notify, pasteNodes, persist, rf])
 
   // 画布视图挂载后监听粘贴（捕获阶段：React Flow 内部不吞 paste）
   useEffect(() => {
@@ -849,31 +936,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     timers.set(id, setTimeout(() => { timers.delete(id); persist() }, 300))
   }, [applyNodes, markDirty, persist])
 
-  // C5.3 右键复制：同类型新节点落旁（+48 偏移），容器内成员同容器；sticky/text 继承 text，
-  // asset 继承 path+note，AI 卡只继承 instruction（会话绑定不随复制，共享会话区分在后置池）。
-  const duplicateNode = useCallback(node => {
-    if (node === undefined || node === null) return
-    if (node.type === 'shot') { notify('镜头卡不复制（同 rxx 两张卡无意义）'); return }
-    if (['sticky', 'text', 'asset', 'ai'].includes(node.type) === false) { notify('该类型节点不支持复制'); return }
-    const id = nextSimpleId(nodesRef.current, node.type)
-    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行（复制走既有放行逻辑）
-    const data = node.type === 'ai'
-      ? { instruction: typeof node.data?.instruction === 'string' ? node.data.instruction : '' }
-      : node.type === 'asset'
-        ? {
-          path: typeof node.data?.path === 'string' ? node.data.path : '',
-          ...(typeof node.data?.note === 'string' && node.data.note !== '' ? { note: node.data.note } : {}),
-        }
-        : { text: typeof node.data?.text === 'string' ? node.data.text : '' }
-    applyNodes([...nodesRef.current, {
-      id,
-      type: node.type,
-      position: { x: node.position.x + 48, y: node.position.y + 48 },
-      ...(typeof node.parentId === 'string' ? { parentId: node.parentId, extent: 'parent' } : {}),
-      data,
-    }])
-    persist()
-  }, [applyNodes, notify, persist])
+  // ── C5.3 右键复制已并入 B18 剪贴板复制粘贴（copyNodes/pasteNodes）：就地 +48 副本的
+  // duplicateNode 退役——复制语义统一为「序列化进剪贴板」，粘贴出新卡即旧就地复制的效果。
 
   // ── S11/M2 挂回（谱系线性递进链） ──
   // 「原 AI」三级回查的读取口：产物卡/镜头卡菜单置灰态与挂回动作共用。
@@ -1811,7 +1875,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const menuEnv = useMemo(() => {
     if (ctxMenu === null) return null
     if (ctxMenu.kind === 'edge') return { kind: 'edge' }
-    if (ctxMenu.kind === 'pane') return { kind: 'pane' }
+    // B18 空白处菜单：pasteReady=剪贴板有卡（「粘贴」项启用态）
+    if (ctxMenu.kind === 'pane') return { kind: 'pane', pasteReady: clipHasContent }
     const type = menuNode?.type ?? ''
     const art = typeof menuNode?.data?.art === 'string' ? menuNode.data.art : ''
     const entry = type === 'artifact' ? artifactEntryOf(menuNode) : null
@@ -1831,6 +1896,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       hasPath: absPathOf(menuNode) !== '',
       // P30/P32：产物卡、镜头卡可删（与 hover 🗑/Delete 键同口径）
       deletable: ['sticky', 'text', 'asset', 'ai', 'artifact', 'shot'].includes(type),
+      // B18 可复制卡种（白名单在 clipboard.js，与序列化同源）：镜头卡/容器/网页卡不给复制项
+      copyable: COPYABLE_TYPES.has(type),
       annotatable: type === 'shot' || (type === 'artifact' && (art === 'text' || art === 'transcript')),
       // P31 挂回口径独立于逐句批注：一切产物卡+镜头卡都能挂（视频等媒体产物同样要能续聊/迭代）
       hangable: type === 'shot' || type === 'artifact',
@@ -1847,7 +1914,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       bound: typeof menuNode?.data?.conversation === 'string' && menuNode.data.conversation !== '',
       presets: agentPresets,
     }
-  }, [absPathOf, agentPresets, artifactEntryOf, ctxMenu, hangBackSourceIdOf, menuNode, rows])
+  }, [absPathOf, agentPresets, artifactEntryOf, clipHasContent, ctxMenu, hangBackSourceIdOf, menuNode, rows])
   const menuItems = useMemo(() => (menuEnv === null ? [] : buildMenu(menuEnv)), [menuEnv])
 
   // 菜单动作派发：item.id → 动作（children 项带 swatch/value）。异步动作 fire-and-forget，失败 notify。
@@ -1888,9 +1955,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       case 'delete':
         deleteNodeById(node.id)
         return
-      case 'duplicate':
-        duplicateNode(node)
+      case 'copy': {
+        // B18 复制（右键=单卡口径，与 Ctrl+C 选中态同一条序列化路：内存+localStorage 双写）
+        copyNodes([node])
         return
+      }
+      case 'paste': {
+        // B18 粘贴（右键空白处）：落点跟随鼠标位置，跨项目过滤由 pasteNodes 统一处理
+        pasteNodes(clipRef.current, rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y }))
+        return
+      }
       case 'annotate':
         openStageView(node)
         return
@@ -2060,7 +2134,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       }
       default:
     }
-  }, [absPathOf, addAiNode, addSimpleNode, applyNodes, artifactEntryOf, ctxMenu, cwd, deleteEdgeById, deleteNodeById, deletedNodesRef, duplicateNode, hangBackAi, notify, onWireNote, openAiNodeSession, openBindPanel, openStageView, packNodes, patchNodeData, persist, previousArtifactOf, removeFromContainer, rf, rows, scriptOp, sendViaBridge, skills, viewAiOverview])
+  }, [absPathOf, addAiNode, addSimpleNode, applyNodes, artifactEntryOf, copyNodes, ctxMenu, cwd, deleteEdgeById, deleteNodeById, deletedNodesRef, hangBackAi, notify, onWireNote, openAiNodeSession, openBindPanel, openStageView, packNodes, patchNodeData, pasteNodes, persist, previousArtifactOf, removeFromContainer, rf, rows, scriptOp, sendViaBridge, skills, viewAiOverview])
 
   const contextValue = useMemo(() => ({
     rowsByNo: Object.fromEntries(rows.map(row => [row.no, row])),
@@ -2322,6 +2396,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           cwd={cwd}
           notify={notify}
           onSync={syncAnnotations}
+          onEpisodePatch={onEpisodeSync}
           onClose={() => setStageView(null)}
         />
       ) : null}

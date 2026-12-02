@@ -41,9 +41,19 @@ const collapseItem = {
 const openPathItem = { id: 'open-path', label: '在系统中打开', when: env => env.hasPath === true, title: '用系统默认程序打开登记的文件' }
 const copyPathItem = { id: 'copy-path', label: '复制绝对路径', when: env => env.hasPath === true, title: '复制登记文件的绝对路径到剪贴板' }
 // 删除/复制：锁定卡「不出现删除」（权限收敛在注册表一处）。
-// P32：镜头卡也给删除（逐字稿映射卡，摘卡不动画稿）；复制仍不给（shot 组不挂复制项，同 rxx 两张卡无意义）
+// P32：镜头卡也给删除（逐字稿映射卡，摘卡不动画稿）。
+// B18：复制=剪贴板语义（序列化选中卡，Ctrl+V 粘贴出新卡），旧「就地 +48 副本」退役；
+// copyable 白名单卡种才显示（镜头卡/容器/网页卡不参与，P30 先例）；复制只读不改卡，锁定不隐藏。
+// 产物卡复制=引用同一文件的登记副本（同 rel 多卡；副本删除只删卡不删登记）。
 const deleteItem = { id: 'delete', label: '删除', when: env => env.deletable === true && env.locked !== true }
-const duplicateItem = { id: 'duplicate', label: '复制', when: env => env.deletable === true }
+const copyItem = {
+  id: 'copy',
+  label: '复制',
+  when: env => env.copyable === true,
+  title: env => (env.type === 'artifact'
+    ? '复制为登记副本（引用同一文件，同 rel 多卡；副本删除只删卡不删登记）'
+    : '复制本卡到剪贴板（Ctrl+V 粘贴出新卡）'),
+}
 
 // B3 重命名：容器双击标题/右键，产物卡右键——有标题展示面的卡类才给（renamable 由 env 组装）
 const renameItem = {
@@ -188,7 +198,9 @@ const EDGE_MENU = [
 ]
 
 // ── 空白处（pane） ──
+// B18：粘贴进空白处菜单——剪贴板有卡（env.pasteReady）才启用，落点跟随鼠标位置
 const PANE_MENU = [
+  { id: 'paste', label: '粘贴', disabled: env => env.pasteReady !== true, title: env => (env.pasteReady === true ? '把剪贴板里的卡粘贴到鼠标位置' : '剪贴板是空的：先复制一张卡') },
   { id: 'new-sticky', label: '新建便签' },
   { id: 'new-text', label: '新建文本' },
   { id: 'new-ai', label: '新建 AI 处理器' },
@@ -196,15 +208,15 @@ const PANE_MENU = [
 
 // 按元素类型的动作清单（顺序=菜单展示序：类型专属在前，通用在后）
 // B3：group 首次进菜单（此前容器没有右键菜单）——重命名 + 解散口径的移出提示不给（成员自己右键移出）；
-// artifact 补重命名。
+// artifact 补重命名。B18：copyable 卡种全量带「复制」（剪贴板语义，artifact=登记副本口径）。
 const NODE_MENUS = {
-  asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, renameItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem],
+  asset: [openPathItem, copyPathItem, organizeItem, lockItem, tintItem, collapseItem, deleteItem, copyItem],
+  artifact: [sendToAiItem, runWithSkillItem, annotateItem, hangbackCopyItem, hangbackNewItem, diffItem, rollbackItem, promoteItem, packItem, unpackItem, renameItem, openPathItem, copyPathItem, lockItem, tintItem, collapseItem, deleteItem, copyItem],
   group: [renameItem],
   shot: [annotateItem, hangbackCopyItem, hangbackNewItem, insertShotItem, shotMoveUpItem, shotMoveDownItem, lockItem, tintItem, collapseItem, deleteItem],
-  sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  text: [lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
-  ai: [bindItem, openSessionItem, rerunItem, viewOverviewItem, switchPresetItem, lockItem, tintItem, collapseItem, deleteItem, duplicateItem],
+  sticky: [toAiInstructionItem, toWireNoteItem, lockItem, tintItem, collapseItem, deleteItem, copyItem],
+  text: [lockItem, tintItem, collapseItem, deleteItem, copyItem],
+  ai: [bindItem, openSessionItem, rerunItem, viewOverviewItem, switchPresetItem, lockItem, tintItem, collapseItem, deleteItem, copyItem],
 }
 
 // buildMenu(env)：按类型取声明清单，解析 when/disabled/title/label/children → 纯数据 items。
