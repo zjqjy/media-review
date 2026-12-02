@@ -7,6 +7,13 @@
 > 3. 修完条目移入「已修批次」，并在 problem-log.md 按常规归档（复杂的单独立 P 条目）
 
 ## 待修队列
+> （空）2026-12-02 统一修批次二全清（B17/B18→0.3.17）——新一轮反馈从这里入队：编号 Bxx、现象、来源、初诊。
+
+## 已修批次
+
+> **2026-12-01 统一修批次**：待修队列 9 条全清（B3/B4/B8/B9/B10/B13/B14/B15/B16）+ B12 搭车首次发布 → **0.3.16**（registry latest 实锚；基线 305 绿 → 328 绿；canvas-core cherry-pick 后 375 绿）。逐条详情见下方各条目与 journal。
+
+> **2026-12-02 统一修批次二**：B17（阶段视图三列行内编辑）+ B18（画布复制粘贴）→ **0.3.17**（registry latest 实锚；基线 328 绿 → 347 绿；canvas-core 394 绿）。
 
 ### B17（2026-12-02 01:10）阶段视图「逐句批注」口播/画面/分镜三列只读，用户要直接编辑
 
@@ -14,16 +21,17 @@
 - **数据面实锚（studio_get_episode 核对）**：口播列=episode.script.rows[].voice；分镜列=cards[rxx].design（截图「分镜」列文字与 cards.R01.design 全文逐字一致）；画面列=行级画面字段（md 导入表格的画面列，具体存取字段以统一修时读 stage-view 组件为准）。用户实际在迭代 voice 文本（当前 R01.voice 已≠截图版，中间靠批注换稿绕路）
 - **初诊**：①stage-view 三列是纯文本渲染，无行内编辑 UI；②host 无文字编辑端点（现有仅 script/op=插入/上移/下移、script-blocks、stages/advance）——voice/visual/design 都没有用户直改通道
 - **修复方向**（统一修时定口径）：①三列单元格行内编辑（双击/铅笔进 textarea，Esc/点外取消，Ctrl+Enter 提交）②新 host 端点：行编辑（voice/visual，乐观 rev，不动句号编号=无 remap 需求）；design 编辑走「用户编辑」口径（不推进阶段、source=user 不写 AI 来源，B15 引文锚定失配同既有语义：落库不拦、显示降级）③口径：直接编辑=episode.json 工作态，重导入 md 会以源文件覆盖（端点 note 同 B12 明示）④右键/笔刷入口进右键菜单注册表
+✅ 已修（0.3.17 批次，正式分支 d36581c；canvas-core 5453095）→ 根因=stage-view 三列纯文本 span 渲染无编辑入口 + host 无文字编辑端点。修=①新端点 POST /studio/api/script/row-edit（{no,field:'voice'|'visual'|'design',text,rev} 乐观 rev；voice/visual 行内改写不动编号无 remap；design 写 cards[rxx].design 且 source 恒 'human'、不推进阶段；409 带最新 episode/rev 对齐；note 明示只进工作态不回写源 md）②行内编辑 UI（双击/hover ✎ 进 textarea，Esc/点外取消，Ctrl+Enter 提交；千字级编辑框 96~340px 可滚动；仅本期逐字稿可编辑，产物稿只读）③提交乐观上屏+onEpisodePatch 直推画布（镜头卡 strip/设计块即时刷新不等轮询）。→ 验证点：逐句批注视图双击口播/画面/分镜任一格 → 大编辑框 → Ctrl+Enter 保存 toast「已保存」+ 该格更新 + 画布镜头卡同步刷新；Esc/点外=还原；并发冲突提示重新编辑不覆盖他人；注意改完重导 md 会被源文件覆盖
+
 
 ### B18（2026-12-02 01:10）画布元素不能复制粘贴
 
 - **现象**（便签原文「当前元素不能复制nia黏贴」，画布 ai16 发起）：画布上没有任何复制/粘贴通道——Ctrl+C/V 无、右键菜单无复制/粘贴项；想复制一张卡只能手工重建
 - **初诊**：canvas.jsx 无剪贴板实现；现存「复制」语义全是特例（挂回=谱系复制副本、AI 打包），通用元素复制不存在
 - **修复方向**（统一修时定口径）：①选中态 Ctrl+C 复制（内存剪贴板：卡种+data+尺寸）/Ctrl+V 粘贴（新 id 生成、右下偏移落位、persist；新 id 天然无墓碑冲突）②卡种口径待定：便签/文本直接复制；AI 卡复制=新卡不绑会话；素材/产物卡=同 rel 引用副本还是拒复制待定；镜头卡不给复制（P30 先例：同 rxx 两张无意义）③右键菜单补「复制/粘贴」+键位浮层补两行 ④（加分项）剪贴板序列化进 localStorage 支持跨刷新/跨项目粘贴（B6 存储惯例）
+✅ 已修（0.3.17 批次，正式分支 88d1146；canvas-core 99c7a80）→ 根因=通用复制能力整体缺失（仅挂回/打包特例）。修=①clipboard.js 纯函数：卡种白名单 sticky/text/ai/asset/artifact（AI 副本清 conversation=不绑会话但 instruction/挂载照抄；cardWidth/Height 照抄；locked/tint/collapsed 不抄；镜头卡/容器/网页卡拒复制）；位置双存（容器相对+绝对）；②Ctrl+C 多选复制（混合多选剔除不可复制卡并提示）→ 内存+localStorage 双写（key=dsh-studio.clipboard，刷新后仍可粘）；copy 事件挂自定义 MIME application/x-dsh-studio-card，paste 优先识别之、空剪贴板回退 localStorage，有文件/文字时让位既有粘贴链路（截图/网址/文字）③右键「复制」（产物卡注明登记副本语义：同 rel 多卡、删卡不删登记）/空白处「粘贴」（落点跟鼠标）；duplicateItem 退役语义统一；键位浮层补两行。→ 验证点：选便签 Ctrl+C→Ctrl+V 出副本可反复粘；刷新页面直接 Ctrl+V 仍能粘出；AI 卡复制→粘贴后新卡无绑定但指令在；产物卡副本同文件、删副本登记不动；镜头卡/容器右键无复制项；键位浮层有 Ctrl+C/V
 
-## 已修批次
 
-> **2026-12-01 统一修批次**：待修队列 9 条全清（B3/B4/B8/B9/B10/B13/B14/B15/B16）+ B12 搭车首次发布 → **0.3.16**（registry latest 实锚；基线 305 绿 → 328 绿；canvas-core cherry-pick 后 375 绿）。逐条详情见下方各条目与 journal。
 
 ### B13（2026-12-01 00:40）镜头卡「发给 AI」无效（待澄清症状）
 
