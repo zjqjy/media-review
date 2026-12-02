@@ -348,6 +348,26 @@ export async function postScriptOp({ cwd, op }) {
   return body
 }
 
+// ── B17 阶段视图行内编辑：口播/画面/分镜三列直改 ──
+// field：'voice'|'visual'=逐字稿行字段（不动句号编号）；'design'=脚本卡 cards[no].design
+//（用户编辑记 human 来源、不推进阶段）。乐观 rev：过期提交回 409（error.conflict=true，
+// error.body 带最新 episode 供即时对齐）；成功带全量 episode（调用方即时并屏）+ note（工作态口径）。
+export async function postRowEdit({ cwd, no, field, text, rev }) {
+  const res = await fetch('/studio/api/script/row-edit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), no, field, text, rev }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `行编辑保存失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    error.body = body
+    throw error
+  }
+  return body
+}
+
 // ── B14 显式阶段推进：侧栏「进入下一阶段」/「跳过」唯一写入口 ──
 // mode 缺省 advance（当前阶段记 done、下一阶段转 active）；mode='skip'=当前阶段显式标 skipped。
 // 乐观 rev：过期提交回 409（error.conflict=true）。
