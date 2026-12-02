@@ -9,6 +9,14 @@
 ## 待修队列
 > （空）2026-12-02 统一修批次二全清（B17/B18→0.3.17）——新一轮反馈从这里入队：编号 Bxx、现象、来源、初诊。
 
+### B19（2026-12-03 00:20）中文输入法组合输入被提前打断（nihao→ni好）+ 标点双写（，，）
+
+- **现象**（用户口述 2026-12-03 00:14，两症状同源报）：①拼音组词中途上屏——想打「你好」，输 `nihao` 打到一半 composition 提前结束，`ni` 以字母原样落进输入框、剩下 `hao` 重新组词出「好」→ 结果「ni好」；②标点打两遍——打「，」出来「，，」
+- **影响面**：所有画布内文本输入——便签/文本卡正文、AI 卡指令框、B17 阶段视图行内编辑 textarea、容器重命名、（待复核）产物文本编辑
+- **初诊**（IME composition 类经典两坑，症状高度吻合）：①**受控组件回写打断 composition**——onChange→setState→重渲染→input/textarea value 被重置，IME 组词串被打断强制上屏（「ni」就是这么落进去的）；②**keydown/回车未查 `isComposing`**——组词态按标点/候选确认键，keydown 先于 compositionend 触发了一次插入，compositionend 又把 composition 文本落一次 → 「，，」。两坑都不分卡种，凡受控输入框通杀
+- **修复方向**（统一修时定口径）：①输入组件挂 `compositionstart/end` 守卫——组合中不同步 value 回 store（或仅在 compositionend 后提交），React 口径用受控 defaultValue+组合期跳过 onChange 落库；②所有 keydown（Esc 关闭/Ctrl+Enter 提交/回车行为）先查 `e.isComposing || e.keyCode === 229` 直接 return；③统一修时把输入组件抽公共件逐个过一遍（B17 textarea 是新写的高危首查对象）
+- **来源**：用户原话「键盘中文搭子的时候会提前结束 比如 我想打 "你好" 他会 "ni好" 然后符号打两个 "，,"」
+
 ## 已修批次
 
 > **2026-12-01 统一修批次**：待修队列 9 条全清（B3/B4/B8/B9/B10/B13/B14/B15/B16）+ B12 搭车首次发布 → **0.3.16**（registry latest 实锚；基线 305 绿 → 328 绿；canvas-core cherry-pick 后 375 绿）。逐条详情见下方各条目与 journal。
