@@ -728,12 +728,13 @@ async function openInShell(abs) {
   if (shell?.openPath !== undefined) {
     const message = await shell.openPath(abs)
     if (typeof message === 'string' && message !== '') throw new NotFoundError(`系统打开失败：${message}`)
-    return
+    return 'shell'
   }
   // 降级：explorer /select 打开所在目录并选中文件（spawn 脱钩，错误不阻塞响应）
   const { spawn } = await import('node:child_process')
   const child = spawn('explorer.exe', [`/select,${abs}`], { detached: true, stdio: 'ignore' })
   child.unref()
+  return 'explorer'
 }
 
 export function apply(ctx) {
@@ -1350,7 +1351,9 @@ export function apply(ctx) {
           if (error?.code === 'ENOENT') throw new NotFoundError(`文件不存在：${abs}`)
           throw error
         })
-        await openInShell(abs)
+        const via = await openInShell(abs)
+        // P41d 探针：排查「资源管理器反复自动打开」——记录每次系统打开的路径与通道
+        ctx.logger?.info?.("[open-path] 系统打开 ${abs}（via ${via}）")
         return sendJson(res, 200, { ok: true, path: abs })
       }
       // 与上一版对比：两个产物 id → 行级 diff 行块（rows=[{type:'same'|'add'|'del', text, a?, b?}]）
