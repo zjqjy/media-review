@@ -760,3 +760,11 @@
 - 验证：基线 305 绿 → 328 绿；build 成功（dist 622.95 kB）；registry latest 0.3.15→0.3.16 实锚；rule-scan 零硬命中零可疑
 - canvas-core 同步（lead）：B12（d3f5fef）首次 cherry-pick + 批修 4 commit 重放；6 处源冲突手解（S16-D 组装与 B16 skillArgFor 融合/bridge 阶段边界+阶段推荐并存/import 区合并/包长 NODE_WIDTHS 并行/artifacts 包长/em_summary+kb import 并存）；375 测试全绿 + build 成功（649.40 kB）
 - 教训：①PowerShell 里 [char]*int 不可用、Select-Object -First 截断管道会吃掉 git 退出码——脚本化用 python，git 状态看 status 不看 exit 猜 ②cherry-pick 重放前先查依赖缺口（9dd45b3 引用 B12 产物，先补 d3f5fef 才不炸未定义引用）
+
+## [2026-12-02 14:05] 会话续: 统一修批次二（B17+B18）→ 0.3.17 发布实锚
+- 画布 ai16 反馈两条入队（B17 截图：逐句批注口播/画面/分镜三列只读要可编辑；B18 便签：元素不能复制粘贴）——用户喊「修复」启动统一修；口径两项拍板：B18=推荐卡种口径（便签/文本/AI 可复制 AI 不绑会话；素材/产物=同 rel 引用副本；镜头卡不给）/直接发 0.3.17
+- 数据面入队前实锚：分镜列=cards[rxx].design（截图与 cards.R01.design 逐字一致）、口播列=rows[].voice（用户实已在迭代 voice 靠批注换稿绕路）；host 无文字编辑端点（仅 script/op、script-blocks、stages/advance）
+- zgant2 交付（正式分支 d36581c/88d1146/d68bab5）：B17=row-edit 端点（乐观 rev 409 带最新对齐/design 写卡 source='human' 不推进阶段）+三列双击/铅笔行内编辑（Esc/点外取消 Ctrl+Enter 提交，仅本期稿可编辑）+乐观上屏+episode 直推即时并屏；B18=clipboard.js 白名单序列化（AI 清绑定/镜头卡容器拒复制/位置双存）+Ctrl+C/V（内存+localStorage 双写跨刷新、自定义 MIME 与截图/网址/文字粘贴链路共存）+右键复制/粘贴+duplicateItem 退役
+- 验证：基线 328 绿 → 347 绿（row-edit 7 + clipboard 12）；build 成功（632.01 kB）；registry 0.3.16→0.3.17 实锚；rule-selfcheck 全命中
+- canvas-core 同步（lead，worktree 流程）：3 commit 重放仅 style.css 一处冲突（S16 palette 块与 B17 sv-editable 块并存），394 测试全绿 + build 成功（658.46 kB）；canvas-core 提交 5453095/99c7a80/b7b4b8f
+- 教训：①git switch 携带暂存改动+多命令单行流程连坑三次——账本同步一律走「临时 worktree+同字节文件」隔离路径（本次一次过）②入队/收账等账本操作前先跑一致性断言（占位行唯一/条目未存在），防止重复插入
