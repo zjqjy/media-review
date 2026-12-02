@@ -1,5 +1,5 @@
 // S16-D 能力包清单单测：lib/packs 扫描层（官方恒在/项目级/全局级/坏 json 跳过/宽容参数）+
-// GET /studio/api/packs 端点（fakeCtx 直调，skills 复用 BUILTIN_SKILLS）+ ai 卡 registry
+// GET /deepboard-dev/api/packs 端点（fakeCtx 直调，skills 复用 BUILTIN_SKILLS）+ ai 卡 registry
 // attachedPacks/attachedSkills round-trip（非空才写）+ buildAiNodePrompt 能力注入行（技能段之后）。
 // S16-E 阶段推荐：listPacks recommendStages 透传（官方声明+本地 pack.json）/recommendedPacksOf
 // 匹配（lib/stage_packs.js 纯函数）/buildAiNodePrompt【阶段推荐】注入（命中/不命中/已挂载不重复）。
@@ -95,12 +95,12 @@ test('listPacks：宽容参数——projectCwd 缺失/相对/目录不存在不�
   }
 })
 
-// ── host 端点：GET /studio/api/packs?cwd= ──
+// ── host 端点：GET /deepboard-dev/api/packs?cwd= ──
 
 async function setupApi(t) {
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: tmpdir() } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return async url => {
     const res = fakeRes()
     await api({ method: 'GET', url }, res)
@@ -111,7 +111,7 @@ async function setupApi(t) {
 test('packs 端点：GET 200 {ok, packs, skills}——项目包并入，skills 复用 BUILTIN_SKILLS 清单', async t => {
   const dir = await makeProject(t, { packs: [['demo', JSON.stringify({ name: '演示包', description: '端点回读' })]] })
   const call = await setupApi(t)
-  const { status, body } = await call(`/studio/api/packs?cwd=${encodeURIComponent(dir)}`)
+  const { status, body } = await call(`/deepboard-dev/api/packs?cwd=${encodeURIComponent(dir)}`)
   assert.equal(status, 200)
   assert.equal(body.ok, true)
   assert.equal(body.packs.find(pack => pack.id === 'project:demo').name, '演示包')
@@ -127,11 +127,11 @@ test('packs 端点：GET 200 {ok, packs, skills}——项目包并入，skills �
 
 test('packs 端点：cwd 缺省也 200（只官方+全局），坏 cwd 不 400（扫描层自容错）', async t => {
   const call = await setupApi(t)
-  const none = await call('/studio/api/packs')
+  const none = await call('/deepboard-dev/api/packs')
   assert.equal(none.status, 200)
   assert.equal(none.body.ok, true)
   assert.ok(none.body.packs.every(pack => pack.source !== 'project'), '无 cwd 时没有项目包')
-  const ghost = await call(`/studio/api/packs?cwd=${encodeURIComponent(join(tmpdir(), 'dsh-deepboard-dev-packs-ghost-xyz'))}`)
+  const ghost = await call(`/deepboard-dev/api/packs?cwd=${encodeURIComponent(join(tmpdir(), 'dsh-deepboard-dev-packs-ghost-xyz'))}`)
   assert.equal(ghost.status, 200)
   assert.ok(ghost.body.packs.find(pack => pack.id === 'official:media') !== undefined)
 })

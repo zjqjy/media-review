@@ -5,7 +5,7 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + dsh-studio：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S16 🔄 开发全完成→HVR 验收中（A~E 五子步骤已入库 commit 3202069..ab93840，hvr.md 第 1 条机器侧已预验 394/394+build；第 2~6 条待用户画布走查）**——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.0**（P41，与正式线 dsh-deepboard 并装隔离，合并时摘 -dev）∥ feature/dsh-studio=正式版本分支（已改名 dsh-deepboard@0.4.0 官方 npm 线）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S16 🔄 开发全完成→HVR 验收中（A~E 五子步骤已入库 commit 3202069..ab93840，hvr.md 第 1 条机器侧已预验 394/394+build；第 2~6 条待用户画布走查）**——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.0**（P41/P41b：包名/entry id/存储键/更新源/**API 前缀 /deepboard-dev/api** 全隔离，与正式线 dsh-deepboard 同 profile 可并启，合并时摘 -dev）∥ feature/dsh-studio=正式版本分支（已改名 dsh-deepboard@0.4.0 官方 npm 线）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-12-02
 - **会话**: sess-20261129-dsh-studio
 

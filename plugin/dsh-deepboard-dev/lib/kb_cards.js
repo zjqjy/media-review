@@ -28,7 +28,7 @@ export const KB_DEFAULT_HISTORY_DIRS = Object.freeze(['08_快捕'])
 // 感知落卡节奏：检查挂 2s 画布轮询链路但 30s 节流；刷新后重查的「最近窗口」（检查点存内存）。
 export const KB_CHECK_INTERVAL_MS = 30000
 export const KB_RESCAN_WINDOW_MS = 30 * 60 * 1000
-// 单卡正文截断（/studio/api/kb/card 返回的 body 上限；列表端点不带正文）
+// 单卡正文截断（/deepboard-dev/api/kb/card 返回的 body 上限；列表端点不带正文）
 export const KB_CARD_BODY_LIMIT = 1200
 // 最近卡列表单次返回上限（防 vault 异常时一次吐几千张卡刷屏）
 export const KB_RECENT_LIMIT = 200

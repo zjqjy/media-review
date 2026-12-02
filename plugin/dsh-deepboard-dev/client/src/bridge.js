@@ -250,7 +250,7 @@ export function buildCardPrompt({ episode, row, card, annotations, projectCwd, s
 }
 
 // AI 元素上游素材收集：容器节点展开成员（条目带容器标题前缀）；直连成员也带其容器前缀。
-// C1：文本类素材经 /studio/api/file 全文内联进 prompt（读失败回退路径行）；媒体给路径+类型说明。
+// C1：文本类素材经 /deepboard-dev/api/file 全文内联进 prompt（读失败回退路径行）；媒体给路径+类型说明。
 // 返回 { perInput, promptMaterials, skipped }：perInput=输入全貌浮层每路一张卡的结构化内容，promptMaterials=prompt 素材行，同源组装。
 // 扩展名集合导出复用：素材/产物节点按扩展名选预览形态（nodes.jsx）。
 export const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
@@ -266,7 +266,7 @@ function mediaHintOf(ext) {
   return '（文件素材：AI 收到的是路径）'
 }
 
-// 素材绝对路径 → 项目内相对路径（/studio/api/file 只收项目内相对路径）；不在项目下返回 null。
+// 素材绝对路径 → 项目内相对路径（/deepboard-dev/api/file 只收项目内相对路径）；不在项目下返回 null。
 export function relPathUnder(cwd, assetPath) {
   if (typeof cwd !== 'string' || cwd === '' || typeof assetPath !== 'string' || assetPath === '') return null
   const norm = value => value.replace(/[\\/]+/g, '/').replace(/\/+$/, '')

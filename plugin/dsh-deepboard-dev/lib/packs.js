@@ -1,5 +1,5 @@
 // ── S16-D 能力包清单（host 端扫描层）：官方包（随插件内置）+ 本地目录包扫描 ──
-// /studio/api/packs 端点与 palette 面板的数据源。三层能力包生态（S24 ⑧.1 定调）：
+// /deepboard-dev/api/packs 端点与 palette 面板的数据源。三层能力包生态（S24 ⑧.1 定调）：
 // L1 官方包=随插件内置（本清单硬编码）；L2 本地目录包=项目 .canvas-packs/*/pack.json +
 // 全局 ~/.dsh/canvas-packs/*/pack.json（每包一个目录，含 pack.json 清单 {name, description, skill?}）；
 // L3 市场发现不在本期。扫描全程宽容：目录不存在/读不了/坏 json/空文件/非对象清单一律跳过不炸。

@@ -4,7 +4,7 @@
 //   - 文本类（.md/.txt/.markdown）只定「显示类=文本」，语义类保留 AI 传的
 //     text（普通文本）/ transcript（逐字稿谱系，逐句批注/素材回收都认它）；
 //   - 表外扩展名（如 .bin）：AI 传的合法语义类照旧，缺省按 file。
-// 预览另有 /studio/api/file 的 MIME 白名单（index.js MIME_BY_EXT）把守，本表只管「登记/显示类型」。
+// 预览另有 /deepboard-dev/api/file 的 MIME 白名单（index.js MIME_BY_EXT）把守，本表只管「登记/显示类型」。
 
 // 扩展名 → 显示类 kind（小写比较，带点；kind 冲突时 host 静默纠正）
 const MEDIA_KIND_EXTS = Object.freeze({

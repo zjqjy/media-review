@@ -40,7 +40,7 @@ async function setupProject(t, dir, { nodes = {}, artifacts = [] } = {}) {
   }), 'utf8')
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return { api }
 }
 
@@ -68,7 +68,7 @@ test('organize-asset：移动素材 + 画布素材节点登记一体跟随（M2 
   await writeFile(src, 'ID3', 'utf8')
   const { api } = await setupProject(t, dir, { nodes: { a1: { kind: 'asset', path: src, x: 0, y: 0 } } })
 
-  const res = await call(api, 'POST', '/studio/api/organize-asset', { cwd: dir, from: src, to: '01_素材/口播' })
+  const res = await call(api, 'POST', '/deepboard-dev/api/organize-asset', { cwd: dir, from: src, to: '01_素材/口播' })
   assert.equal(res.status, 200)
   assert.equal(res.body.ok, true)
   assert.equal(res.body.category, '口播')
@@ -87,7 +87,7 @@ test('organize-asset：未登记素材 403（只整理画布登记过的素材�
   await mkdir(join(dir, '01_素材'), { recursive: true })
   const stray = join(dir, '01_素材', '野素材.png')
   await writeFile(stray, 'x', 'utf8')
-  const res = await call(api, 'POST', '/studio/api/organize-asset', { cwd: dir, from: stray, to: '01_素材/口播' })
+  const res = await call(api, 'POST', '/deepboard-dev/api/organize-asset', { cwd: dir, from: stray, to: '01_素材/口播' })
   assert.equal(res.status, 403)
   assert.match(res.body.error, /未登记/)
   // 野素材原地不动（校验失败不动文件）
@@ -104,13 +104,13 @@ test('organize-asset：成品目录/表外整理目标 403（成品层只允许�
 
   // 成品目录：文案给「只允许晋升写入」
   for (const to of ['04_成片', '03_草稿', '04_成片/分段_R01']) {
-    const res = await call(api, 'POST', '/studio/api/organize-asset', { cwd: dir, from: src, to })
+    const res = await call(api, 'POST', '/deepboard-dev/api/organize-asset', { cwd: dir, from: src, to })
     assert.equal(res.status, 403, `${to} 应 403`)
     assert.match(res.body.error, /只允许晋升写入/)
   }
   // 中间层/约定外层：文案给「归类口径」
   for (const to of ['02_AI产出/t1', '05_发布', '01_素材/口播/子']) {
-    const res = await call(api, 'POST', '/studio/api/organize-asset', { cwd: dir, from: src, to })
+    const res = await call(api, 'POST', '/deepboard-dev/api/organize-asset', { cwd: dir, from: src, to })
     assert.equal(res.status, 403, `${to} 应 403`)
     assert.match(res.body.error, /整理目标只允许/)
   }
@@ -128,7 +128,7 @@ test('organize-asset：目标重名自动加序号 -2（绝不覆盖既有素材
   await writeFile(join(dir, '01_素材', '口播', 'a.png'), '旧素材', 'utf8')
   const { api } = await setupProject(t, dir, { nodes: { a1: { kind: 'asset', path: src, x: 0, y: 0 } } })
 
-  const res = await call(api, 'POST', '/studio/api/organize-asset', { cwd: dir, from: src, to: '01_素材/口播' })
+  const res = await call(api, 'POST', '/deepboard-dev/api/organize-asset', { cwd: dir, from: src, to: '01_素材/口播' })
   assert.equal(res.status, 200)
   assert.equal(res.body.rel, '01_素材/口播/a-2.png', '重名自动加序号')
   assert.equal(await readFile(join(dir, '01_素材', '口播', 'a.png'), 'utf8'), '旧素材', '既有文件不被覆盖')
@@ -146,7 +146,7 @@ test('promote-artifact：缺省 dest 按类型（text→03_草稿）+ 02 原件�
   await mkdir(join(dir, '02_AI产出', 't1'), { recursive: true })
   await writeFile(join(dir, '02_AI产出', 't1', 'v1.md'), '# 定稿内容', 'utf8')
 
-  const res = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'v1' })
+  const res = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'v1' })
   assert.equal(res.status, 200)
   assert.equal(res.body.ok, true)
   assert.equal(res.body.artifact.rel, '03_草稿/v1.md', '文本缺省晋升到 03_草稿')
@@ -176,13 +176,13 @@ test('promote-artifact：dest 白名单按类型把守（越层 403）', async t
   await mkdir(join(dir, '02_AI产出', 't2'), { recursive: true })
   await writeFile(join(dir, '02_AI产出', 't2', 'clip.mp4'), 'FTY', 'utf8')
 
-  const toVideo = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'v1', dest: '04_成片' })
+  const toVideo = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'v1', dest: '04_成片' })
   assert.equal(toVideo.status, 403)
   assert.match(toVideo.body.error, /白名单/)
-  const toDraft = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'clip1', dest: '03_草稿' })
+  const toDraft = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'clip1', dest: '03_草稿' })
   assert.equal(toDraft.status, 403)
   assert.match(toDraft.body.error, /白名单/)
-  const toNowhere = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'v1', dest: '05_发布' })
+  const toNowhere = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'v1', dest: '05_发布' })
   assert.equal(toNowhere.status, 403, '白名单外目录一律拒')
   // 被拒产物不落副本、不改登记
   assert.equal(await readFile(join(dir, '02_AI产出', 't1', 'v1.md'), 'utf8'), '# 定稿')
@@ -200,16 +200,16 @@ test('promote-artifact：媒体缺省 04_成片；重名自动加序号；未知
   await mkdir(join(dir, '02_AI产出', 't2'), { recursive: true })
   await writeFile(join(dir, '02_AI产出', 't2', 'clip.mp4'), 'FTY', 'utf8')
 
-  const first = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'clip1' })
+  const first = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'clip1' })
   assert.equal(first.status, 200)
   assert.equal(first.body.artifact.rel, '04_成片/clip.mp4', '媒体缺省晋升到 04_成片')
 
-  const second = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'clip1' })
+  const second = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'clip1' })
   assert.equal(second.status, 200)
   assert.equal(second.body.artifact.rel, '04_成片/clip-2.mp4', '重名自动加序号不覆盖')
   assert.equal(await readFile(join(dir, '04_成片', 'clip.mp4'), 'utf8'), 'FTY', '首份副本不被覆盖')
 
-  const unknown = await call(api, 'POST', '/studio/api/promote-artifact', { cwd: dir, artifactId: 'nope' })
+  const unknown = await call(api, 'POST', '/deepboard-dev/api/promote-artifact', { cwd: dir, artifactId: 'nope' })
   assert.equal(unknown.status, 404)
   assert.match(unknown.body.error, /产物不存在/)
 })

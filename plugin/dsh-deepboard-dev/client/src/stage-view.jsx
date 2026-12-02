@@ -4,14 +4,14 @@ import { deleteAnnotation, fetchAnnotations, fetchScriptBlocks, postAnnotation, 
 import { TYPE_TO_KIND } from './bridge.js'
 
 // ── S11/M1 阶段视图浮层：逐句批注（首实例=逐字稿）──
-// 点镜头卡 / text-transcript 产物卡右键「逐句批注」进入；句块来自 host /studio/api/script-blocks。
+// 点镜头卡 / text-transcript 产物卡右键「逐句批注」进入；句块来自 host /deepboard-dev/api/script-blocks。
 // - 逐句四件套：🗑删 ✏️换 💬评 ✨亮（删/亮免说明即记，评/换填一句话）
 // - 口播-画面-分镜三列对应表头与逐行网格（分镜=脚本卡 design / 产物稿第四列）
 // - B17 行内编辑：三列双击（或角落铅笔）进 textarea——Esc/点外=取消还原，Ctrl+Enter=提交保存；
 //   仅本期逐字稿可编辑（episode.json 工作态，重导入 md 会以源文件覆盖）；产物稿只读（内容在文件里）
 // - 逐句进度：已过 N/总数（有批注的句数）
 // - Esc 关闭；「半透明对照」按钮锁定 + 按住 Alt 临时透视画布
-// - 批注走 /studio/api/annotations CRUD（乐观 rev，409 回读重试提示）
+// - 批注走 /deepboard-dev/api/annotations CRUD（乐观 rev，409 回读重试提示）
 const ACTIONS = [
   { type: '删', icon: '🗑', requireText: false, placeholder: '删除理由（可空）' },
   { type: '换', icon: '✏️', requireText: true, placeholder: '期望改法' },

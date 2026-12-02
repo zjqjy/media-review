@@ -35,7 +35,7 @@ test('client 产物包含 React 与 React Flow 产物特征', () => {
 })
 
 test('client 产物携带中文 UI 文案与 API 路径', () => {
-  for (const text of ['工作台', '对话', 'AI 处理器', 'studio/api/canvas']) {
+  for (const text of ['工作台', '对话', 'AI 处理器', 'deepboard-dev/api/canvas']) {
     assert.ok(bundle.includes(text), `应包含文案/路径：${text}`)
   }
 })
@@ -47,7 +47,7 @@ test('client 产物携带发 AI 桥、prompt 模板与工具回写特征（M4）
 })
 
 test('client 产物携带画布内初始化向导特征', () => {
-  for (const text of ['项目目录', '逐字稿 md 路径', '初始化', 'studio/api/bootstrap']) {
+  for (const text of ['项目目录', '逐字稿 md 路径', '初始化', 'deepboard-dev/api/bootstrap']) {
     assert.ok(bundle.includes(text), `应包含初始化向导特征：${text}`)
   }
 })
@@ -71,7 +71,7 @@ test('client 产物无硬编码模型标签且带 CDP 调试钩子', () => {
 })
 
 test('client 产物携带 M6 容器与产物渲染特征', () => {
-  for (const text of ['打包为容器', '解散容器', '产物未就绪', '/studio/api/file']) {
+  for (const text of ['打包为容器', '解散容器', '产物未就绪', '/deepboard-dev/api/file']) {
     assert.ok(bundle.includes(text), `应包含 M6 特征：${text}`)
   }
 })

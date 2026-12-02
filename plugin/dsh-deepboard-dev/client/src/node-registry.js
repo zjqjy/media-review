@@ -144,7 +144,7 @@ export const NODE_TYPE_DEFS = {
   },
   // ── S16-B EM 只读适配器（聚合优先：项目卡常驻 1 张 + 步骤卡按需下钻）──
   // 数据只存 emCwd/stepId，摘要活取不做持久化快照（.em 账本随时在变，卡面永远反映最新态）——
-  // 组件 mount + 每 pollTick fetch /studio/api/em/summary（nodes.jsx）。只读映射卡可删，不影响 .em。
+  // 组件 mount + 每 pollTick fetch /deepboard-dev/api/em/summary（nodes.jsx）。只读映射卡可删，不影响 .em。
   em_project: {
     kinds: ['em_project'],
     toFlow: (id, docNode, position) => ({
@@ -174,7 +174,7 @@ export const NODE_TYPE_DEFS = {
     }),
   },
   // ── S16-C kb 知识卡（vault 只读映射卡）：数据只存 vault/file 指针不存内容，卡面活取
-  // /studio/api/kb/card（nodes.jsx KbCardNode）。无创建入口——只有感知落卡（canvas 30s 轮询，
+  // /deepboard-dev/api/kb/card（nodes.jsx KbCardNode）。无创建入口——只有感知落卡（canvas 30s 轮询，
   // origin 命中画布 EM 卡才落）。只读映射卡可删，删除不动 vault。
   kb_card: {
     kinds: ['kb_card'],

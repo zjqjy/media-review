@@ -1,4 +1,4 @@
-// S16-B EM 只读适配器单测：lib/em_summary 解析（正常/缺账本/宽容）+ /studio/api/em/summary
+// S16-B EM 只读适配器单测：lib/em_summary 解析（正常/缺账本/宽容）+ /deepboard-dev/api/em/summary
 // 端点（fakeCtx 直调 prefix handler，GET + query 参数，不启 HTTP）+ em_project/em_step 卡种
 // 注册表 round-trip + 可删集放行（只读映射卡可删）。fixture 全部临时目录，零个人路径。
 import test from 'node:test'
@@ -66,11 +66,11 @@ async function makeEmProject(t, { withState = true, withFeatures = true, emptySt
   return dir
 }
 
-// ── 端点基座：fakeCtx 直调 GET /studio/api/em/summary（query 直传 emCwd）──
+// ── 端点基座：fakeCtx 直调 GET /deepboard-dev/api/em/summary（query 直传 emCwd）──
 async function setupApi(t) {
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: t.tmp || tmpdir() } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return async url => {
     const res = fakeRes()
     await api({ method: 'GET', url }, res)
@@ -140,28 +140,28 @@ test('parseStateMd/parseFeaturesReadme：段名两种命名与杂行容错', () 
   assert.equal(emTitleOf(''), '')
 })
 
-// ── host 端点：GET /studio/api/em/summary?emCwd= ──
+// ── host 端点：GET /deepboard-dev/api/em/summary?emCwd= ──
 
 test('em/summary 端点：GET 200 {ok, summary}；参数缺失/相对路径 400；非 EM 项目 404', async t => {
   const dir = await makeEmProject(t)
   const call = await setupApi(t)
-  const good = await call(`/studio/api/em/summary?emCwd=${encodeURIComponent(dir)}`)
+  const good = await call(`/deepboard-dev/api/em/summary?emCwd=${encodeURIComponent(dir)}`)
   assert.equal(good.status, 200)
   assert.equal(good.body.ok, true)
   assert.equal(good.body.summary.title, basename(dir))
   assert.equal(good.body.summary.steps.length, 4)
 
-  const missing = await call('/studio/api/em/summary')
+  const missing = await call('/deepboard-dev/api/em/summary')
   assert.equal(missing.status, 400, '缺 emCwd 参数 400')
 
-  const relative = await call(`/studio/api/em/summary?emCwd=${encodeURIComponent('relative/dir')}`)
+  const relative = await call(`/deepboard-dev/api/em/summary?emCwd=${encodeURIComponent('relative/dir')}`)
   assert.equal(relative.status, 400, '相对路径 400')
 
   const noState = await makeEmProject(t, { withState: false })
-  const notEm = await call(`/studio/api/em/summary?emCwd=${encodeURIComponent(noState)}`)
+  const notEm = await call(`/deepboard-dev/api/em/summary?emCwd=${encodeURIComponent(noState)}`)
   assert.equal(notEm.status, 404, '无 .em/state.md 404')
 
-  const ghost = await call(`/studio/api/em/summary?emCwd=${encodeURIComponent(join(tmpdir(), 'dsh-deepboard-dev-em-ghost-xyz'))}`)
+  const ghost = await call(`/deepboard-dev/api/em/summary?emCwd=${encodeURIComponent(join(tmpdir(), 'dsh-deepboard-dev-em-ghost-xyz'))}`)
   assert.equal(ghost.status, 404, '目录不存在 404')
 })
 

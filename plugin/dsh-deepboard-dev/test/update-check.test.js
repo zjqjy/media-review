@@ -21,7 +21,7 @@ test('checkForUpdate：代理端点返回新版 → { update:true, latest }', as
   t.after(() => { globalThis.fetch = original })
   globalThis.fetch = async url => ({
     ok: true,
-    json: async () => (String(url).includes('/studio/api/latest-version') ? { ok: true, latest: '9.9.9' } : {}),
+    json: async () => (String(url).includes('/deepboard-dev/api/latest-version') ? { ok: true, latest: '9.9.9' } : {}),
   })
   const result = await checkForUpdate('0.3.2', { force: true })
   assert.deepEqual(result, { latest: '9.9.9', current: '0.3.2', update: true })

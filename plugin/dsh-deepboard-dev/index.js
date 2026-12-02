@@ -31,6 +31,8 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 // 客户端 pnpm 缓存/解析边路场景会混入占位包，scoped 名从根源隔离。
 // P41（2026-12-02）：canvas-core 开发线临时包名 dsh-deepboard-dev——与正式线 dsh-deepboard（feature/dsh-studio
 // 分支）并行安装互不串台（entry id/localStorage 键前缀/更新源全隔离）；合并回正式线时整体摘掉 -dev 后缀。
+// P41b：API 前缀同步隔离 /studio/api→/deepboard-dev/api（webServer 注册仅两处 exact+prefix，其余为 handler
+// 内 path 判断）；studio_* 工具走 tools.register 不经 HTTP，零牵连——两插件可在同一 DSH profile 同时启用。
 // 更新自检指向私有源同名包（未发布→404→静默无更新提示，属预期行为）。
 const REGISTRY_PACKUMENT_URL = 'https://npm.embedai.top/dsh-deepboard-dev'
 // B12 镜头操作回执提示：画布增删调序是工作态，不回写逐字稿源 md（重导入 md 会覆盖）
@@ -56,7 +58,7 @@ const BUILTIN_SKILLS = Object.freeze([
 const MIME_BY_EXT = Object.freeze({
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.md': 'text/markdown',
-  // 主审解禁(B1 审阅):文本类素材全文内联需要 .txt/.markdown 可经 /studio/api/file 读取
+  // 主审解禁(B1 审阅):文本类素材全文内联需要 .txt/.markdown 可经 /deepboard-dev/api/file 读取
   '.txt': 'text/plain', '.markdown': 'text/markdown',
   // P34 网页产物：html 直渲染（iframe src 指向本端点，Content-Type 必须 text/html 浏览器才渲染）
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
@@ -143,7 +145,7 @@ async function syncShotNodesForOp(store, { remap, createdNo, afterNo }) {
   await store.saveCanvas({ nodes: nextNodes, edges: nextEdges, positions: nextPositions })
 }
 
-// ── S12-N2 画布图结构摘要：studio_get_canvas 工具与 GET /studio/api/canvas-graph 端点共用同一构建器 ──
+// ── S12-N2 画布图结构摘要：studio_get_canvas 工具与 GET /deepboard-dev/api/canvas-graph 端点共用同一构建器 ──
 
 // host canvas 节点 kind → 中文标签（与 client/src/bridge.js 的 GRAPH_TYPE_LABEL 同一套口径）
 const GRAPH_KIND_LABEL = {
@@ -446,7 +448,7 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf, sessionCwdOf })
         const snapshot = await store.read()
         // B14 阶段越权修复：导入只导数据（script 内容与镜头卡），不再自动翻转 stages——
         // 此前「导入即 script=done/cards=active」是 AI 替用户跳阶段的元凶；阶段推进收口到
-        // 侧栏「进入下一阶段」（POST /studio/api/stages/advance）。
+        // 侧栏「进入下一阶段」（POST /deepboard-dev/api/stages/advance）。
         const episode = await store.write(snapshot.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），导入逐字稿前请先回退脚本卡阶段')
           ep.script = { mdPath: '', sha256, rows }
@@ -665,7 +667,7 @@ function sendJson(res, status, body) {
 // ── S11/M1 批注域公共小件：按目标出句块 ──
 // artifactId 空串 = 本期逐字稿（script.rows + 脚本卡 design 作分镜列）；
 // 非空 = episode.artifacts 里的 text/transcript 产物（读盘解析，分镜列取 md 第四列）。
-// 产物文件与 /studio/api/file 同款围栏：必须在项目目录内。
+// 产物文件与 /deepboard-dev/api/file 同款围栏：必须在项目目录内。
 async function blocksForTarget(store, dir, artifactId) {
   const episode = await store.read()
   if (artifactId === '') {
@@ -719,7 +721,7 @@ function samePath(x, y) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
-// 产物文件物理路径（围栏同 /studio/api/file：realpath 后必须落在项目目录内）。
+// 产物文件物理路径（围栏同 /deepboard-dev/api/file：realpath 后必须落在项目目录内）。
 // diff-artifacts / rollback-artifact 共用；产物缺文件给 NotFound。
 async function readArtifactFileReal(dir, entry, artifactId) {
   const rel = typeof entry?.rel === 'string' ? entry.rel : ''
@@ -808,7 +810,7 @@ export function apply(ctx) {
   // S11/M3 open-path 登记校验 → S13-T2 抽公共件：登记表三来源清单——
   // ① episode.artifacts[].rel ② 画布 artifact 节点 rel ③ 画布 asset 节点 path
   // （素材可存项目外绝对路径；项目内相对路径的老素材按项目根折算）。
-  // /studio/api/open-path 与 /studio/api/file 的绝对路径围栏共用本清单。
+  // /deepboard-dev/api/open-path 与 /deepboard-dev/api/file 的绝对路径围栏共用本清单。
   const registeredAllowlistOf = async dir => {
     const store = storeFor(dir)
     const episode = await store.read()
@@ -849,21 +851,21 @@ export function apply(ctx) {
     try {
       const url = new URL(req.url ?? '/', 'http://dsh.local')
       const path = url.pathname
-      if (path === '/studio/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
-      if (path === '/studio/api/skills' && req.method === 'GET') return sendJson(res, 200, { ok: true, skills: BUILTIN_SKILLS })
-      if (path === '/studio/api/episode' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
+      if (path === '/deepboard-dev/api/skills' && req.method === 'GET') return sendJson(res, 200, { ok: true, skills: BUILTIN_SKILLS })
+      if (path === '/deepboard-dev/api/episode' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).read())
       }
-      if (path === '/studio/api/bootstrap' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/bootstrap' && req.method === 'POST') {
         const body = await readJson(req)
         const result = await initStudio({ cwd: body?.cwd, mdPath: body?.mdPath, title: body?.title })
         return sendJson(res, 200, { ok: true, episode: result.episode, canvas: result.canvas })
       }
-      if (path === '/studio/api/bootstrap' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/bootstrap' && req.method === 'GET') {
         const result = await bootstrapStudio(resolveCwd(), url.searchParams.get('md'))
         return sendJson(res, 200, { ok: true, episode: result.episode, canvas: result.canvas })
       }
-      if (path === '/studio/api/import-script' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/import-script' && req.method === 'POST') {
         const body = await readJson(req)
         const script = await resolveScriptFile({ cwd: body?.cwd ?? await resolveCwd(), mdPath: body?.mdPath })
         const store = storeFor(script.dir)
@@ -879,7 +881,7 @@ export function apply(ctx) {
         const finalEpisode = await store.read()
         return sendJson(res, 200, { ok: true, episode: finalEpisode })
       }
-      if (path === '/studio/api/last-source' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/last-source' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const nodeId = typeof body?.nodeId === 'string' ? body.nodeId.trim() : ''
@@ -890,13 +892,13 @@ export function apply(ctx) {
         rememberSessionCwd(sessionId, dir)
         return sendJson(res, 200, { ok: true })
       }
-      if (path === '/studio/api/last-source' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/last-source' && req.method === 'GET') {
         // 只读：该 cwd 最近一次处理发起元素（S11/M2 挂回菜单找「原 AI」的兜底链路；内存登记，重启即空）
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const latest = latestSourceOf(dir)
         return sendJson(res, 200, { ok: true, nodeId: typeof latest?.nodeId === 'string' ? latest.nodeId : '', at: latest?.at ?? null })
       }
-      if (path === '/studio/api/conversations' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/conversations' && req.method === 'POST') {
         const body = await readJson(req)
         const store = storeFor(await cwdFrom(body?.cwd))
         // B8：会话绑定落库时一并登记会话→项目归属
@@ -938,7 +940,7 @@ export function apply(ctx) {
         }
         return sendJson(res, 200, { ok: true, conversations: episode.conversations ?? [], episodeRev: episode.rev })
       }
-      if (path === '/studio/api/session' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/session' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const store = storeFor(dir)
@@ -959,7 +961,7 @@ export function apply(ctx) {
       }
       // ── B14 显式阶段推进：侧栏「进入下一阶段」/「跳过」的唯一写入口（乐观 rev）。
       // AI 无法调用本端点（HTTP 端点只服务 client 面板），阶段推进从此收口到用户手动操作。
-      if (path === '/studio/api/stages/advance' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/stages/advance' && req.method === 'POST') {
         const body = await readJson(req)
         const store = storeFor(await cwdFrom(body?.cwd))
         // 乐观 rev：client 提交的 rev 与盘上最新比对（不匹配 store.write 抛 ConflictError → 409）
@@ -981,19 +983,19 @@ export function apply(ctx) {
         })
         return sendJson(res, 200, { ok: true, stages: episode.stages, episodeRev: episode.rev })
       }
-      if (path === '/studio/api/annotations' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/annotations' && req.method === 'GET') {
         // 只读：rev + 全量批注（浮层打开时对齐最新乐观 rev）
         const episode = await storeFor(await cwdFrom(url.searchParams.get('cwd'))).read()
         return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
       }
-      if (path === '/studio/api/annotations' && req.method === 'PUT') {
+      if (path === '/deepboard-dev/api/annotations' && req.method === 'PUT') {
         const body = await readJson(req)
         const episode = await storeFor(await cwdFrom(body?.cwd)).write(body?.rev, ep => {
           ep.annotations = body?.annotations
         })
         return sendJson(res, 200, episode)
       }
-      if (path === '/studio/api/annotations' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/annotations' && req.method === 'POST') {
         // 增：单条创建（409=乐观 rev 冲突）。锚定分三模式（B5/B15）：
         // - 句号模式（exact 空，阶段视图/镜头卡口播）：锚定三件套由 host 按句块补齐——client 只给句号 start，
         //   hash 口径不分散到两端；client 已给 exact 时保留（引文回落凭据优先）。
@@ -1097,7 +1099,7 @@ export function apply(ctx) {
         })
         return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
       }
-      if (path === '/studio/api/annotations' && req.method === 'DELETE') {
+      if (path === '/deepboard-dev/api/annotations' && req.method === 'DELETE') {
         // 删：单条移除（改/解决走 PUT 全量，client 持最新列表）
         const body = await readJson(req)
         const store = storeFor(await cwdFrom(body?.cwd))
@@ -1112,7 +1114,7 @@ export function apply(ctx) {
         })
         return sendJson(res, 200, { ok: true, rev: episode.rev, annotations: episode.annotations })
       }
-      if (path === '/studio/api/script-blocks' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/script-blocks' && req.method === 'GET') {
         // 只读句块：artifact 缺省=本期逐字稿；artifact=<产物 id>=产物稿（浮层逐句批注数据源）
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const artifactId = (url.searchParams.get('artifact') ?? '').trim()
@@ -1123,7 +1125,7 @@ export function apply(ctx) {
       // cards 键/W3C 批注句号/画布镜头卡 id+rxx 一次性迁移——批注与设计跟内容走。
       // 明示口径：改动只进 episode.json 工作态，**不回写 episode.script.mdPath 源 md**
       //（重导入 md 会以源文件为准覆盖本次调整）。 ──
-      if (path === '/studio/api/script/op' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/script/op' && req.method === 'POST') {
         const body = await readJson(req)
         const op = body?.op
         if (op === null || typeof op !== 'object' || Array.isArray(op)) {
@@ -1164,7 +1166,7 @@ export function apply(ctx) {
       // 乐观 rev 冲突回 409 并附最新 episode（client 拿它即时对齐重试）。HTTP 端点只服务 client
       // 面板（同 stages/advance 口径，AI 工具不可达），阶段门禁是 AI 侧行为，用户直改不受限。
       // 明示口径（note 随回执）：改动只进 episode.json 工作态，不回写逐字稿源 md。
-      if (path === '/studio/api/script/row-edit' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/script/row-edit' && req.method === 'POST') {
         const body = await readJson(req)
         const no = typeof body?.no === 'string' ? body.no.trim() : ''
         const field = typeof body?.field === 'string' ? body.field : ''
@@ -1211,16 +1213,16 @@ export function apply(ctx) {
         }
         return sendJson(res, 200, { ok: true, no, field, rev: episode.rev, episode, note: ROW_EDIT_NOTE })
       }
-      if (path === '/studio/api/canvas' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/canvas' && req.method === 'GET') {
         return sendJson(res, 200, await storeFor(await cwdFrom(url.searchParams.get('cwd'))).readCanvas())
       }
-      if (path === '/studio/api/canvas' && req.method === 'PUT') {
+      if (path === '/deepboard-dev/api/canvas' && req.method === 'PUT') {
         const body = await readJson(req)
         await storeFor(await cwdFrom(body?.cwd)).saveCanvas(body)
         return sendJson(res, 200, { ok: true })
       }
       // ── S12-N2 画布图结构摘要：AI 查询工具 studio_get_canvas 的数据源（与工具共用 canvasGraphSummary）──
-      if (path === '/studio/api/canvas-graph' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/canvas-graph' && req.method === 'GET') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const summary = await canvasGraphSummary(storeFor(dir), url.searchParams.get('focus') ?? '')
         return sendJson(res, 200, summary)
@@ -1228,7 +1230,7 @@ export function apply(ctx) {
       // ── S16-B EM 只读适配器：EM 项目账本聚合摘要（画布 EM 卡活取数据源；聚合优先，禁止全量铺卡）──
       // 围栏：不限定项目目录内（EM 项目本来就在别处），但 emCwd 必须绝对路径且存在（含 .em/state.md）——
       // 参数缺失/相对路径 400、目录缺失/非 EM 项目 404（InputError/NotFoundError 惯例，解析宽容在 lib/em_summary.js）。
-      if (path === '/studio/api/em/summary' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/em/summary' && req.method === 'GET') {
         const summary = await readEmSummary(url.searchParams.get('emCwd') ?? '')
         return sendJson(res, 200, { ok: true, summary })
       }
@@ -1236,35 +1238,35 @@ export function apply(ctx) {
       // vault 全程只读；vault 来源：URL 参数 > KB_VAULT 环境变量 > ~/.kb/config.toml（运行时读配置，
       // 不硬编码；都没有 → KbNotConfiguredError 400「kb 未配置」）。file 围栏：realpath 后必须落在
       // vault 内，防穿越。解析宽容在 lib/kb_vault.js（纯解析层 lib/kb_cards.js，client 可共用）。
-      if (path === '/studio/api/kb/recent' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/kb/recent' && req.method === 'GET') {
         const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
         const since = Number(url.searchParams.get('since') ?? '')
         const cards = await listKbCards(vault, { since: Number.isFinite(since) && since > 0 ? since : 0 })
         return sendJson(res, 200, { ok: true, vault, cards })
       }
-      if (path === '/studio/api/kb/card' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/kb/card' && req.method === 'GET') {
         const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
         const card = await readKbCard(vault, url.searchParams.get('file') ?? '')
         return sendJson(res, 200, { ok: true, card })
       }
       // ── S16-D 能力包清单：官方包+本地目录包扫描（palette 数据源；技能复用 BUILTIN_SKILLS 现成清单）──
       // cwd=项目目录（宽容：缺失/相对/不存在 → 只回官方+全局包不 400，扫描层 lib/packs.js 自容错）。
-      if (path === '/studio/api/packs' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/packs' && req.method === 'GET') {
         const packs = await listPacks({ projectCwd: url.searchParams.get('cwd') ?? '' })
         return sendJson(res, 200, { ok: true, packs, skills: BUILTIN_SKILLS })
       }
-      if (path === '/studio/api/pick-directory' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
       }
-      if (path === '/studio/api/pick-file' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/pick-file' && req.method === 'POST') {
         return sendJson(res, 200, await pickFile())
       }
-      if (path === '/studio/api/pick-asset' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/pick-asset' && req.method === 'POST') {
         return sendJson(res, 200, await pickAsset())
       }
       // 素材归档导入（A1）：把项目外选中的素材复制进 <cwd>/01_素材/外部导入/，节点改存项目内绝对路径，
-      // 预览/AI 读取全链（relPathUnder→/studio/api/file）即通；重名自动加序号 -2/-3。
-      if (path === '/studio/api/import-asset' && req.method === 'POST') {
+      // 预览/AI 读取全链（relPathUnder→/deepboard-dev/api/file）即通；重名自动加序号 -2/-3。
+      if (path === '/deepboard-dev/api/import-asset' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const src = typeof body?.path === 'string' ? body.path.trim() : ''
@@ -1294,7 +1296,7 @@ export function apply(ctx) {
       }
       // ── S15-A 剪贴板上传：图片/文件粘贴 → 落 01_素材/剪贴板/ → 建素材卡 ──
       // raw body（binary）+ x-filename 头传文件名（免 multipart 依赖）；20MB 上限；时间戳防重。
-      if (path === '/studio/api/upload' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/upload' && req.method === 'POST') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const rawName = (req.headers['x-filename'] ?? 'paste.bin').toString()
         // 文件名安全化：只留字母数字点横线下划线中文，其余换下划线；空名兜底
@@ -1329,7 +1331,7 @@ export function apply(ctx) {
       }
       // ── S15-B/P38 更新自检代理：host 侧拉私有源 packument，只回 dist-tags.latest ──
       // client 页面跨域 fetch 私有源会被浏览器安全策略拦（表现为「检查不到新版本」），走同源端点彻底绕开。
-      if (path === '/studio/api/latest-version' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/latest-version' && req.method === 'GET') {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 10000)
         try {
@@ -1350,7 +1352,7 @@ export function apply(ctx) {
       // ── B1 回复落画布：AI 卡处理轮次结束后，client 把本轮最终回复 POST 上来落成文本产物卡 ──
       // 与 studio_write_artifact 的 text 分支同款落盘/登记/落位：.md 进 02_AI产出/<轮次>/，
       // episode 记条目（origin 带发起卡与会话），画布生成产物节点并从发起卡连线（2s 轮询自动并屏）。
-      if (path === '/studio/api/push-reply' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/push-reply' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const text = typeof body?.text === 'string' ? body.text : ''
@@ -1389,7 +1391,7 @@ export function apply(ctx) {
       }
       // ── S11/M3 右键菜单 host 端点 ──
       // 在系统中打开：client 先算出登记绝对路径，host 复核登记 + 围栏后交 Electron shell。
-      if (path === '/studio/api/open-path' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/open-path' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const abs = await registeredAbsPathOf(dir, body?.path)
@@ -1401,7 +1403,7 @@ export function apply(ctx) {
         return sendJson(res, 200, { ok: true, path: abs })
       }
       // 与上一版对比：两个产物 id → 行级 diff 行块（rows=[{type:'same'|'add'|'del', text, a?, b?}]）
-      if (path === '/studio/api/diff-artifacts' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/diff-artifacts' && req.method === 'GET') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const episode = await storeFor(dir).read()
         const artifactById = id => (Array.isArray(episode.artifacts) ? episode.artifacts : []).find(item => item?.id === id)
@@ -1423,7 +1425,7 @@ export function apply(ctx) {
       }
       // 回滚此版本：以上一版文件内容追加新版本副本（append-only，旧条目一律不删不改），
       // 新条目 derivedFrom 记被回滚卡（谱系保持线性 v1→v2→v3），画布自动落卡到被回滚卡正下方（不连线）。
-      if (path === '/studio/api/rollback-artifact' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/rollback-artifact' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const store = storeFor(dir)
@@ -1481,7 +1483,7 @@ export function apply(ctx) {
       // from 必须是画布已登记素材（asset 节点 path，绝对/项目内相对均可）且在项目内；
       // to 只允许 01_素材/<单级类别>/（原始素材层只进不改，AI 只能归类）；
       // 成品目录（03_草稿/04_成片）只允许晋升写入 → 403。目标重名自动加序号 -2/-3，绝不覆盖。
-      if (path === '/studio/api/organize-asset' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/organize-asset' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const from = typeof body?.from === 'string' ? body.from.trim() : ''
@@ -1560,7 +1562,7 @@ export function apply(ctx) {
       // ── S13-T3 晋升一等动作：02_AI产出 产物 → 成品目录（copyFile，02 原件不动——素材回收.py 的
       // Rxx 文件名匹配以 02 原件为准，链路不断）；dest 白名单按类型：text/transcript → 03_草稿（定稿），
       // 媒体/文件 → 04_成片；白名单外 403。episode 追加 promotedFrom 标记条目（append-only，不动原条目）。
-      if (path === '/studio/api/promote-artifact' && req.method === 'POST') {
+      if (path === '/deepboard-dev/api/promote-artifact' && req.method === 'POST') {
         const body = await readJson(req)
         const dir = await cwdFrom(body?.cwd)
         const store = storeFor(dir)
@@ -1633,7 +1635,7 @@ export function apply(ctx) {
       // ── S13-T2 登记表围栏：项目内相对路径照旧（realpath 项目围栏）；绝对路径只放行
       // 画布登记过的素材/产物（registeredAllowlistOf 三来源精确匹配），表外绝对路径照旧 403——
       // 路径穿越口子不开，MIME 白名单保持不动。 ──
-      if (path === '/studio/api/file' && req.method === 'GET') {
+      if (path === '/deepboard-dev/api/file' && req.method === 'GET') {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         const requested = url.searchParams.get('path') ?? ''
         if (requested.trim() === '') throw new InputError('缺少 path 参数（项目内相对路径，或画布已登记素材/产物的绝对路径）')
@@ -1702,7 +1704,7 @@ export function apply(ctx) {
       if (error instanceof NotFoundError && error.missingEpisode === true) {
         return sendJson(res, 404, {
           error: error.message,
-          usage: '工作台未初始化：在画布向导里填「项目目录 + 逐字稿 md 路径」即可；agent 兼容：GET /studio/api/bootstrap?md=<逐字稿相对路径>',
+          usage: '工作台未初始化：在画布向导里填「项目目录 + 逐字稿 md 路径」即可；agent 兼容：GET /deepboard-dev/api/bootstrap?md=<逐字稿相对路径>',
         })
       }
       if (error instanceof InputError) return sendJson(res, 400, { error: error.message })
@@ -1714,8 +1716,8 @@ export function apply(ctx) {
     }
   }
 
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/studio/api/info', handler: infoHandler }), 'studio: info')
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/studio/api', handler: api }), 'studio: api')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/deepboard-dev/api/info', handler: infoHandler }), 'deepboard-dev: info')
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/deepboard-dev/api', handler: api }), 'deepboard-dev: api')
 
   // tools 注册双保险：主路 ctx.inject(['tools'])（remote 同款）；inject 缺失时兜底 ctx.tools 直注。tools 不进导出 inject，免得旧 harness 缺服务时 apply 挂起。
   const definitions = toolDefinitions({

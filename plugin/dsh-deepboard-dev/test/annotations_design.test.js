@@ -50,13 +50,13 @@ async function setup(t) {
   await writeFile(episodeFileOf(dir), JSON.stringify(episode, null, 2), 'utf8')
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return { dir, api, ctx }
 }
 
 test('B15 设计引文批注：rxx+exact 落库（空白不敏感锚定）', async t => {
   const { dir, api } = await setup(t)
-  const { status, body } = await call(api, 'POST', '/studio/api/annotations', {
+  const { status, body } = await call(api, 'POST', '/deepboard-dev/api/annotations', {
     cwd: dir, rev: 3,
     annotation: {
       id: 'ad1',
@@ -78,31 +78,31 @@ test('B15 设计引文批注：rxx+exact 落库（空白不敏感锚定）', asy
 test('B15 设计引文批注：引文不在设计里 → 400；无设计 → 400；rxx 不存在 → 400；与 artifactId 互斥 → 400', async t => {
   const { dir, api } = await setup(t)
   const base = annotation => ({ cwd: dir, rev: 3, annotation })
-  const miss = await call(api, 'POST', '/studio/api/annotations', base({
+  const miss = await call(api, 'POST', '/deepboard-dev/api/annotations', base({
     target: { artifactId: '', rxx: 'R01', selector: { start: 1, exact: '设计里没有这句话', prefix: '', suffix: '' } },
     body: { type: '评', value: 'x', created: '2026-12-01T00:00:00.000Z', creator: 'human' }, resolved: false,
   }))
   assert.equal(miss.status, 400)
   assert.match(miss.body.error, /引文在设计文本中找不到/)
-  const noDesign = await call(api, 'POST', '/studio/api/annotations', base({
+  const noDesign = await call(api, 'POST', '/deepboard-dev/api/annotations', base({
     target: { artifactId: '', rxx: 'R02', selector: { start: 1, exact: '任何话', prefix: '', suffix: '' } },
     body: { type: '评', value: 'x', created: '2026-12-01T00:00:00.000Z', creator: 'human' }, resolved: false,
   }))
   assert.equal(noDesign.status, 400)
   assert.match(noDesign.body.error, /还没有画面设计/)
-  const noRow = await call(api, 'POST', '/studio/api/annotations', base({
+  const noRow = await call(api, 'POST', '/deepboard-dev/api/annotations', base({
     target: { artifactId: '', rxx: 'R99', selector: { start: 1, exact: 'x', prefix: '', suffix: '' } },
     body: { type: '评', value: 'x', created: '2026-12-01T00:00:00.000Z', creator: 'human' }, resolved: false,
   }))
   assert.equal(noRow.status, 400)
   assert.match(noRow.body.error, /镜头编号不存在/)
-  const both = await call(api, 'POST', '/studio/api/annotations', base({
+  const both = await call(api, 'POST', '/deepboard-dev/api/annotations', base({
     target: { artifactId: 'a1', rxx: 'R01', selector: { start: 1, exact: '主体居中偏左', prefix: '', suffix: '' } },
     body: { type: '评', value: 'x', created: '2026-12-01T00:00:00.000Z', creator: 'human' }, resolved: false,
   }))
   assert.equal(both.status, 400)
   assert.match(both.body.error, /互斥/)
-  const noQuote = await call(api, 'POST', '/studio/api/annotations', base({
+  const noQuote = await call(api, 'POST', '/deepboard-dev/api/annotations', base({
     target: { artifactId: '', rxx: 'R01', selector: { start: 1, exact: '', prefix: '', suffix: '' } },
     body: { type: '评', value: 'x', created: '2026-12-01T00:00:00.000Z', creator: 'human' }, resolved: false,
   }))
@@ -128,12 +128,12 @@ test('B8 发起元素登记按 cwd 隔离：两个项目并行登记互不串', 
   ctx.webServer.register = definition => registeredList.push(definition)
   ctx.inject = (_deps, cb) => cb({ get: () => undefined, effect: fn => fn() })
   apply(ctx)
-  const api = registeredList.find(d => d.kind === 'prefix' && d.path === '/studio/api').handler
+  const api = registeredList.find(d => d.kind === 'prefix' && d.path === '/deepboard-dev/api').handler
   // 同一 sessionId 在两个项目各登记一次（多工作区并行场景）
-  await call(api, 'POST', '/studio/api/last-source', { cwd: dirA, sessionId: 'conv-1', nodeId: 'ai-a' })
-  await call(api, 'POST', '/studio/api/last-source', { cwd: dirB, sessionId: 'conv-1', nodeId: 'ai-b' })
-  const gotA = await call(api, 'GET', `/studio/api/last-source?cwd=${encodeURIComponent(dirA)}`)
-  const gotB = await call(api, 'GET', `/studio/api/last-source?cwd=${encodeURIComponent(dirB)}`)
+  await call(api, 'POST', '/deepboard-dev/api/last-source', { cwd: dirA, sessionId: 'conv-1', nodeId: 'ai-a' })
+  await call(api, 'POST', '/deepboard-dev/api/last-source', { cwd: dirB, sessionId: 'conv-1', nodeId: 'ai-b' })
+  const gotA = await call(api, 'GET', `/deepboard-dev/api/last-source?cwd=${encodeURIComponent(dirA)}`)
+  const gotB = await call(api, 'GET', `/deepboard-dev/api/last-source?cwd=${encodeURIComponent(dirB)}`)
   assert.equal(gotA.body.nodeId, 'ai-a', 'A 项目最近发起元素不受 B 项目登记影响')
   assert.equal(gotB.body.nodeId, 'ai-b', 'B 项目最近发起元素不受 A 项目登记影响')
 })

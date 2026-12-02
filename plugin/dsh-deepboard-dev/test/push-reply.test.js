@@ -47,8 +47,8 @@ async function callPush(registered, dir, body) {
     async *[Symbol.asyncIterator]() { yield data },
   }
   const res = fakeRes()
-  const handler = pickHandler(registered, '/studio/api/push-reply')
-  await handler({ method: 'POST', url: '/studio/api/push-reply', headers: req.headers, ...req }, res)
+  const handler = pickHandler(registered, '/deepboard-dev/api/push-reply')
+  await handler({ method: 'POST', url: '/deepboard-dev/api/push-reply', headers: req.headers, ...req }, res)
   return { res, body: JSON.parse(res.body) }
 }
 
