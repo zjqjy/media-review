@@ -120,10 +120,12 @@ export function StudioApp({ ctx }) {
     <>
       {/* P31 用户定调：恢复「对话|工作台」双词胶囊（语义直观）；B7 起可拖移（有存储位置时 style 接管，
           transform 归零切固定定位；无存储保持 CSS 缺省居中）。z-index/层级不变：工作台全屏态胶囊浮在 overlay 上 */}
+      {/* P41 dev 线标识：胶囊「工作台·dev」+ 橙色调（style.css .studio-switch.dev），与正式版并启时一眼可辨 */}
       <div
-        className={`studio-switch${dragging ? ' dragging' : ''}`}
+        className={`studio-switch dev${dragging ? ' dragging' : ''}`}
         role="group"
-        aria-label="视图切换"
+        aria-label="视图切换（dev 开发线）"
+        title="dsh-deepboard-dev 开发线工作台"
         ref={switchRef}
         style={switchPos !== null ? { left: `${switchPos.x}px`, top: `${switchPos.y}px`, transform: 'none' } : undefined}
         onPointerDown={onPointerDown}
@@ -139,7 +141,7 @@ export function StudioApp({ ctx }) {
           className={view === 'studio' ? 'active' : ''}
           aria-pressed={view === 'studio'}
           onClick={openStudio}
-        >工作台</button>
+        >工作台·dev</button>
       </div>
       <section className="studio-overlay" hidden={view !== 'studio'}>
         {opened ? <Workbench active={view === 'studio'} ctx={ctx} switchToDialog={() => setView('dialog')} /> : null}
