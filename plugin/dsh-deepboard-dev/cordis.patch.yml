@@ -1,6 +1,6 @@
 # dsh-deepboard-dev 复用 DSH web server，不另起进程。
 - insert:
-    - id: studio
+    - id: deepboarddev
       name: dsh-deepboard-dev
       config:
         enabled: true

@@ -257,7 +257,7 @@ test('B8 回写串台：header.cwd 缺失时回退 client 登记的 sessionId→
   boot.ctx.webServer.register = definition => boot.registered.push(definition)
   boot.ctx.inject = (_deps, cb) => cb({ get: key => (key === 'tools' ? { register: d => { tools[d.name] = d } } : undefined), effect: fn => fn() })
   apply(boot.ctx)
-  const handler = boot.registered.find(d => d.kind === 'prefix' && d.path === '/studio/api').handler
+  const handler = boot.registered.find(d => d.kind === 'prefix' && d.path === '/deepboard-dev/api').handler
   const post = async (url, body) => {
     const res = fakeRes()
     const data = Buffer.from(JSON.stringify(body), 'utf8')
@@ -265,7 +265,7 @@ test('B8 回写串台：header.cwd 缺失时回退 client 登记的 sessionId→
     return JSON.parse(res.body)
   }
   // client（B 项目画布页）POST last-source 登记 conv-session 归属 dirB
-  const regBody = await post('/studio/api/last-source', { cwd: dirB, sessionId: 'conv-session', nodeId: 'ai1' })
+  const regBody = await post('/deepboard-dev/api/last-source', { cwd: dirB, sessionId: 'conv-session', nodeId: 'ai1' })
   assert.equal(regBody.ok, true)
   // 该会话发起工具调用且 header.cwd 缺失（老宿主形状）→ 按登记表归属落 dirB（不看会话列表第一个=A）
   const exec = { signal: signal(), agent: { session: { id: 'conv-session', header: {} } } }

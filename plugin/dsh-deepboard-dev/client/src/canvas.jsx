@@ -119,7 +119,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   useEffect(() => {
     if (active === false) return undefined
     let alive = true
-    fetch('/studio/api/info')
+    fetch('/deepboard-dev/api/info')
       .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then(info => {
         if (alive === false) return
@@ -134,7 +134,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const checkUpdateNow = useCallback(async () => {
     notify('正在检查更新…')
     try {
-      const info = await fetch('/studio/api/info').then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      const info = await fetch('/deepboard-dev/api/info').then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       const result = await checkForUpdate(typeof info?.version === 'string' ? info.version : '', { force: true })
       if (result?.failed === true) {
         notify(`检查失败：${result.error ?? '私有源不可达'}`)
@@ -989,7 +989,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [applyEdges, applyNodes, deletedNodesRef, hangBackSourceIdOf, markDirty, notify, openBindPanel, persist])
 
   // ── S16-B EM 只读适配器（聚合优先：项目卡常驻 1 张，步骤卡按需下钻）──
-  // EM 项目卡创建入口：/studio/api/pick-directory 选目录 → summary 端点试读校验（含 .em/state.md
+  // EM 项目卡创建入口：/deepboard-dev/api/pick-directory 选目录 → summary 端点试读校验（含 .em/state.md
   // 才建卡）→ em_project 卡落视口中心（数据只存 emCwd，摘要活取）。取消/校验失败 notify 原因不建卡。
   const addEmProjectNode = useCallback(async () => {
     let picked = ''
@@ -1401,7 +1401,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [notify])
 
   // ── B12 画布镜头操作（在此后插入/上移/下移）──
-  // POST /studio/api/script/op（host 按 rows 精确映射迁移 cards/批注/画布卡并落盘），
+  // POST /deepboard-dev/api/script/op（host 按 rows 精确映射迁移 cards/批注/画布卡并落盘），
   // 成功后本地对镜头卡改名（id=rxx）+边 from/to 同步——mergeCanvas 是并集语义，
   // 不改本地旧 id 卡会在 2s 轮询里复活成双份；新插卡本地同步补建（立即反馈）。
   const scriptOp = useCallback(async (no, type, extra = {}) => {
@@ -1479,7 +1479,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [ctx, lastCanvasPromptAt, notify])
 
   // B1 回复落画布：2s tick 扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条 assistant
-  // 消息 = 最终回复，POST /studio/api/push-reply 落成文本产物卡（host 写盘+连线发起卡，2s 轮询自动并屏）。
+  // 消息 = 最终回复，POST /deepboard-dev/api/push-reply 落成文本产物卡（host 写盘+连线发起卡，2s 轮询自动并屏）。
   // 防早推双保险：snapshot.running 与 readConversation().running 任一为 true 都继续等；本轮还没有
   // assistant 消息=运行未起或仍在跑，同样留待下轮 tick。会话失效（重启/删除）则放弃该条 pending。
   useEffect(() => {
@@ -1498,7 +1498,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           const round = thisRoundMessages(Array.isArray(result?.messages) ? result.messages : [], pending.promptAt)
           const final = [...round].reverse().find(item => item.role === 'assistant')
           if (final === undefined || typeof final.text !== 'string' || final.text.trim() === '') return
-          const res = await fetch('/studio/api/push-reply', {
+          const res = await fetch('/deepboard-dev/api/push-reply', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ cwd: cwd ?? undefined, sessionId, nodeId: pending.nodeId, text: final.text }),
@@ -1624,7 +1624,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify(`还不能处理：${reason}`)
       throw new Error(reason)
     }
-    // 文本素材全文内联要走 /studio/api/file（3s 超时回退路径行），收集为 async。
+    // 文本素材全文内联要走 /deepboard-dev/api/file（3s 超时回退路径行），收集为 async。
     // N1 图卡段：collectAiMaterials 链路现拉画布邻域快照（graphCard），随组装链进 prompt 与输入全貌浮层。
     const { perInput, promptMaterials, skipped, graphCard } = await collectAiMaterials({ id, nodes: nodesRef.current, edges: edgesRef.current, episode, cwd })
     if (promptMaterials.length === 0 && instruction === '') {

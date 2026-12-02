@@ -32,7 +32,7 @@ async function setup(t) {
   await writeFile(join(dir, '逐字稿.md'), MD, 'utf8')
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return { dir, api }
 }
 
@@ -83,8 +83,8 @@ test('validateEpisode：conversations 可选与条目中文校验', () => {
 
 test('POST conversations：新增条目 rev+1 且 GET episode 带出', async t => {
   const { dir, api } = await setup(t)
-  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
-  const { status, body } = await call(api, 'POST', '/studio/api/conversations', {
+  await call(api, 'POST', '/deepboard-dev/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  const { status, body } = await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-1', title: '画面设计 · 主线', role: '画面设计' },
   })
@@ -95,19 +95,19 @@ test('POST conversations：新增条目 rev+1 且 GET episode 带出', async t =
   assert.equal(body.conversations[0].id, 'conv1')
   assert.equal(body.conversations[0].sessionId, 'sess-1')
   assert.match(body.conversations[0].createdAt, /^\d{4}-\d{2}-\d{2}T/)
-  const got = await call(api, 'GET', `/studio/api/episode?cwd=${encodeURIComponent(dir)}`)
+  const got = await call(api, 'GET', `/deepboard-dev/api/episode?cwd=${encodeURIComponent(dir)}`)
   assert.equal(got.body.conversations.length, 1)
 })
 
 test('POST conversations：同 id upsert 更新且 createdAt 保留', async t => {
   const { dir, api } = await setup(t)
-  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
-  const first = await call(api, 'POST', '/studio/api/conversations', {
+  await call(api, 'POST', '/deepboard-dev/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  const first = await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-1', title: '旧标题', role: '画面设计' },
   })
   const created = first.body.conversations[0].createdAt
-  const again = await call(api, 'POST', '/studio/api/conversations', {
+  const again = await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-9', title: '新标题', role: '审阅' },
   })
@@ -122,47 +122,47 @@ test('POST conversations：同 id upsert 更新且 createdAt 保留', async t =>
 
 test('POST conversations：touch 只刷 lastActiveAt；未知 id 中文报错', async t => {
   const { dir, api } = await setup(t)
-  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
-  await call(api, 'POST', '/studio/api/conversations', {
+  await call(api, 'POST', '/deepboard-dev/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-1', title: 't', role: '画面设计' },
   })
   const before = JSON.parse(await readFile(episodeFileOf(dir), 'utf8')).conversations[0].lastActiveAt
-  const touched = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: { id: 'conv1' } })
+  const touched = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, touch: { id: 'conv1' } })
   assert.equal(touched.status, 200)
   assert.equal(touched.body.episodeRev, 3)
   const onDisk = JSON.parse(await readFile(episodeFileOf(dir), 'utf8'))
   assert.notEqual(onDisk.conversations[0].lastActiveAt, before)
   assert.equal(onDisk.conversations[0].sessionId, 'sess-1')
-  const unknown = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: { id: 'conv-x' } })
+  const unknown = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, touch: { id: 'conv-x' } })
   assert.equal(unknown.status, 400)
   assert.match(unknown.body.error, /touch 的会话不存在/)
 })
 
 test('POST conversations：skill 随 upsert 往返', async t => {
   const { dir, api } = await setup(t)
-  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
-  const bind = await call(api, 'POST', '/studio/api/conversations', {
+  await call(api, 'POST', '/deepboard-dev/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  const bind = await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-1', title: 't', role: '画面设计', skill: 'media:cover' },
   })
   assert.equal(bind.status, 200)
   assert.equal(bind.body.conversations[0].skill, 'media:cover')
-  const retouched = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: { id: 'conv1' } })
+  const retouched = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, touch: { id: 'conv1' } })
   assert.equal(retouched.body.conversations[0].skill, 'media:cover', 'touch 不清空 skill')
-  const changed = await call(api, 'POST', '/studio/api/conversations', {
+  const changed = await call(api, 'POST', '/deepboard-dev/api/conversations', {
     cwd: dir,
     conversation: { id: 'conv1', sessionId: 'sess-1', title: 't', role: '画面设计', skill: '' },
   })
   assert.equal(changed.status, 200)
   assert.equal(changed.body.conversations[0].skill, '')
-  const got = await call(api, 'GET', `/studio/api/episode?cwd=${encodeURIComponent(dir)}`)
+  const got = await call(api, 'GET', `/deepboard-dev/api/episode?cwd=${encodeURIComponent(dir)}`)
   assert.equal(got.body.conversations[0].skill, '')
 })
 
 test('GET skills：内置技能注册表', async t => {
   const { api } = await setup(t)
-  const { status, body } = await call(api, 'GET', '/studio/api/skills')
+  const { status, body } = await call(api, 'GET', '/deepboard-dev/api/skills')
   assert.equal(status, 200)
   assert.equal(body.ok, true)
   const ids = body.skills.map(item => item.id)
@@ -178,14 +178,14 @@ test('GET skills：内置技能注册表', async t => {
 
 test('POST conversations：缺参中文报错', async t => {
   const { dir, api } = await setup(t)
-  await call(api, 'POST', '/studio/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
-  const noId = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, conversation: { sessionId: 's' } })
+  await call(api, 'POST', '/deepboard-dev/api/bootstrap', { cwd: dir, mdPath: '逐字稿.md' })
+  const noId = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, conversation: { sessionId: 's' } })
   assert.equal(noId.status, 400)
   assert.match(noId.body.error, /缺少 id/)
-  const noSession = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, conversation: { id: 'c1' } })
+  const noSession = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, conversation: { id: 'c1' } })
   assert.equal(noSession.status, 400)
   assert.match(noSession.body.error, /缺少 sessionId/)
-  const noTouchId = await call(api, 'POST', '/studio/api/conversations', { cwd: dir, touch: {} })
+  const noTouchId = await call(api, 'POST', '/deepboard-dev/api/conversations', { cwd: dir, touch: {} })
   assert.equal(noTouchId.status, 400)
   assert.match(noTouchId.body.error, /touch 需要会话 id/)
 })

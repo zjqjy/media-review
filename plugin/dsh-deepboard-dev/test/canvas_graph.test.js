@@ -8,7 +8,7 @@ import { episodeFileOf, canvasFileOf } from '../lib/episode.js'
 import { fakeCtx, fakeRes } from './helpers.js'
 
 // 端点单测基座：预置 episode（cards active + 未决批注 a1 + 两条产物）与画布（n1→ai1→v1，v2 独立），
-// 经 prefix handler 以 GET /studio/api/canvas-graph?... 应答。
+// 经 prefix handler 以 GET /deepboard-dev/api/canvas-graph?... 应答。
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-deepboard-dev-canvas-graph-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -50,7 +50,7 @@ async function setup(t) {
   }), 'utf8')
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   const call = async url => {
     const res = fakeRes()
     await api({ method: 'GET', url }, res)
@@ -61,7 +61,7 @@ async function setup(t) {
 
 test('canvas-graph 端点：全图摘要（节点/边/谱系/批注统计/轮次）', async t => {
   const { call } = await setup(t)
-  const { status, body } = await call('/studio/api/canvas-graph')
+  const { status, body } = await call('/deepboard-dev/api/canvas-graph')
   assert.equal(status, 200)
   assert.equal(body.scope, 'full', '节点未超预算回全图')
   assert.equal(body.title, '测试一期')
@@ -100,7 +100,7 @@ test('canvas-graph 端点：全图摘要（节点/边/谱系/批注统计/轮次
 
 test('canvas-graph 端点：focus 一跳邻域（中心+直连节点，边收缩到邻域内）', async t => {
   const { call } = await setup(t)
-  const { status, body } = await call('/studio/api/canvas-graph?focus=ai1')
+  const { status, body } = await call('/deepboard-dev/api/canvas-graph?focus=ai1')
   assert.equal(status, 200)
   assert.equal(body.scope, 'focus')
   assert.equal(body.focus, 'ai1')
@@ -120,7 +120,7 @@ test('canvas-graph 端点：节点超 50 无 focus → 只回计数+提示（tok
   const raw = JSON.parse(await readFile(canvasFileOf(dir), 'utf8'))
   for (let i = 0; i < 55; i += 1) raw.nodes[`s${i}`] = { kind: 'sticky', text: `便签${i}`, x: i * 10, y: 0 }
   await writeFile(canvasFileOf(dir), JSON.stringify(raw), 'utf8')
-  const { status, body } = await call('/studio/api/canvas-graph')
+  const { status, body } = await call('/deepboard-dev/api/canvas-graph')
   assert.equal(status, 200)
   assert.equal(body.scope, 'budget')
   assert.equal(body.totalNodes, 59, '计数是全图口径（55+原 4 个节点）')
@@ -133,10 +133,10 @@ test('canvas-graph 端点：节点超 50 无 focus → 只回计数+提示（tok
 
 test('canvas-graph 端点：focus 不存在 → 404 中文报错；cwd 显式传参生效', async t => {
   const { dir, call } = await setup(t)
-  const missing = await call('/studio/api/canvas-graph?focus=ghost')
+  const missing = await call('/deepboard-dev/api/canvas-graph?focus=ghost')
   assert.equal(missing.status, 404)
   assert.match(missing.body.error, /画布节点不存在/)
-  const explicit = await call(`/studio/api/canvas-graph?cwd=${encodeURIComponent(dir)}`)
+  const explicit = await call(`/deepboard-dev/api/canvas-graph?cwd=${encodeURIComponent(dir)}`)
   assert.equal(explicit.status, 200)
   assert.equal(explicit.body.scope, 'full')
   assert.equal(explicit.body.title, '测试一期')

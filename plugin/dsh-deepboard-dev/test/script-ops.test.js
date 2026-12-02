@@ -133,7 +133,7 @@ test('migrateRemap：调序互换时句号互指（批注跟内容，不跟位�
   assert.equal(migrated.annotations[1].target.selector.start, 2, 'v3 的批注跟到 v3 的新位置')
 })
 
-// ── 端点链路：POST /studio/api/script/op 落盘 + 画布镜头卡同步 ──
+// ── 端点链路：POST /deepboard-dev/api/script/op 落盘 + 画布镜头卡同步 ──
 
 const EPISODE = {
   version: 1,
@@ -199,7 +199,7 @@ async function setup(t) {
   }), 'utf8')
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return { dir, api }
 }
 
@@ -211,7 +211,7 @@ async function call(api, method, url, body) {
 
 test('端点 insert-after：rows/cards/批注迁移落盘，画布卡改名+新卡补建+边引用跟随', async t => {
   const { dir, api } = await setup(t)
-  const { status, body } = await call(api, 'POST', '/studio/api/script/op', {
+  const { status, body } = await call(api, 'POST', '/deepboard-dev/api/script/op', {
     op: { type: 'insert-after', no: 'R02', voice: '插播', visual: '过渡卡' },
   })
   assert.equal(status, 200)
@@ -245,23 +245,23 @@ test('端点 insert-after：rows/cards/批注迁移落盘，画布卡改名+新�
 
 test('端点 up/down：unchanged 分支 200 不落盘；参数错误 400；rev 随操作递增', async t => {
   const { dir, api } = await setup(t)
-  const top = await call(api, 'POST', '/studio/api/script/op', { op: { type: 'up', no: 'R01' } })
+  const top = await call(api, 'POST', '/deepboard-dev/api/script/op', { op: { type: 'up', no: 'R01' } })
   assert.equal(top.status, 200)
   assert.deepEqual({ ok: top.body.ok, unchanged: top.body.unchanged }, { ok: true, unchanged: true })
 
-  const bad = await call(api, 'POST', '/studio/api/script/op', { op: { type: 'insert-after', no: 'R02', voice: '' } })
+  const bad = await call(api, 'POST', '/deepboard-dev/api/script/op', { op: { type: 'insert-after', no: 'R02', voice: '' } })
   assert.equal(bad.status, 400)
   assert.match(bad.body.error, /口播不能为空/)
 
-  const missing = await call(api, 'POST', '/studio/api/script/op', { op: { type: 'down', no: 'R09' } })
+  const missing = await call(api, 'POST', '/deepboard-dev/api/script/op', { op: { type: 'down', no: 'R09' } })
   assert.equal(missing.status, 400)
   assert.match(missing.body.error, /镜头编号不存在/)
 
-  const noOp = await call(api, 'POST', '/studio/api/script/op', {})
+  const noOp = await call(api, 'POST', '/deepboard-dev/api/script/op', {})
   assert.equal(noOp.status, 400)
   assert.match(noOp.body.error, /缺少 op/)
 
-  const down = await call(api, 'POST', '/studio/api/script/op', { op: { type: 'down', no: 'R02' } })
+  const down = await call(api, 'POST', '/deepboard-dev/api/script/op', { op: { type: 'down', no: 'R02' } })
   assert.equal(down.status, 200)
   assert.deepEqual(down.body.remap, { R01: 'R01', R02: 'R03', R03: 'R02' })
 

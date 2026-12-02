@@ -61,7 +61,7 @@ async function setup(t) {
   ctx.inject = (_deps, cb) => cb({ get: key => (key === 'tools' ? tools : undefined), effect: fn => fn() })
   const tools = { register: definition => { captured[definition.name] = definition } }
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return { dir, captured, api }
 }
 
@@ -161,7 +161,7 @@ test('studio_layout_node：摆位/固定标记/节点不存在', async t => {
   )
 })
 
-test('GET /studio/api/file：md/png 服务、mime 白名单、穿越拒绝', async t => {
+test('GET /deepboard-dev/api/file：md/png 服务、mime 白名单、穿越拒绝', async t => {
   const { dir, api } = await setup(t)
   const qs = `cwd=${encodeURIComponent(dir)}`
   await writeFile(join(dir, '笔记.md'), '# 内容', 'utf8')
@@ -170,40 +170,40 @@ test('GET /studio/api/file：md/png 服务、mime 白名单、穿越拒绝', asy
   await writeFile(join(dir, '..', '外面.md'), '外部', 'utf8')
 
   const mdRes = fakeStreamRes()
-  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('笔记.md')}`), mdRes)
+  await api(fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('笔记.md')}`), mdRes)
   await waitStream(mdRes)
   assert.equal(mdRes.statusCode, 200)
   assert.equal(mdRes.headers['content-type'], 'text/markdown')
   assert.equal(Buffer.concat(mdRes.chunks).toString('utf8'), '# 内容')
 
   const streamRes = fakeStreamRes()
-  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('图.png')}`), streamRes)
+  await api(fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('图.png')}`), streamRes)
   await waitStream(streamRes)
   assert.equal(streamRes.statusCode, 200)
   assert.equal(streamRes.headers['content-type'], 'image/png')
   assert.equal(Buffer.concat(streamRes.chunks).length, 2)
 
-  const missing = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('没有.md')}`)
+  const missing = await call(api, 'GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('没有.md')}`)
   assert.equal(missing.status, 404)
-  const outside = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('../外面.md')}`)
+  const outside = await call(api, 'GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('../外面.md')}`)
   assert.equal(outside.status, 403)
   assert.match(outside.body.error, /越出项目目录/)
-  const badExt = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent('坏.exe')}`)
+  const badExt = await call(api, 'GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('坏.exe')}`)
   assert.equal(badExt.status, 400)
-  const noPath = await call(api, 'GET', `/studio/api/file?${qs}`)
+  const noPath = await call(api, 'GET', `/deepboard-dev/api/file?${qs}`)
   assert.equal(noPath.status, 400)
 })
 
 // ── P22 Range 支持：浏览器 <video> seek 与音轨初始化依赖 206/Content-Range/Accept-Ranges ──
 
-test('GET /studio/api/file：Range 请求返回 206+Content-Range+区间流', async t => {
+test('GET /deepboard-dev/api/file：Range 请求返回 206+Content-Range+区间流', async t => {
   const { dir, api } = await setup(t)
   const qs = `cwd=${encodeURIComponent(dir)}`
   const body = Buffer.from('0123456789', 'utf8')
   await writeFile(join(dir, 'v.mp4'), body, 'utf8')
 
   const rangeRes = fakeStreamRes()
-  const req = fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
+  const req = fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
   req.headers.range = 'bytes=2-5'
   await api(req, rangeRes)
   await waitStream(rangeRes)
@@ -214,7 +214,7 @@ test('GET /studio/api/file：Range 请求返回 206+Content-Range+区间流', as
   assert.equal(Buffer.concat(rangeRes.chunks).toString('utf8'), '2345')
 
   const tailRes = fakeStreamRes()
-  const tailReq = fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
+  const tailReq = fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('v.mp4')}`)
   tailReq.headers.range = 'bytes=8-'   // 开区间到文件尾
   await api(tailReq, tailRes)
   await waitStream(tailRes)
@@ -223,12 +223,12 @@ test('GET /studio/api/file：Range 请求返回 206+Content-Range+区间流', as
   assert.equal(Buffer.concat(tailRes.chunks).toString('utf8'), '89')
 })
 
-test('GET /studio/api/file：无 Range 时补 Accept-Ranges+Content-Length（全量 200）', async t => {
+test('GET /deepboard-dev/api/file：无 Range 时补 Accept-Ranges+Content-Length（全量 200）', async t => {
   const { dir, api } = await setup(t)
   const qs = `cwd=${encodeURIComponent(dir)}`
   await writeFile(join(dir, 'a.md'), '# 内容', 'utf8')
   const fullRes = fakeStreamRes()
-  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('a.md')}`), fullRes)
+  await api(fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('a.md')}`), fullRes)
   await waitStream(fullRes)
   assert.equal(fullRes.statusCode, 200)
   assert.equal(fullRes.headers['accept-ranges'], 'bytes')
@@ -238,7 +238,7 @@ test('GET /studio/api/file：无 Range 时补 Accept-Ranges+Content-Length（全
 
 // ── S13-T2 登记表围栏：相对路径照旧；画布登记过的绝对路径放行；表外绝对路径 403 ──
 
-test('GET /studio/api/file：登记表围栏三态（相对 200/登记绝对 200/未登记绝对 403）', async t => {
+test('GET /deepboard-dev/api/file：登记表围栏三态（相对 200/登记绝对 200/未登记绝对 403）', async t => {
   const { dir, api } = await setup(t)
   // 项目外已登记素材（asset 节点存绝对路径）+ 项目内登记产物
   const outsideDir = await mkdtemp(join(tmpdir(), 'dsh-deepboard-dev-out-'))
@@ -261,14 +261,14 @@ test('GET /studio/api/file：登记表围栏三态（相对 200/登记绝对 200
   const qs = `cwd=${encodeURIComponent(dir)}`
   // ① 项目内相对路径照旧
   const relRes = fakeStreamRes()
-  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent('02_AI产出/t1/v1.md')}`), relRes)
+  await api(fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent('02_AI产出/t1/v1.md')}`), relRes)
   await waitStream(relRes)
   assert.equal(relRes.statusCode, 200)
   assert.equal(Buffer.concat(relRes.chunks).toString('utf8'), '# 定稿')
 
   // ② 画布登记过的绝对路径（项目外素材）放行，MIME 白名单照常把守
   const absRes = fakeStreamRes()
-  await api(fakeReq('GET', `/studio/api/file?${qs}&path=${encodeURIComponent(outsidePng)}`), absRes)
+  await api(fakeReq('GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent(outsidePng)}`), absRes)
   await waitStream(absRes)
   assert.equal(absRes.statusCode, 200)
   assert.equal(absRes.headers['content-type'], 'image/png')
@@ -277,7 +277,7 @@ test('GET /studio/api/file：登记表围栏三态（相对 200/登记绝对 200
   // ③ 未登记绝对路径 403（表外不开口子）
   const stranger = join(outsideDir, '没登记.png')
   await writeFile(stranger, 'x', 'utf8')
-  const forbidden = await call(api, 'GET', `/studio/api/file?${qs}&path=${encodeURIComponent(stranger)}`)
+  const forbidden = await call(api, 'GET', `/deepboard-dev/api/file?${qs}&path=${encodeURIComponent(stranger)}`)
   assert.equal(forbidden.status, 403)
   assert.match(forbidden.body.error, /未登记/)
 })

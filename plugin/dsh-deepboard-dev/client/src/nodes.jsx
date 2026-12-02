@@ -513,7 +513,7 @@ export function TextNode({ id, data }) {
 }
 
 // 素材节点（C8.1）：与产物节点同款预览形态——图片直显缩略/video 海报点击挂 controls/audio 条/文本弹预览浮层。
-// 素材路径是绝对路径：/studio/api/file 只收项目内相对路径，不在项目下（relPathUnder 为 null）保持路径卡。
+// 素材路径是绝对路径：/deepboard-dev/api/file 只收项目内相对路径，不在项目下（relPathUnder 为 null）保持路径卡。
 export function AssetNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const path = typeof data?.path === 'string' ? data.path : ''
@@ -529,10 +529,10 @@ export function AssetNode({ id, data }) {
   const isText = TEXT_ASSET_EXTS.has(ext)
   const rel = relPathUnder(canvas?.cwd, path)
   // S13-T2 登记表围栏配套：项目内走相对路径照旧；项目外素材改走绝对路径——
-  // host 端 /studio/api/file 已按「登记表三来源」放行画布登记过的素材/产物，未登记仍 403。
+  // host 端 /deepboard-dev/api/file 已按「登记表三来源」放行画布登记过的素材/产物，未登记仍 403。
   const queryPath = rel !== null ? rel : path
   const src = path !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
-    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(queryPath)}`
+    ? `/deepboard-dev/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(queryPath)}`
     : ''
   const previewable = src !== '' && (isImage || isVideo || isAudio || isText)
   // S11/M3 折叠态：收成小条，点击展开
@@ -914,7 +914,7 @@ export function ArtifactNode({ id, data }) {
   const [failed, setFailed] = useState(false)
   const [preview, setPreview] = useState(false)
   const src = rel !== '' && typeof canvas?.cwd === 'string' && canvas.cwd !== ''
-    ? `/studio/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
+    ? `/deepboard-dev/api/file?cwd=${encodeURIComponent(canvas.cwd)}&path=${encodeURIComponent(rel)}`
     : ''
   const previewable = (art === 'text' || art === 'transcript') && src !== ''
   // C9 谱系徽章 + B5 划选批注共用：按 rel 定位本产物的 episode.artifacts 条目（entry.id=批注 target.artifactId）
@@ -1104,7 +1104,7 @@ export function LinkNode({ id, data }) {
 
 // ── S16-B EM 只读适配器组件（em_project 聚合仪表盘 + em_step 按需下钻）──
 // 数据只存 data.emCwd/stepId，摘要活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
-// /studio/api/em/summary，不持久化快照——.em 账本随时在变，卡面永远反映最新态。
+// /deepboard-dev/api/em/summary，不持久化快照——.em 账本随时在变，卡面永远反映最新态。
 // 加载/失败态有占位（失败给「读取失败+重试」）；卡片可删（只读映射卡，删除不影响 .em）。
 
 // emCwd 末段目录名（与 lib/em_summary.js emTitleOf 同口径；nodes.jsx 不 import lib 私件，就地一份）
@@ -1244,7 +1244,7 @@ export function EmStepNode({ id, data }) {
 
 // ── S16-C kb 知识卡（vault 只读映射卡，绿系）──
 // 数据只存 data={vault, file} 指针不存内容，卡面活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
-// /studio/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断（host 已剪，
+// /deepboard-dev/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断（host 已剪，
 // CSS 限高）。加载/失败态有占位；只读映射卡可删（DELETABLE_TYPES），删除不动 vault。
 
 // 知识卡活取 hook：与 useEmSummary 同款——mount + pollTick/attempt 变化时 fetch，刷新期间保留

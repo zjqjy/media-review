@@ -243,7 +243,7 @@ export function lineageEdgeKeysToDrop(artifacts, nodes, edges) {
 // 找产物/镜头卡的「原 AI」，三级回查：
 // ① origin.nodeId——episode.artifacts 按 rel 回查产物登记的发起元素（write_artifact 落位链路）；
 // ② 画布既有连线——最近一条 AI→本元素的输出边（用户手连/host 自动连线）；
-// ③ lastSourceNodeId——host 内存里最近一次处理发起元素登记（GET /studio/api/last-source，重启即空）。
+// ③ lastSourceNodeId——host 内存里最近一次处理发起元素登记（GET /deepboard-dev/api/last-source，重启即空）。
 // 命中的 id 必须是画布上现存的 ai 节点（原 AI 已删=找不到，菜单置灰）；三级全空回 ''。
 export function hangBackSourceOf(node, { artifacts = [], nodes = [], edges = [], lastSourceNodeId = '' } = {}) {
   const aiIds = new Set((Array.isArray(nodes) ? nodes : [])

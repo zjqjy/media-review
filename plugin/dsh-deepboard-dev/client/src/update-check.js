@@ -1,6 +1,6 @@
 // S15-B 更新自检：进画布时对比私有源 latest 与本机版本，有新版返回 { latest, current }。
-// 版本源 = /studio/api/info（host/client 同包同版）；P38：latest 查询走 host 同源代理端点
-// /studio/api/latest-version（client 跨域 fetch 私有源会被页面安全策略拦掉，表现为「检查不到新版本」）。
+// 版本源 = /deepboard-dev/api/info（host/client 同包同版）；P38：latest 查询走 host 同源代理端点
+// /deepboard-dev/api/latest-version（client 跨域 fetch 私有源会被页面安全策略拦掉，表现为「检查不到新版本」）。
 // 缓存 1h（localStorage 时间戳）；失败返回 { failed: true }（调用方明确回话，不再静默装「已是最新」）。
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000 // 1h
@@ -42,7 +42,7 @@ export async function checkForUpdate(currentVersion, { force = false } = {}) {
     if (cached !== false) return cached.update ? cached : null
   }
   try {
-    const res = await fetch('/studio/api/latest-version')
+    const res = await fetch('/deepboard-dev/api/latest-version')
     const body = await res.json().catch(() => ({}))
     if (res.ok === false || body?.ok !== true || typeof body.latest !== 'string' || body.latest === '') {
       return { failed: true, error: typeof body?.error === 'string' ? body.error : `HTTP ${res.status}` }

@@ -351,12 +351,12 @@ test('resolveKbVault：显式参数 > KB_VAULT > 用户配置（KB_CONFIG）> �
   )
 })
 
-// ── host 端点：GET /studio/api/kb/recent + /studio/api/kb/card ──
+// ── host 端点：GET /deepboard-dev/api/kb/recent + /deepboard-dev/api/kb/card ──
 
 async function setupApi(t) {
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: tmpdir() } }] })
   apply(ctx)
-  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/studio/api').handler
+  const api = registered.find(definition => definition.kind === 'prefix' && definition.path === '/deepboard-dev/api').handler
   return async url => {
     const res = fakeRes()
     await api({ method: 'GET', url }, res)
@@ -368,7 +368,7 @@ test('kb 端点：recent 200 {ok, vault, cards}；card 200 {ok, card}；穿越 4
   guardEnv(t)
   const dir = await makeVault(t)
   const call = await setupApi(t)
-  const recent = await call(`/studio/api/kb/recent?vault=${encodeURIComponent(dir)}&since=${T0 + 30000}`)
+  const recent = await call(`/deepboard-dev/api/kb/recent?vault=${encodeURIComponent(dir)}&since=${T0 + 30000}`)
   assert.equal(recent.status, 200)
   assert.equal(recent.body.ok, true)
   assert.equal(recent.body.vault, dir, 'vault 回显（client 落卡要存指针）')
@@ -376,16 +376,16 @@ test('kb 端点：recent 200 {ok, vault, cards}；card 200 {ok, card}；穿越 4
     '.kb/inbox/p-20261130-001ab.md',
     '09_知识卡/子目录/无出处的卡.md',
   ])
-  const card = await call(`/studio/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('.kb/inbox/p-20261130-001ab.md')}`)
+  const card = await call(`/deepboard-dev/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('.kb/inbox/p-20261130-001ab.md')}`)
   assert.equal(card.status, 200)
   assert.equal(card.body.ok, true)
   assert.equal(card.body.card.title, 'EM 提议的知识卡')
   assert.equal(card.body.card.status, '提议')
-  const escape = await call(`/studio/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('../逃逸.md')}`)
+  const escape = await call(`/deepboard-dev/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('../逃逸.md')}`)
   assert.equal(escape.status, 400, 'file 穿越拒绝')
-  const ghost = await call(`/studio/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('09_知识卡/不存在.md')}`)
+  const ghost = await call(`/deepboard-dev/api/kb/card?vault=${encodeURIComponent(dir)}&file=${encodeURIComponent('09_知识卡/不存在.md')}`)
   assert.equal(ghost.status, 404, '卡文件不存在 404')
-  const badVault = await call('/studio/api/kb/card?vault=relative&file=x.md')
+  const badVault = await call('/deepboard-dev/api/kb/card?vault=relative&file=x.md')
   assert.equal(badVault.status, 400, 'vault 相对路径 400')
 })
 
@@ -394,7 +394,7 @@ test('kb 端点：未配置 vault → 400「kb 未配置」（client 感知轮�
   process.env.KB_VAULT = ''
   process.env.KB_CONFIG = join(tmpdir(), 'dsh-deepboard-dev-kb-no-such-config.toml')
   const call = await setupApi(t)
-  const res = await call('/studio/api/kb/recent')
+  const res = await call('/deepboard-dev/api/kb/recent')
   assert.equal(res.status, 400)
   assert.match(res.body.error, /kb 未配置/)
 })
