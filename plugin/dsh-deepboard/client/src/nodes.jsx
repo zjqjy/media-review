@@ -5,6 +5,7 @@ import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
 import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, markSegmentsOf, normalizeQuote, normalizeQuoteFull, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
+import { ItextArea } from './ime.jsx'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
 // 其余节点（sticky/text/asset/artifact 等）端口统一中性蓝——双向语义，不暗示方向。
@@ -365,11 +366,12 @@ export function AiNode({ id, data }) {
           </button>
         </div>
       ) : null}
-      <textarea
+      {/* B19 IME 防打断：非受控 ItextArea（聚焦期 DOM 唯一真源），组词不再被轮询重渲染截断 */}
+      <ItextArea
         className="ai-instruction nodrag nowheel"
         value={data.instruction ?? ''}
         placeholder="写一句话要求，连线后可一键处理"
-        onChange={event => canvas?.onInstruction?.(id, event.target.value)}
+        onValueInput={value => canvas?.onInstruction?.(id, value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <div className="node-foot">
@@ -453,11 +455,13 @@ export function StickyNode({ id, data }) {
       <div className="node-head">
         <span className="sticky-title">便利贴</span>
       </div>
-      <textarea
+      {/* B19 IME 防打断：非受控 ItextArea，2000 字截断照旧（失焦/非组词 onChange 兜底） */}
+      <ItextArea
         className="sticky-text nodrag nowheel"
         value={text}
         placeholder="便利贴：随手记…"
-        onChange={event => canvas?.onNodeText?.(id, event.target.value.slice(0, 2000))}
+        maxLength={2000}
+        onValueInput={value => canvas?.onNodeText?.(id, value.slice(0, 2000))}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <Ports />
@@ -478,11 +482,12 @@ export function TextNode({ id, data }) {
       <div className="node-head">
         <span className="text-title">文本</span>
       </div>
-      <textarea
+      {/* B19 IME 防打断：非受控 ItextArea */}
+      <ItextArea
         className="text-node-input nodrag nowheel"
         value={text}
         placeholder="文本随手记…"
-        onChange={event => canvas?.onNodeText?.(id, event.target.value)}
+        onValueInput={value => canvas?.onNodeText?.(id, value)}
         onBlur={() => canvas?.onInstructionFlush?.(id)}
       />
       <Ports />
