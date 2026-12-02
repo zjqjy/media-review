@@ -2,19 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PRESET_ZH, TINT_COLORS, buildMenu } from '../client/src/menu-registry.js'
 
-// 便签基准 env：可删可复制，未锁定
+// 便签基准 env：可删可复制（B18 copyable 白名单），未锁定
 const STICKY_ENV = {
   kind: 'node',
   type: 'sticky',
   node: { id: 's1', type: 'sticky', data: {} },
   locked: false,
   deletable: true,
+  copyable: true,
 }
 
 test('注册表：锁定卡不出现删除，解锁后恢复；锁定/解锁标签互切', () => {
   const locked = buildMenu({ ...STICKY_ENV, locked: true })
   assert.equal(locked.some(item => item.id === 'delete'), false, '锁定卡不出现删除（权限收敛在注册表）')
-  assert.equal(locked.some(item => item.id === 'duplicate'), true, '复制不随锁定隐藏')
+  assert.equal(locked.some(item => item.id === 'copy'), true, 'B18 复制不随锁定隐藏（复制只读不改卡）')
   const lock = locked.find(item => item.id === 'toggle-lock')
   assert.equal(lock.label, '解锁')
   assert.equal(lock.disabled, undefined, '解锁动作本身必须可点')
@@ -30,12 +31,13 @@ test('注册表：AI 卡全量分组（会话/重跑/全貌/切预设/通用）�
     node: { id: 'ai1', type: 'ai', data: {} },
     locked: false,
     deletable: true,
+    copyable: true,
     bound: false,
     presets: [{ id: 'ptc' }, { id: 'standard' }],
   }
   const items = buildMenu(env)
   const ids = items.map(item => item.id)
-  for (const expected of ['bind-conversation', 'open-session', 'rerun-last', 'view-overview', 'switch-preset', 'toggle-lock', 'tint', 'toggle-collapse', 'delete', 'duplicate']) {
+  for (const expected of ['bind-conversation', 'open-session', 'rerun-last', 'view-overview', 'switch-preset', 'toggle-lock', 'tint', 'toggle-collapse', 'delete', 'copy']) {
     assert.equal(ids.includes(expected), true, `AI 菜单应包含 ${expected}`)
   }
   const preset = items.find(item => item.id === 'switch-preset')
@@ -54,6 +56,7 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
     node: { id: 'n1', type: 'artifact', data: { art: 'text' } },
     locked: false,
     deletable: true,
+    copyable: true,
     annotatable: true,
     hangable: true,
     isArtifact: true,
@@ -65,11 +68,13 @@ test('注册表：产物分组——批注/挂回/对比/回滚/晋升/容器按
     promotable: true,
   }
   const ids = buildMenu(env).map(item => item.id)
-  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'promote', 'pack-container', 'open-path', 'copy-path', 'delete']) {
+  for (const expected of ['send-to-ai', 'run-with-skill', 'annotate', 'hangback-copy', 'hangback-new', 'diff-previous', 'rollback', 'promote', 'pack-container', 'open-path', 'copy-path', 'delete', 'copy']) {
     assert.equal(ids.includes(expected), true, `产物菜单应包含 ${expected}`)
   }
   assert.equal(ids.includes('unpack-container'), false, '不在容器不给「移出容器」')
-  assert.equal(ids.includes('duplicate'), false, '产物卡不给复制（副本卡无意义：同 rel 两张卡）')
+  // B18 拍板：产物卡复制=引用同一文件的登记副本（同 rel 多卡），标题注明「只删卡不删登记」
+  const copy = buildMenu(env).find(item => item.id === 'copy')
+  assert.match(copy.title, /登记副本/, '产物卡复制项标题带登记副本口径')
   const promote = buildMenu(env).find(item => item.id === 'promote')
   assert.match(promote.label, /晋升到成品目录/, 'S13-T3 晋升一等动作进 artifact 组')
 
@@ -113,7 +118,7 @@ test('注册表：镜头卡可删不给复制、批注挂回在位（P32 摘卡�
     hangBackSourceId: '',
   })
   assert.equal(shot.some(item => item.id === 'delete'), true, 'P32：镜头卡右键有删除（摘卡不动画稿）')
-  assert.equal(shot.some(item => item.id === 'duplicate'), false, '镜头卡不给复制（同 rxx 两张卡无意义）')
+  assert.equal(shot.some(item => item.id === 'copy'), false, 'B18：镜头卡不给复制（P30 先例：同 rxx 两张卡无意义）')
   assert.equal(shot.some(item => item.id === 'script-managed'), false, '「镜头卡由脚本管理」禁用提示项退役')
   assert.equal(shot.find(item => item.id === 'hangback-copy').disabled, true, '原 AI 缺失挂回置灰')
   // 通用动作仍齐：锁定/颜色/折叠
@@ -163,12 +168,16 @@ test('注册表：便签专属两动作；text 不带便签动作（任务口径
   assert.equal(text.some(item => item.id === 'delete'), true)
 })
 
-test('注册表：连线（编辑边注+删除）与空白处（新建三件套）', () => {
+test('注册表：连线（编辑边注+删除）与空白处（B18 粘贴+新建三件套）', () => {
   const edge = buildMenu({ kind: 'edge' })
   assert.deepEqual(edge.map(item => item.id), ['edit-edge-note', 'delete-edge'])
   assert.equal(edge[0].editor, true, '编辑边注走行内输入框')
-  const pane = buildMenu({ kind: 'pane' })
-  assert.deepEqual(pane.map(item => item.id), ['new-sticky', 'new-text', 'new-ai'])
+  // B18：粘贴项在空白处菜单首位，剪贴板有卡才启用
+  const empty = buildMenu({ kind: 'pane' })
+  assert.deepEqual(empty.map(item => item.id), ['paste', 'new-sticky', 'new-text', 'new-ai'])
+  assert.equal(empty.find(item => item.id === 'paste').disabled, true, '剪贴板空=粘贴置灰')
+  const ready = buildMenu({ kind: 'pane', pasteReady: true })
+  assert.equal(ready.find(item => item.id === 'paste').disabled, undefined, '剪贴板有卡=粘贴可用')
 })
 
 test('注册表：颜色标签 children=6 色板+清除', () => {
