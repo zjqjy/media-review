@@ -7,6 +7,7 @@ import { readRecents, upsertRecent } from './recents.js'
 import { Sidebar, readSidebarCollapsed, writeSidebarCollapsed } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
 import { InitWizard } from './init-wizard.jsx'
+import { applyPackTheme, clearPackTheme } from './theme.js'
 // S17-C 阶段/入口随包：纯模型层（client bundle 可 import）
 import { declaredElementKindsOf, stagesModelOf } from '../../lib/pack_stages.js'
 
@@ -90,6 +91,18 @@ export function Workbench({ active, ctx, switchToDialog }) {
     () => declaredElementKindsOf(binding, packs),
     [binding, packs],
   )
+  // S17-F 包皮肤（R0-9 优先级链「包 > 手动 > 默认」的内联段）：绑定包声明 theme 变量 → 写 html
+  // 内联样式；换绑/解绑/换项目先摘旧再上新（ref 记已写键防残留）。手动档走 data-db-theme 属性，
+  // 内联变量优先级天然高于属性覆盖集。
+  const appliedThemeVarsRef = useRef([])
+  useEffect(() => {
+    clearPackTheme(appliedThemeVarsRef.current)
+    appliedThemeVarsRef.current = []
+    if (binding?.bound !== true) return
+    const pack = (Array.isArray(packs) ? packs : []).find(item => item?.id === binding.packId)
+    if (pack === undefined || pack === null) return
+    appliedThemeVarsRef.current = applyPackTheme(pack)
+  }, [binding, packs])
   // S17-D prompt 分层的数据源：阶段资产包只随「媒体包+episode」来源注入（随包门控）；活跃阶段
   // key 供推荐/上下文用（episode 兜底：未绑但项目有 episode 的遗留场景）。
   const stagePackEnabled = stagesModel.source === 'episode'

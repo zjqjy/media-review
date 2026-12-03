@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { clampSwitchPos } from './anchor.js'
 import { Workbench } from './workbench.jsx'
+import { applyThemePreference, readThemePref, THEME_STORAGE_KEY } from './theme.js'
 
 // B7 「对话|工作台」切换胶囊可移动：位置 state（{x,y} 视口坐标）驱动 fixed left/top；
 // 无存储=缺省位置走 CSS（header 空白带水平居中，老用户无感升级），首次拖动过阈值才切固定定位。
@@ -43,6 +44,21 @@ export function StudioApp({ ctx }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // S17-F 主题应用：挂载即按偏好落 html[data-db-theme]（auto=解析宿主信号）；auto 档随宿主/
+  // 系统主题变化即时跟随（matchMedia 监听读最新存储偏好，手动切档写偏好后自然生效）。
+  useEffect(() => {
+    applyThemePreference(readThemePref())
+    if (typeof window.matchMedia !== 'function') return undefined
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => {
+      try {
+        if (window.localStorage.getItem(THEME_STORAGE_KEY) === 'auto') applyThemePreference('auto')
+      } catch { /* 无存储环境忽略 */ }
+    }
+    media.addEventListener?.('change', onChange)
+    return () => media.removeEventListener?.('change', onChange)
   }, [])
 
   // 加载时夹紧：有存储位置则按当前视口收回（只改视觉不回写，存储保持用户原始意图）
