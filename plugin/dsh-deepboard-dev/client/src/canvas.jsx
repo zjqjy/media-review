@@ -10,6 +10,7 @@ import {
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds, edgeZoneOf,
 } from './graph.js'
 import { NODE_COMPONENTS } from './nodes.jsx'
+import { PackBindingPanel, PackCardsPage } from './pack-binding.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
 import { CapabilityPalette } from './palette.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
@@ -99,7 +100,7 @@ function CanvasShortcutsPanel({ onClose }) {
   )
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -653,7 +654,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }
   }, [persist])
 
-  // 项目切换：canvasDoc 换源后整体重置节点/相机/引导态。
+  // 项目切换：canvasDoc 换源后整体重置节点/相机/引导态；S17-B 绑定 UI 收起态同步复位。
   useEffect(() => {
     applyNodes(initial.nodes)
     applyEdges(initial.edges)
@@ -662,6 +663,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     guideDismissedRef.current = initial.guideDismissed === true
     setGuideDismissed(initial.guideDismissed === true)
     rf.setViewport({ x: initial.camera.x, y: initial.camera.y, zoom: initial.camera.zoom })
+    setPackPageDismissed(false)
+    setPackPanelOpen(false)
   }, [applyNodes, applyEdges, initial, rf])
 
   // 新建 AI 卡：flowPosition 传入时落指定画布坐标（右键空白处菜单），缺省落视口中心（工具条按钮）。
@@ -695,6 +698,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   //（.canvas-packs 新放包目录后点开即现，不必刷新页面）；读取失败保持空清单（卡 chips 回退 id 显示）。
   const [packs, setPacks] = useState([])
   const [paletteOpen, setPaletteOpen] = useState(false)
+  // ── S17-B 工作流包绑定 UI：空态绑定页（R0-6）会话内收起记忆 + 工具条「工作流包」面板开合。
+  // 项目切换时收起态复位（换项目重新面对绑定选择）。binding 本体在 Workbench（侧栏 C 步也要用）。
+  const [packPanelOpen, setPackPanelOpen] = useState(false)
+  const [packPageDismissed, setPackPageDismissed] = useState(false)
   useEffect(() => {
     let alive = true
     fetchPacks(cwd ?? undefined)
@@ -2251,6 +2258,18 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="#26272c" />
           <Controls showInteractive={false} />
         </ReactFlow>
+        {/* S17-B 空态绑定页（R0-6）：未绑定 + 画布无卡 → 包卡片陈列铺满画布区，点一下即绑；
+            「先用裸画布」收起（会话内记忆，工具条「工作流包」随时可回）。
+            binding 由 Workbench 解析下发（null=解析中不闪页）。 */}
+        {binding !== null && binding.bound === false && nodes.length === 0 && packPageDismissed === false ? (
+          <PackCardsPage
+            packs={packs}
+            binding={binding}
+            busy={bindingBusy}
+            onPick={pack => { onBindPack?.(pack.id).catch(() => notify('绑定失败，请重试')) }}
+            onDismiss={() => setPackPageDismissed(true)}
+          />
+        ) : null}
       </CanvasContext.Provider>
       <div className="canvas-toolbar">
         <button type="button" onClick={() => addAiNode()}>+ AI 处理器</button>
@@ -2287,6 +2306,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           title="能力包与技能清单：选中一张 AI 卡后可挂载"
           onClick={() => setPaletteOpen(value => !value)}
         >🧩 能力</button>
+        {/* S17-B 工作流包面板：当前绑定态 + 绑定/换绑/解绑入口（换绑只动三件事，卡片原地保留） */}
+        <button
+          type="button"
+          className="canvas-pack-toggle"
+          title="工作流包：绑定/换绑/解绑（决定侧栏阶段、新建入口与 AI 剧本）"
+          onClick={() => setPackPanelOpen(value => !value)}
+        >📦 工作流包</button>
         {/* N3 键位说明：? 键或本按钮弹出浮层（键位表=canvas_keys.js 单一来源） */}
         <button
           type="button"
@@ -2316,6 +2342,17 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onAttachPack={id => attachCapability(selectedAi.id, 'pack', id)}
           onAttachSkill={id => attachCapability(selectedAi.id, 'skill', id)}
           onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
+      {/* S17-B 工作流包面板：当前绑定态 + 全量包清单（绑定/换绑/解绑） */}
+      {packPanelOpen ? (
+        <PackBindingPanel
+          packs={packs}
+          binding={binding}
+          busy={bindingBusy}
+          onPick={pack => { onBindPack?.(pack.id).catch(() => notify('绑定失败，请重试')) }}
+          onUnbind={() => { onUnbindPack?.().catch(() => notify('解绑失败，请重试')) }}
+          onClose={() => setPackPanelOpen(false)}
         />
       ) : null}
       {/* S15-B 更新浮条：私有源有新版时提醒（关闭=本次会话不再提示；更新动作在插件面板确认） */}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchCanvas, fetchEpisode, postStageAdvance } from './api.js'
+import { deletePackBinding, fetchCanvas, fetchEpisode, fetchPackBinding, postStageAdvance, putPackBinding } from './api.js'
 import { readRecents, upsertRecent } from './recents.js'
 import { Sidebar, readSidebarCollapsed, writeSidebarCollapsed } from './sidebar.jsx'
 import { CanvasStage } from './canvas.jsx'
@@ -14,6 +14,11 @@ export function Workbench({ active, ctx, switchToDialog }) {
   const [recents, setRecents] = useState(readRecents)
   const [wizardOpen, setWizardOpen] = useState(false)
   const draggingRef = useRef(false)
+  // ── S17-B 工作流包绑定（R0-1/R0-2）：null=未绑定裸画布 / {bound,packId,...}=已绑定。
+  // 随项目打开解析一次（host GET 自带 R0-7 存量认领落盘），绑定/换绑/解绑后本地直改不等轮询
+  //（绑定没有轮询——它只被显式端点改变，R0-2 口径）。
+  const [binding, setBinding] = useState(null)
+  const [bindingBusy, setBindingBusy] = useState(false)
   // B6 整栏折叠：侧栏整体可收起（收成细条，点一下展开），选择记忆在本地
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   // S17-A 性能快赢（B21）：episode 变更检测——2s 轮询拿回的 episode 是全新 JSON 对象，旧口径
@@ -39,11 +44,19 @@ export function Workbench({ active, ctx, switchToDialog }) {
     })
   }, [])
 
+  // reload：episode + canvas + 绑定三路并拉。S17-B 起 episode 404 不再当错误——裸目录（无
+  // .studio）是合法态（R0-6 新项目默认裸画布）：episode 留 null，画布（host 对缺文件回默认空
+  // 画布）与绑定照常加载；只有非 404 的真错误才进向导页。
   const reload = useCallback((cwd = projectCwd) => {
     setEpisodeError(null)
     setCanvasError(null)
-    fetchEpisode(cwd ?? undefined).then(data => applyEpisode(data)).catch(error => setEpisodeError(error.message))
+    fetchEpisode(cwd ?? undefined).then(data => applyEpisode(data)).catch(error => {
+      if (error?.notFound === true) applyEpisode(null) // 裸目录：episode 缺省合法
+      else setEpisodeError(error.message)
+    })
     fetchCanvas(cwd ?? undefined).then(data => setCanvasDoc(data)).catch(error => setCanvasError(error.message))
+    // 绑定解析失败静默回裸画布（绑定是增强态，不该阻断画布打开；重开项目/操作面板会重试）
+    fetchPackBinding(cwd ?? undefined).then(next => setBinding(next)).catch(() => setBinding({ bound: false, corrupt: false }))
   }, [applyEpisode, projectCwd])
 
   useEffect(() => { reload() }, [reload])
@@ -80,6 +93,27 @@ export function Workbench({ active, ctx, switchToDialog }) {
     return () => clearInterval(timer)
   }, [active, applyEpisode, projectCwd])
 
+  // ── S17-B 绑定动作（工具条面板/空态页入口）：PUT 绑定换绑 / DELETE 解绑，成功后本地直改
+  // binding state（不轮询）。busy 闸防双击双写。
+  const bindPack = useCallback(async packId => {
+    if (bindingBusy === true) return
+    setBindingBusy(true)
+    try {
+      setBinding(await putPackBinding(projectCwd ?? undefined, packId))
+    } finally {
+      setBindingBusy(false)
+    }
+  }, [bindingBusy, projectCwd])
+  const unbindPack = useCallback(async () => {
+    if (bindingBusy === true) return
+    setBindingBusy(true)
+    try {
+      setBinding(await deletePackBinding(projectCwd ?? undefined))
+    } finally {
+      setBindingBusy(false)
+    }
+  }, [bindingBusy, projectCwd])
+
   const openProject = useCallback(async cwd => {
     try {
       const data = await fetchEpisode(cwd)
@@ -89,7 +123,19 @@ export function Workbench({ active, ctx, switchToDialog }) {
       reload(cwd)
       return { ok: true }
     } catch (error) {
-      return error?.notFound === true ? { ok: false, missing: true } : { ok: false }
+      if (error?.notFound !== true) return { ok: false }
+      // S17-B 裸目录放行：episode 404 但目录存在（canvas 可读）= 未初始化的合法裸画布项目
+      //（R0-6）。目录真不存在时 canvas 也 404 → 维持原 missing 置灰口径。
+      try {
+        await fetchCanvas(cwd)
+      } catch (canvasError) {
+        return canvasError?.notFound === true ? { ok: false, missing: true } : { ok: false }
+      }
+      setRecents(upsertRecent({ cwd, title: '' }))
+      setProjectCwd(cwd)
+      setWizardOpen(false)
+      reload(cwd)
+      return { ok: true }
     }
   }, [reload])
 
@@ -150,6 +196,10 @@ export function Workbench({ active, ctx, switchToDialog }) {
               onImported={syncRecentTitle}
               switchToDialog={switchToDialog}
               active={active}
+              binding={binding}
+              bindingBusy={bindingBusy}
+              onBindPack={bindPack}
+              onUnbindPack={unbindPack}
             />
           )}
       </main>

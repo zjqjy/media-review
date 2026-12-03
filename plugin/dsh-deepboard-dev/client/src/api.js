@@ -15,6 +15,35 @@ export async function fetchPacks(cwd) {
   return body
 }
 
+// ── S17-B 工作流包绑定：GET 解析（含存量认领落盘）/PUT 绑定换绑/DELETE 解绑（删文件=裸画布）──
+// binding 形状：{bound:true, packId, boundAt, source:'file'|'migrated'} | {bound:false, corrupt:bool}
+export async function fetchPackBinding(cwd) {
+  const url = cwd ? `/deepboard-dev/api/pack-binding?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/pack-binding'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包绑定读取失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
+export async function putPackBinding(cwd, packId) {
+  const res = await fetch('/deepboard-dev/api/pack-binding', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), packId }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包绑定失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
+export async function deletePackBinding(cwd) {
+  const url = cwd ? `/deepboard-dev/api/pack-binding?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/pack-binding'
+  const res = await fetch(url, { method: 'DELETE' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包解绑失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
 export async function fetchEpisode(cwd) {
   const url = cwd ? `/deepboard-dev/api/episode?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/episode'
   const res = await fetch(url)
@@ -31,7 +60,12 @@ export async function fetchCanvas(cwd) {
   const url = cwd ? `/deepboard-dev/api/canvas?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/canvas'
   const res = await fetch(url)
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `canvas 读取失败（HTTP ${res.status}）`)
+  if (!res.ok) {
+    // S17-B：notFound（目录不存在 404）供 openProject 区分「裸目录=合法」与「目录不存在」
+    const error = new Error(body.error ?? `canvas 读取失败（HTTP ${res.status}）`)
+    error.notFound = res.status === 404
+    throw error
+  }
   return body
 }
 
