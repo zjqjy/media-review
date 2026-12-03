@@ -5,13 +5,14 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + dsh-studio：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S17 🆕 立项完成（工作流包模型：R0 九问+头脑风暴四难点+六子拆分已落盘，S17-A 待执行；重档讨论 20261203）**——包 manifest 四件套（stages/elements/capabilities/playbook）/项目级绑定 `.deepboard/pack.json`（单包互斥可换绑）/阶段元素随包/媒体自身包化=核心瘦身/皮肤三层（R0-9）/prompt 分层（B20 并入）∥ S16 🔄 开发全完成→HVR 验收中（A~E 已入库，hvr 第 1 条机器侧预验 394/394；第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.1**（P41/P41b 全隔离可并启）∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1** 已发官方 npm，含 B19 IME 修复）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S17 🔄 开发中（A 已完成入库 1e6bdd4 @0.3.18-dev.2 已发私有源；下一步 S17-B 项目级绑定；deep 20261203）**——包 manifest 四件套（stages/elements/capabilities/playbook）/项目级绑定 `.deepboard/pack.json`（单包互斥可换绑）/阶段元素随包/媒体自身包化=核心瘦身/皮肤三层（R0-9）/prompt 分层（B20 并入）∥ S16 🔄 开发全完成→HVR 验收中（A~E 已入库，hvr 第 1 条机器侧预验 394/394；第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.2**（P41/P41b 全隔离可并启）∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1** 已发官方 npm，含 B19 IME 修复）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-12-03
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S17-A 性能快赢+包 manifest v2**（工作流包模型首步，plan 见 features/S17-workflow-pack-model/）→ 依赖链 A→B→C/D→E/F
-2. S16 收官：hvr.md 第 2~6 条用户走查 → /em verify s16
+1. **S17-B 项目级绑定+换绑**（`.deepboard/pack.json` 读写+一次性迁移+裸画布空态页；plan 见 features/S17-workflow-pack-model/）→ 依赖链 B→C/D→E/F
+2. S17-A 用户侧验证：更新插件到 0.3.18-dev.2 后大画布体感（150+ 卡轮询不整树刷）+ 声明包样例（docs/PACK-MANIFEST.zh.md 示例放 `.canvas-packs/` 即识别）
+3. S16 收官：hvr.md 第 2~6 条用户走查 → /em verify s16
 1. **S16-A 卡种注册表接缝+client 跨插件 spike**（S24 ⑧.3 首件事）→ `/em verify s16-a`；依赖链 A→B/C/D→E 见 `features/S16-canvas-core-p1/plan.md`（方案依据 S24 报告，在 EM 仓库账本）
 2. bug 队列 B3/B4/B5（容器重命名/缩放单轴/划选批注）在正式分支走「统一修」
 3. S14/S15 em verify 补账；S10 收官合并 main；S7/S6 尾巴待用户
