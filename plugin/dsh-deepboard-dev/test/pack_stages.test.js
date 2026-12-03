@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { advanceStageStates, declaredElementKindsOf, initialStageStatesOf, stagesModelOf } from '../lib/pack_stages.js'
+import { advanceStageStates, boundPlaybookOf, declaredElementKindsOf, initialStageStatesOf, stagesModelOf } from '../lib/pack_stages.js'
 import { MEDIA_PACK_ID } from '../lib/pack_manifest.js'
 import { MEDIA_STAGES } from '../lib/stage_packs.js'
 import { bindingFileOf, stageStateFileOf } from '../lib/pack_binding.js'
@@ -83,6 +83,25 @@ test('declaredElementKindsOf：未绑=空集；绑包=elements kind 集合（裸
   assert.deepEqual([...em].sort(), ['em_project', 'em_step'])
   const bare = declaredElementKindsOf({ bound: true, packId: 'project:bare-str' }, [{ id: 'project:bare-str', elements: ['asset', 42, { kind: '  ' }] }])
   assert.deepEqual([...bare], ['asset'], '裸字符串认、非对象/空 kind 跳')
+})
+
+// ── S17-D 绑定包剧本（playbook）解析 ──
+
+test('boundPlaybookOf：skill/inline 两形态透传 + packName；未绑/未声明/空壳一律 null（宁缺勿错）', () => {
+  const withSkill = boundPlaybookOf({ bound: true, packId: 'project:lite' }, [
+    { id: 'project:lite', name: '轻流程', playbook: { skill: 'em' } },
+  ])
+  assert.deepEqual(withSkill, { playbook: { skill: 'em' }, packName: '轻流程' })
+  const withInline = boundPlaybookOf({ bound: true, packId: 'project:lite' }, [
+    { id: 'project:lite', name: '  ', playbook: { inline: '第一步' } },
+  ])
+  assert.deepEqual(withInline, { playbook: { inline: '第一步' }, packName: 'project:lite' }, 'name 空回退 packId')
+  assert.equal(boundPlaybookOf(null, PACKS), null, '未绑')
+  assert.equal(boundPlaybookOf({ bound: false }, PACKS), null)
+  assert.equal(boundPlaybookOf({ bound: true, packId: 'project:none' }, PACKS), null, '包不存在')
+  assert.equal(boundPlaybookOf({ bound: true, packId: 'official:em' }, PACKS), null, '包未声明 playbook')
+  assert.equal(boundPlaybookOf({ bound: true, packId: 'project:empty' }, [{ id: 'project:empty', name: 'x', playbook: { skill: '  ', inline: '' } }]), null, '空壳 playbook')
+  assert.equal(boundPlaybookOf({ bound: true, packId: 'project:bad' }, [{ id: 'project:bad', playbook: 'skill 字符串坏形' }]), null, '非对象 playbook')
 })
 
 // ── 官方包声明完整性（listPacks 出口） ──

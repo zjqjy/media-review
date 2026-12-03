@@ -67,6 +67,17 @@ test('工具注册：studio_get_canvas 同款双保险（何时该用写在描�
   assert.match(definition.parameters.properties.focus.description, /邻域/)
 })
 
+test('studio_get_episode：响应带 stagePack 全文（S17-D prompt 指路行的自取契约）', async t => {
+  const { dir, captured } = await setup(t)
+  const value = await captured['studio_get_episode'].execute({}, { signal: signal() })
+  assert.equal(value.stage, 'cards', '活跃阶段=分镜')
+  assert.equal(value.stagePack.name, '分镜（镜头设计）', 'stagePack 取活跃阶段对应包')
+  assert.ok(typeof value.stagePack.desc === 'string' && value.stagePack.desc !== '', '阶段说明在（prompt 只发首句指路，全文在这自取）')
+  assert.ok(typeof value.stagePack.artifactSpec === 'string' && value.stagePack.artifactSpec !== '', '产物规范在')
+  assert.ok(value.stagePack.name !== '通用', '活跃阶段命中专用包而非通用包')
+  void dir
+})
+
 test('工具注册降级：无 ctx.inject 时走 ctx.tools 直注', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-deepboard-dev-tools-fb-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -110,7 +121,7 @@ test('studio_get_canvas：工具执行与端点同源（全图关键行+渲染�
 test('studio_get_episode：返回结构与渲染文本含关键字段', async t => {
   const { captured } = await setup(t)
   const value = await captured['studio_get_episode'].execute({}, { signal: signal() })
-  assert.deepEqual(Object.keys(value).sort(), ['artifacts', 'cards', 'pendingAnnotations', 'rows', 'stage', 'title'])
+  assert.deepEqual(Object.keys(value).sort(), ['artifacts', 'cards', 'pendingAnnotations', 'rows', 'stage', 'stagePack', 'title'])
   assert.deepEqual(value.artifacts, [], '无产物时 artifacts 为空数组')
   assert.equal(value.title, '测试一期')
   assert.equal(value.stage, 'cards')

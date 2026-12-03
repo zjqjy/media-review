@@ -1,7 +1,5 @@
 // 会话桥与发 AI 组装：判定当前会话、prompt 队列直通、卡片/AI 元素的 prompt 模板。判定与 retain 语义照抄 synapse。
 import { fetchFileText } from './api.js'
-// S16-E 阶段推荐：匹配纯函数在 lib/stage_packs.js（零 node 依赖，client bundle 可 import）
-import { recommendedPacksOf } from '../../lib/stage_packs.js'
 
 const SESSION_SOURCE = 'dsh-deepboard-dev'
 export const NO_SESSION = '发送失败：没有正在打开的会话'
@@ -213,23 +211,15 @@ function withProjectCwd(text, projectCwd) {
   return typeof projectCwd === 'string' && projectCwd !== '' ? `${body}\n项目目录：${projectCwd}` : body
 }
 
-// ── B14 阶段边界（软约束）：处理请求注入「当前活跃阶段=X，产出不越过该阶段」──
-// 数据源=阶段资产包（包名即活跃阶段中文名，通用包=无匹配活跃阶段）。与 host 硬门禁
+// ── B14 阶段边界（软约束）→ S17-D/R0-8 压缩成单行：当前活跃阶段+不越阶要求。与 host 硬门禁
 //（write_card 非 cards 阶段直接拒绝）配套：prompt 层先讲清边界，host 层兜底拒绝。
 export function stageBoundarySectionOf(stagePack) {
   const name = typeof stagePack?.name === 'string' && stagePack.name.trim() !== '' ? stagePack.name.trim() : ''
   if (name === '') return ''
-  const isGeneric = name === '通用'
-  const lines = [`【阶段边界】当前活跃阶段：${name}。`]
-  if (isGeneric) {
-    lines.push('产出不越过当前所处工作阶段：先完成当前阶段的产物；需要下一阶段产物时，提示用户在侧栏「阶段」列表点「进入下一阶段」，不要自行越阶产出。')
-  } else {
-    lines.push(`产出不越过该阶段：本轮只产出「${name}」阶段及更早阶段的产物；需要下一阶段产物时，提示用户在侧栏「阶段」列表点「进入下一阶段」，不要自行越阶产出（例如写画面设计卡请先确认已推进到分镜阶段）。`)
-  }
-  return lines.join('')
+  return `【阶段边界】当前活跃阶段：${name}。产出不越过该阶段（只产出该阶段及更早阶段的产物）；需要下一阶段产物时，提示用户在侧栏「阶段」列表点「进入下一阶段」，不要自行越阶产出。`
 }
 
-export function buildCardPrompt({ episode, row, card, annotations, projectCwd, stagePack = null }) {
+export function buildCardPrompt({ episode, row, card, annotations, projectCwd, stagePack = null, playbook = null, playbookName = '' }) {
   const template = typeof episode?.promptTemplate === 'string' && episode.promptTemplate.trim() !== ''
     ? episode.promptTemplate
     : FALLBACK_TEMPLATE
@@ -243,7 +233,10 @@ export function buildCardPrompt({ episode, row, card, annotations, projectCwd, s
     .replaceAll('{annotations}', annotations.map(formatAnnotation).join('\n'))
     .replaceAll('{cwd}', projectDir)
   text += `\n请用 studio_write_card 工具回写 ${no} 的画面设计`
-  // B14 阶段边界：与 AI 卡路径同源注入（通用包=无匹配包时也注入通用边界话术）
+  // S17-D 剧本注入（镜头卡发起同享）：绑包项目剧本为最高优先级段（全量，不压缩）
+  const playbookSection = playbookSectionOf(playbook, playbookName)
+  if (playbookSection !== '') text = `${playbookSection}\n\n${text}`
+  // B14 阶段边界：与 AI 卡路径同源注入（S17-D 起单行压缩版）
   const boundary = stageBoundarySectionOf(stagePack)
   if (boundary !== '') text += `\n${boundary}`
   return withProjectCwd(text, projectCwd)
@@ -528,26 +521,48 @@ export function buildGraphCard({ nodeId, nodes, edges, perInput = [], artifacts 
   return lines.join('\n')
 }
 
-// ── S12-R0-3 阶段资产包段：【阶段资产包 · <阶段名>】（替代旧 stageMode 二判断硬编码尾部）──
-// 包数据来自 lib/stage_packs.js（canvas.jsx 按 episode.stages 活跃阶段取包传入），本函数只负责渲染；
-// B2 瘦身：每轮包裹只注入操作必需的三段（阶段说明/产物规范/常见歧义），术语表/该连的图是教学材料
-// 不再随包发送（包数据仍保留五件套，需要时恢复渲染即可）。意图优先原则保留在段尾（B2 压缩篇幅）：
-// 用户指令或本路要求已明确任务时以用户意图为准；顺手指路 studio_get_canvas（S12-R0-2 查询工具）。
+// ── S12-R0-3 阶段资产包段 → S17-D/R0-8 压缩成指路行（B20：资产包退出 prompt 常驻位）──
+// 发送只带两行：阶段名+阶段说明首句（保持阶段语境）+ 指路（产物规范/常见歧义全文用
+// studio_get_episode 自取——host 已在响应里带 stagePack 字段，指路是真实可用的契约）。
+// 意图优先原则压缩进括号行。B2 砍过的术语表/该连的图维持不进包裹。
 function stagePackSectionOf(stagePack) {
   if (stagePack === null || stagePack === undefined || typeof stagePack !== 'object') return ''
   const name = typeof stagePack.name === 'string' && stagePack.name.trim() !== '' ? stagePack.name.trim() : '通用'
-  const lines = [`【阶段资产包 · ${name}】`]
-  const FIELDS = [
-    ['desc', '阶段说明'],
-    ['artifactSpec', '产物规范'],
-    ['pitfalls', '常见歧义'],
-  ]
-  for (const [key, label] of FIELDS) {
-    const value = typeof stagePack[key] === 'string' ? stagePack[key].trim() : ''
-    if (value !== '') lines.push(`${label}：${value}`)
-  }
-  lines.push('意图优先：用户指令或本路要求已明确任务时，以其为准；本包只是阶段规矩。画布全貌/产物上游链/之前轮次用 studio_get_canvas 查询，勿凭记忆猜。')
+  const desc = typeof stagePack.desc === 'string' ? stagePack.desc.trim() : ''
+  // 首句=第一个句号前（无句号取前 60 字），保持阶段语境又不整段搬运
+  const dot = desc.indexOf('。')
+  const firstSentence = dot > 0 ? desc.slice(0, dot + 1) : (desc.length > 60 ? `${desc.slice(0, 59)}…` : desc)
+  const lines = [`【阶段资产包 · ${name}】${firstSentence !== '' ? firstSentence : '（阶段说明见 studio_get_episode 的 stagePack 字段）'}`]
+  lines.push('（产物规范/常见歧义全文用 studio_get_episode 查询 stagePack 字段；意图优先：用户指令或本路要求已明确任务时以其为准）')
   return lines.join('\n')
+}
+
+// ── S17-D 工作流剧本段（playbook，最高优先级段）：绑包项目 AI 发起时注入 prompt 最顶 ──
+// {skill}=引用现成技能（优先形态，AI 按技能流程执行）；{inline}=内联剧本原文。
+// 剧本是工作流定义而非上下文——任何形态都全量进发送（R0-3/R0-8：剧本不压缩）。
+export function playbookSectionOf(playbook, packName = '') {
+  if (playbook === null || playbook === undefined || typeof playbook !== 'object') return ''
+  const title = typeof packName === 'string' && packName.trim() !== '' ? packName.trim() : '工作流包'
+  const skill = typeof playbook.skill === 'string' ? playbook.skill.trim() : ''
+  const inline = typeof playbook.inline === 'string' ? playbook.inline.trim() : ''
+  if (skill !== '') {
+    return `【工作流剧本 · ${title}】处理本任务时优先按技能 ${skill} 的流程执行——该技能是本项目绑定工作流包声明的推进剧本；技能不可用时如实说明并按通用方式完成，不要自创流程。`
+  }
+  if (inline !== '') {
+    return `【工作流剧本 · ${title}】处理本任务时按以下剧本执行（项目绑定工作流包声明）：\n${inline}`
+  }
+  return ''
+}
+
+// S17-D/R0-8 图卡压缩：全貌→两行（首行=链上位置、末行=其余节点统计+指路）。中间的每路输入
+// 明细与结构化路径的【输入N】块重复（扁平路径素材行也带 kind+标题），发送不再重复搬运；
+// 全貌视角由输入全貌浮层与 studio_get_canvas 承担。
+function graphCardCompactOf(graphCard) {
+  if (typeof graphCard !== 'string' || graphCard === '') return ''
+  const lines = graphCard.split('\n').filter(line => line.trim() !== '')
+  if (lines.length === 0) return ''
+  if (lines.length === 1) return lines[0]
+  return `${lines[0]}\n${lines[lines.length - 1]}`
 }
 
 // S16-D 能力挂载注入行：挂载技能（【技能】可用技能）+ 能力包（【能力包】名称：描述）各一行，
@@ -569,44 +584,34 @@ function capabilityLinesOf(attachedSkills, attachedPacks) {
   return lines
 }
 
-// ── S16-E 阶段推荐注入行：当前活跃阶段命中能力包 recommendStages → 每包一行【阶段推荐】──
-// 位置=【阶段资产包】段之后（stagePackSectionOf 的调用处追加）。已挂载的推荐包行内不带引导
-//（挂载事实由【能力包】行承担，不重复）；未挂载的附「去 🧩 能力面板挂载」引导行。
-// 匹配复用 recommendedPacksOf（lib/stage_packs.js）；无名坏项跳过；空命中/无活跃阶段零行。
-function stageRecommendLinesOf(packs, activeStage, attachedPacks) {
-  const mountedIds = new Set((Array.isArray(attachedPacks) ? attachedPacks : [])
-    .map(pack => (pack !== null && typeof pack === 'object' && typeof pack.id === 'string') ? pack.id : ''))
-  return recommendedPacksOf(packs, activeStage)
-    .filter(pack => typeof pack.name === 'string' && pack.name.trim() !== '')
-    .map(pack => {
-      const desc = typeof pack.description === 'string' && pack.description.trim() !== '' ? pack.description.trim() : ''
-      const mounted = mountedIds.has(pack.id)
-      return `【阶段推荐】当前阶段建议使用能力包 ${pack.name.trim()}${desc !== '' ? `（${desc}）` : ''}${
-        mounted ? '' : '——尚未挂载，可在画布工具条「🧩 能力」面板挂载到 AI 卡'}`
-    })
-}
+// ── S17-D/R0-8：【阶段推荐】行退出 prompt（S16-E 的组包提示行退役）——推荐回归视觉层
+//（palette ⭐ 徽章，recommendedPacksOf 仍在 lib/stage_packs.js 供 palette 使用）。
+// prompt 里推荐行对 AI 无行动价值、对人是预览噪音，B20 点名瘦身对象。
 
-// 组装 AI 卡 prompt。两条素材通道：
+// 组装 AI 卡 prompt（S17-D/R0-8 分层新契约）。两条素材通道：
 // - wires（结构化，C1.4 边注）：每路 { kind, title, body, note } → 【输入N · 类型 · 标题 · 本路要求:xxx】块；
 // - materials（扁平行，旧口径）：兼容镜头卡等无连线路径与既有测试。
-// N1 图卡段：graphCard 非空时注入（结构化路径在【总要求】前，扁平路径在指令前）——发送前现拉的画布邻域。
-// S12-R0-3 阶段资产包：stagePack（lib/stage_packs.js 取包）非空时在阶段指令尾部位置注入
-// 【阶段资产包】段——不再硬编码任务类型，未传包不生成该段。
+// 分层口径（B20 验收）：必需层（剧本/总要求/技能/输入块/回写定位）永远全量；
+// 上下文层压缩——图卡=链上位置+统计两行（明细在输入块里不重复）、阶段资产包=两行指路
+//（全文 studio_get_episode 的 stagePack 自取）、阶段边界=单行、【阶段推荐】行整体退出
+// prompt（视觉推荐在 palette ⭐ 徽章）；既有产物维持 recent-5+指路。
+// S17-D 剧本注入：playbook（绑定包声明）为最高优先级段，置于最顶（全量不压缩）。
 // S16-D 能力挂载：attachedSkills/attachedPacks（assembleAiNode 反查清单后的 {id,hint}/{name,description}）
 // 在技能段之后注入【技能】/【能力包】行，让 AI 知道卡上挂着什么能力。
-// S16-E 阶段推荐：allPacks（能力包全量清单，含 recommendStages 声明）+ activeStage（当前活跃阶段 key）
-// 命中推荐包时在【阶段资产包】段之后追加【阶段推荐】行——已挂载的直说，未挂载的引导去 🧩 能力面板。
 export function buildAiNodePrompt({
   instruction, materials = [], wires = [], skipped, projectCwd, skill, stagePack = null, sourceNodeId = '', artifacts = [], graphCard = '',
-  attachedPacks = [], attachedSkills = [], allPacks = [], activeStage = '',
+  attachedPacks = [], attachedSkills = [], playbook = null, playbookName = '',
 }) {
   const structured = Array.isArray(wires) && wires.length > 0
   const capLines = capabilityLinesOf(attachedSkills, attachedPacks)
+  const playbookSection = playbookSectionOf(playbook, playbookName)
+  const graphSection = graphCardCompactOf(graphCard)
   let text
   if (structured) {
-    // 结构化口径：【图卡】+【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
+    // 结构化口径：【剧本】+【图卡·压缩】+【总要求】+ 每路输入块；无本路要求的路不写「本路要求」小节。
     const sections = []
-    if (graphCard !== '') sections.push(graphCard)
+    if (playbookSection !== '') sections.push(playbookSection)
+    if (graphSection !== '') sections.push(graphSection)
     if (instruction !== '') sections.push(`【总要求】${instruction}`)
     if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
       sections.push(typeof skill.hint === 'string' && skill.hint !== ''
@@ -624,8 +629,9 @@ export function buildAiNodePrompt({
     text = sections.join('\n\n')
   } else {
     const list = materials.map((item, index) => `${index + 1}. ${item}`)
-    // N1 图卡段：扁平路径（无结构化连线）同样注入，置于指令文本之前
-    text = graphCard !== '' ? `${graphCard}\n\n${instruction}` : instruction
+    // 剧本最高优先级段在最顶；图卡压缩段在指令文本之前（扁平路径同口径）
+    text = playbookSection !== '' ? `${playbookSection}\n\n${instruction}` : instruction
+    if (graphSection !== '') text = `${graphSection}\n\n${text}`
     if (skill !== null && skill !== undefined && typeof skill.id === 'string' && skill.id !== '') {
       text += typeof skill.hint === 'string' && skill.hint !== ''
         ? `\n【技能指令】处理本任务时使用技能 ${skill.id}：${skill.hint}`
@@ -637,16 +643,12 @@ export function buildAiNodePrompt({
       if (skipped > 0) text += '\n（未知节点已略过）'
     }
   }
-  // S12-R0-3 阶段资产包：注入当前活跃阶段的「本阶段规矩」（替代旧 stageMode 二判断硬编码尾部）——
-  // 位置=阶段指令尾部（素材/技能段之后、【回写定位】之前）；任务类型不再硬编码，意图优先文案在段尾。
+  // S12-R0-3 阶段资产包 → S17-D 两行指路版（全文 studio_get_episode 自取）；未传包不生成该段。
   const stagePackSection = stagePackSectionOf(stagePack)
   if (stagePackSection !== '') text += `\n\n${stagePackSection}`
   // B14 阶段边界（软约束）：产出不越过当前活跃阶段——host write_card 硬门禁的 prompt 层前哨
   const boundary = stageBoundarySectionOf(stagePack)
   if (boundary !== '') text += `\n\n${boundary}`
-  // S16-E 阶段推荐：紧跟资产包段追加【阶段推荐】行（每命中包一行；已挂载不带引导、【能力包】行不重复）
-  const stageRecLines = stageRecommendLinesOf(allPacks, activeStage, attachedPacks)
-  if (stageRecLines.length > 0) text += `\n\n${stageRecLines.join('\n')}`
   if (sourceNodeId !== '') {
     text += `\n【回写定位】本轮处理发起自画布元素 ${sourceNodeId}：调用 studio_write_card / studio_write_artifact 时传 sourceNodeId="${sourceNodeId}"，产物会自动连线到发起元素。`
   }

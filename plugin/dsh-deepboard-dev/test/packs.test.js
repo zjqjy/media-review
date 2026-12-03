@@ -281,7 +281,10 @@ test('recommendedPacksOf：阶段命中返回该包；无阶段/未声明/包外
   assert.deepEqual(recommendedPacksOf('nope', 'research'), [])
 })
 
-test('buildAiNodePrompt：阶段推荐注入——命中未挂载带引导行；不命中/无阶段零注入', () => {
+// ── S17-D/R0-8：【阶段推荐】行退出 prompt（B20 点名瘦身对象）——推荐回归 palette ⭐ 视觉层
+//（recommendedPacksOf 匹配函数仍在 lib/stage_packs.js 供 palette 使用，其单测见上）。
+
+test('buildAiNodePrompt：阶段推荐行退出 prompt——recommendStages 命中也不再注入（S16-E 退役）', () => {
   const packs = [
     { id: 'official:media', name: '媒体能力包', description: '自媒体全流程', recommendStages: ['research', 'cards'] },
     { id: 'official:em', name: 'EM 能力包', description: 'EM 项目账本只读映射', recommendStages: [] },
@@ -290,40 +293,19 @@ test('buildAiNodePrompt：阶段推荐注入——命中未挂载带引导行；
     instruction: '找对标',
     materials: ['参考素材'],
     skipped: 0,
-    allPacks: packs,
-    activeStage: 'research',
+    stagePack: { name: '调研', desc: '调研期' },
+    attachedPacks: [],
   })
-  assert.ok(hit.includes('【阶段推荐】当前阶段建议使用能力包 媒体能力包（自媒体全流程）'), '命中推荐包出【阶段推荐】行')
-  assert.ok(hit.includes('尚未挂载'), '未挂载推荐包带「去能力面板挂载」引导')
-  assert.equal(hit.includes('EM 能力包'), false, 'EM 包空声明不推荐不注入')
-  const cardsHit = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs, activeStage: 'cards' })
-  assert.ok(cardsHit.includes('【阶段推荐】当前阶段建议使用能力包 媒体能力包'), 'cards 阶段同样命中')
-  const miss = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs, activeStage: 'outline' })
-  assert.equal(miss.includes('【阶段推荐】'), false, '未命中阶段零注入')
-  const noStage = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, allPacks: packs })
-  assert.equal(noStage.includes('【阶段推荐】'), false, '无活跃阶段零注入')
-  const noPacks = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, activeStage: 'research' })
-  assert.equal(noPacks.includes('【阶段推荐】'), false, '无包清单零注入（旧调用方缺省参数不炸）')
-})
-
-test('buildAiNodePrompt：已挂载推荐包——【阶段推荐】行不带引导且【能力包】行不重复；位置在资产包段之后', () => {
-  const packs = [
-    { id: 'official:media', name: '媒体能力包', description: '自媒体全流程', recommendStages: ['research', 'cards'] },
-  ]
-  const text = buildAiNodePrompt({
+  // 命中条件即使全给齐（挂载声明/阶段 key 曾经由 allPacks+activeStage 传入）——新契约下参数已删，
+  // 推荐行任何形态都不再出现。
+  assert.equal(hit.includes('【阶段推荐】'), false, '推荐行整体退出 prompt')
+  const mounted = buildAiNodePrompt({
     instruction: '找对标',
     wires: [{ kind: 'asset', title: '对标.png', body: 'F:/x.png' }],
     skipped: 0,
     stagePack: { name: '调研', desc: '调研期' },
-    allPacks: packs,
-    activeStage: 'research',
     attachedPacks: [{ id: 'official:media', name: '媒体能力包', description: '自媒体全流程' }],
   })
-  const stagePackIdx = text.indexOf('【阶段资产包 · 调研】')
-  const recIdx = text.indexOf('【阶段推荐】当前阶段建议使用能力包 媒体能力包（自媒体全流程）')
-  assert.ok(recIdx > 0, '命中+已挂载仍出【阶段推荐】行')
-  assert.ok(stagePackIdx > 0 && recIdx > stagePackIdx, '推荐行追加在【阶段资产包】段之后')
-  const recLineEnd = text.indexOf('\n', recIdx)
-  assert.ok(text.slice(recIdx, recLineEnd === -1 ? undefined : recLineEnd).includes('尚未挂载') === false, '已挂载行不带未挂载引导')
-  assert.equal(text.split('【能力包】媒体能力包').length - 1, 1, '【能力包】行不重复（挂载事实只此一处）')
+  assert.equal(mounted.includes('【阶段推荐】'), false, '已挂载形态同样不注入')
+  assert.equal(mounted.split('【能力包】媒体能力包').length - 1, 1, '【能力包】挂载行保留（挂载事实一处）')
 })

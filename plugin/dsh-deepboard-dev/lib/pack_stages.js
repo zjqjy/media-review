@@ -94,3 +94,18 @@ export function declaredElementKindsOf(binding = null, packs = []) {
   }
   return kinds
 }
+
+// ── S17-D 绑定包剧本（playbook）解析：AI 卡发起时注入的最高优先级段的数据源 ──
+// 返回 { playbook: {skill}|{inline}, packName } | null（未绑/包无 playbook/形状坏一律 null——
+// 剧本注入宁缺勿错）。playbook 形状在加载层已校验（lib/pack_manifest.js），这里只做宽容兜底。
+export function boundPlaybookOf(binding = null, packs = []) {
+  if (binding === null || typeof binding !== 'object' || binding.bound !== true) return null
+  const pack = (Array.isArray(packs) ? packs : []).find(item => item !== null && typeof item === 'object' && item?.id === binding.packId)
+  const playbook = pack?.playbook
+  if (playbook === null || typeof playbook !== 'object') return null
+  const skill = typeof playbook.skill === 'string' ? playbook.skill.trim() : ''
+  const inline = typeof playbook.inline === 'string' ? playbook.inline.trim() : ''
+  if (skill === '' && inline === '') return null
+  const name = typeof pack?.name === 'string' && pack.name.trim() !== '' ? pack.name.trim() : binding.packId
+  return { playbook: skill !== '' ? { skill } : { inline }, packName: name }
+}
