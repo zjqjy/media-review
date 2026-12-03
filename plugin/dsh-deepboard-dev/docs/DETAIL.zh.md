@@ -2,6 +2,14 @@
 
 ## 更新日志
 
+### v0.3.18-dev.1（2026-12-03）
+
+dev 线身份隔离 + B19 即时修：
+
+- **插件临时名与 API 全隔离（P41/P41b）**：包名/entry id/localStorage 键前缀/API 前缀（/deepboard-dev/api）全部独立，与正式线 dsh-deepboard 同一 DSH profile 可并行安装同时启用，互不串台；胶囊带「工作台·dev」橙色标识（P41c）；合并回正式线时整体摘 -dev
+- **IME 组合输入防打断（B19 即时修）**：便签/文本/AI 指令框三个编辑器从受控改非受控 ItextArea（ime.jsx，回灌闸逻辑在 ime-core.js 纯函数+4 单测）——聚焦期间 DOM 是唯一真源，外部值（store/2s 轮询回吐）不回灌，失焦才接受；根因=受控 value 在组词中途被轮询重渲染重置，IME 被强制上屏（nihao→ni好、标点被截后 compositionend 再落一次=「，，」）。体验实锤：中文组词全程不断、标点不再双写
+- **open-path 探针（P41d）**：每次「在系统中打开」记日志（路径+通道 shell/explorer），供排查资源管理器反复弹窗问题
+
 ### v0.3.17（2026-12-02）
 
 批量统一修（B17/B18 两项）：
