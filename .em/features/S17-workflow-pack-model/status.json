@@ -1,8 +1,8 @@
 {
     "feature":  "S17-workflow-pack-model",
     "grade":  "deep",
-    "stage":  "developing",
-    "substep":  "S17-E",
+    "stage":  "completed",
+    "substep":  "done",
     "discussion_id":  "20261203-workflow-pack-model",
     "created_at":  "2026-12-03",
     "phases":  {
@@ -44,6 +44,11 @@
                  {
                      "id":  "S17-F",
                      "note":  "皮肤系统已入库（d407605，0.3.18-dev.6）：style.css 25 个 --db-* 令牌（422 处替换，dark=现状逐像素锚）+ 三档 dark/light/auto（工具条🎨菜单，auto 分层探测宿主信号+系统主题实时跟随，手动档本地记忆）+ 包 theme 变量内联覆盖（优先级链 包\u003e手动\u003e默认，换绑/解绑先摘旧）+ lib/theme.js 纯层与 style.css 令牌护栏 7 单测；全套 458 绿连跑三次稳定。布局/骨架换肤明确不做（R0-9）",
+                     "at":  "2026-12-03"
+                 },
+                 {
+                     "id":  "S17-E",
+                     "note":  "媒体包化迁移+EM 包骨架已入库（8131eab，0.3.18-dev.7 已发私有源；EM 仓库 commit 独立）：lib/workflow_packs.js 工作流包声明注册表（媒体/EM 的阶段流水线+阶段规矩+目录树+初始阶段态+元素+能力+剧本+品牌+皮肤），bootstrap/stage_packs/packs 改读声明零行为变化；侧栏品牌随包（绑媒体=Studio/自媒体工作台、绑EM=EM/项目账本工作台、未绑=画布/未绑定工作流包，L2 包可用 brand 字段）；EM 账本工作流包住 embedded-project-manager/.canvas-packs/em-ledger（L2 即绑即用，真实加载器验证零 warnings）；声明面媒体文案清零；10 新测试全套 469 绿。遗留：L1 插件化（把 em_project/em_step 卡种组件搬出核心）列为后续",
                      "at":  "2026-12-03"
                  }
              ],
