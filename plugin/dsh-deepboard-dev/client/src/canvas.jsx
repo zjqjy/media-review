@@ -4,6 +4,7 @@ import {
   BaseEdge, EdgeLabelRenderer, SelectionMode, addEdge, getBezierPath, getNodesBounds, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
+import { createPollClock } from './poll-clock.js'
 import {
   hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds, edgeZoneOf,
@@ -169,8 +170,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const [nodes, setNodes] = useState(initial.nodes)
   const [edges, setEdges] = useState(initial.edges)
   const [saveError, setSaveError] = useState(null)
-  // 追加5 框选：现有 2s 轮询 tick 透传给 AI 卡迷你流（卡上不另开 2s 定时器，桥拉取自 8s 节流）
-  const [pollTick, setPollTick] = useState(0)
+  // 追加5 框选 → S17-A 改造：2s 轮询节拍从 React state（pollTick，每 2s 整树重渲染）改为
+  // pub/sub 时钟（身份恒定的 ref，不触发渲染）——迷你流/EM·kb 卡/落卡泵按需订阅，大画布
+  // 空闲轮询期零渲染开销（B21 主因之一）。时钟经 context 下发（pollClock 字段）。
+  const pollClockRef = useRef(null)
+  if (pollClockRef.current === null) pollClockRef.current = createPollClock()
+  // S17-A 轮询变更检测：最近一次真正 apply 过的 host 画布原文 JSON（只在 apply 后推进，
+  // 被输入/拖拽闸跳过的轮询不会误标「已应用」）。
+  const lastRemoteCanvasJsonRef = useRef('')
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
   // C2 本轮对话：画布发起 prompt 的时刻（sessionId -> epoch ms），抽屉按它切「本轮」
@@ -269,15 +276,22 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [cwd])
 
   // 2s canvas 轮询：host 增量合并到屏（工具产物落屏）；拖拽/输入中跳过；选区保留。
+  // S17-A 两道性能闸（B21）：
+  // ① 节拍改 pub/sub——pollClock.emit() 扇出给订阅方（迷你流/EM·kb 卡），不再 setState 整树重渲染；
+  // ② 变更检测——host 画布原文 JSON 未变（工具没写、另一端没改）直接跳过合并/重推导/apply，
+  //    不再每 2s 换一批新节点数组对象（memo 化的卡全被新引用打穿）。
   useEffect(() => {
     if (!active) return undefined
     const timer = setInterval(async () => {
-      setPollTick(tick => tick + 1) // 迷你流 reply 行的节流时钟（抽屉关着时）
+      pollClockRef.current.emit() // 节拍扇出（订阅方自行 setState，只刷消费节拍的少数卡）
       const element = document.activeElement
       if (element instanceof HTMLElement && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA')) return
       if (draggingRef.current) return
       try {
         const remote = await fetchCanvas(cwd ?? undefined)
+        const remoteJson = JSON.stringify(remote ?? null)
+        if (remoteJson === lastRemoteCanvasJsonRef.current) return // host 未变：本轮零 apply
+        lastRemoteCanvasJsonRef.current = remoteJson
         const localDoc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
         if (guideDismissedRef.current === true) localDoc.guideDismissed = true
         const derived = deriveFlow(stripDeleted(mergeCanvas(localDoc, remote)))
@@ -1041,10 +1055,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   // ── S16-C kb 知识卡感知落卡：vault 有新卡（新 propose / 刚收下的候选卡）且 origin.project
   // 命中画布 em_project 卡 → 自动建 kb_card（planNodeRightOf 落在该 EM 卡旁）+ origin 回链
-  // （origin.step 命中同项目 em_step 卡就连步骤卡，否则连项目卡）。挂在 2s 轮询链路上，30s 节流
-  // + 重入闸；画布上没有 EM 项目卡时连请求都不发（本期只做 EM 关联落卡，无命中不落防噪音）。
+  // （origin.step 命中同项目 em_step 卡就连步骤卡，否则连项目卡）。挂在轮询时钟上（S17-A：
+  // pub/sub 订阅，不再经 pollTick state 整树重渲染），30s 节流 + 重入闸；画布上没有 EM 项目卡
+  // 时连请求都不发（本期只做 EM 关联落卡，无命中不落防噪音）。
   // kb 未配置（400）/网络抖动静默跳过——检查点不动，下轮窗口重查。vault 只读：这里只读不写。
-  useEffect(() => {
+  const checkKbLandings = useCallback(() => {
     if (active === false || kbBusyRef.current === true) return
     const now = Date.now()
     if (now - kbCheckAtRef.current < KB_CHECK_INTERVAL_MS) return
@@ -1088,7 +1103,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         kbBusyRef.current = false
       }
     })()
-  }, [active, applyEdges, applyNodes, kbDismissKeyOf, notify, persist, pollTick])
+  }, [active, applyEdges, applyNodes, kbDismissKeyOf, notify, persist])
+  // 挂载即查一次（保持原 pollTick 依赖 effect 的首跑口径），此后每拍经时钟扇入
+  useEffect(() => {
+    checkKbLandings()
+    return pollClockRef.current.subscribe(checkKbLandings)
+  }, [checkKbLandings])
 
   // ── S11/M3 右键菜单动作的取数小件 ──
 
@@ -1478,11 +1498,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }).catch(error => { notify(error?.message ?? '发送失败'); throw error })
   }, [ctx, lastCanvasPromptAt, notify])
 
-  // B1 回复落画布：2s tick 扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条 assistant
-  // 消息 = 最终回复，POST /deepboard-dev/api/push-reply 落成文本产物卡（host 写盘+连线发起卡，2s 轮询自动并屏）。
+  // B1 回复落画布：轮询时钟每拍扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条
+  // assistant 消息 = 最终回复，POST /deepboard-dev/api/push-reply 落成文本产物卡（host 写盘+
+  // 连线发起卡，2s 轮询自动并屏）。S17-A：泵挂 poll-clock 订阅（不再经 pollTick state 整树重渲染）。
   // 防早推双保险：snapshot.running 与 readConversation().running 任一为 true 都继续等；本轮还没有
   // assistant 消息=运行未起或仍在跑，同样留待下轮 tick。会话失效（重启/删除）则放弃该条 pending。
-  useEffect(() => {
+  const pumpReplyPush = useCallback(() => {
     if (pendingReplyPushRef.current.size === 0 || replyPushBusyRef.current === true) return
     const snapshot = ctx?.sessions?.list?.getSnapshot?.()
     if (snapshot?.byId === undefined) return
@@ -1512,7 +1533,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       })()
       break // 一次 tick 只处理一个会话，其余下轮 tick 接力
     }
-  }, [pollTick, ctx, cwd, notify])
+  }, [ctx, cwd, notify])
+  // 挂载即泵一次（保持原 pollTick 依赖 effect 的首跑口径），此后每拍经时钟扇入
+  useEffect(() => {
+    pumpReplyPush()
+    return pollClockRef.current.subscribe(pumpReplyPush)
+  }, [pumpReplyPush])
 
   // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
   // overview（C1 输入全貌）非空时浮层走双栏可视化：左=指令/技能/连线清单，右=每路连线一张卡；发送仍走 buildAiNodePrompt 产物。
@@ -2152,7 +2178,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     ctx,
     openBindPanel,
     openSessionInWorkspace,
-    pollTick,
+    // S17-A：2s 轮询节拍不再走 pollTick state（每拍整树重渲染）——时钟实例身份恒定，
+    // 订阅方（AI 卡迷你流/EM·kb 卡活取）自行收拍 setState，其余画布不被节拍牵连。
+    pollClock: pollClockRef.current,
     lastCanvasPromptAt,
     annoCounts,
     aiInputs,
@@ -2176,7 +2204,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     packs,
     // S16-B EM 下钻：项目卡步骤 chip → 建步骤卡（EM 卡组件经 context 调用）
     addEmStepCard,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt, addEmStepCard, packs])
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, episode?.conversations, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollClockRef, lastCanvasPromptAt, addEmStepCard, packs])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -2184,7 +2212,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         {/* N3 交互重映射（键位表单一来源 canvas_keys.js，Figma/tldraw 式）：
             空白左键拖=框选（panOnDrag 数组不含左键时 selectionOnDrag 生效）/
             空格按住+左键拖=平移（按下时压过按钮数组）/ 中键拖=平移（卡片上方也生效）/
-            滚轮=缩放 / Delete·Backspace=删除选中（输入框聚焦时 xyflow 忽略不误删） */}
+            滚轮=缩放 / Delete·Backspace=删除选中（输入框聚焦时 xyflow 忽略不误删）
+            S17-A 视口裁剪（onlyRenderVisibleElements，B21）：视口外的节点不进 DOM——大画布
+            （150+ 卡）平移/缩放只渲染所见，配合轮询变更检测 + 节点 memo 把全树重渲染压到
+            「真实变更时」。选中态/数据在模型层，视口外卡被框选/Delete 的既有语义不受影响。 */}
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -2215,6 +2246,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           reconnectRadius={CANVAS_INTERACTION.reconnectRadius}
           minZoom={0.15}
           maxZoom={2.5}
+          onlyRenderVisibleElements
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="#26272c" />
           <Controls showInteractive={false} />

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { memo, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
@@ -297,7 +297,7 @@ export function AiNode({ id, data }) {
     setDrawerOpen(false)
   }
   // C2 迷你流：retain 快照节流拉取——抽屉关着挂 2s 轮询 tick（8s 节流），开着 10s 刷新
-  const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollTick)
+  const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollClock)
   const snapshot = canvas?.ctx?.sessions?.list?.getSnapshot?.()
   const status = sessionId === null
     ? 'none'
@@ -1108,8 +1108,9 @@ export function LinkNode({ id, data }) {
 }
 
 // ── S16-B EM 只读适配器组件（em_project 聚合仪表盘 + em_step 按需下钻）──
-// 数据只存 data.emCwd/stepId，摘要活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
-// /deepboard-dev/api/em/summary，不持久化快照——.em 账本随时在变，卡面永远反映最新态。
+// 数据只存 data.emCwd/stepId，摘要活取：mount + 每 2s 轮询节拍（订阅 poll-clock，S17-A 起
+// 不再经 context pollTick 整树重渲染）fetch /deepboard-dev/api/em/summary，不持久化快照
+// ——.em 账本随时在变，卡面永远反映最新态。
 // 加载/失败态有占位（失败给「读取失败+重试」）；卡片可删（只读映射卡，删除不影响 .em）。
 
 // emCwd 末段目录名（与 lib/em_summary.js emTitleOf 同口径；nodes.jsx 不 import lib 私件，就地一份）
@@ -1122,11 +1123,17 @@ const emClip = (text, max) => {
   return value.length > max ? `${value.slice(0, max)}…` : value
 }
 
-// 摘要活取 hook：mount + pollTick/attempt 变化时 fetch；刷新期间保留上一份好数据（不闪空）。
+// 摘要活取 hook：mount + 轮询节拍/attempt 变化时 fetch；刷新期间保留上一份好数据（不闪空）。
+// S17-A：节拍从 context pollTick（每 2s 整树重渲染）改为订阅轮询时钟（poll-clock.js pub/sub）——
+// 时钟通知只 bump 本地 beat（仅本卡重渲染），其余画布不再陪跑。
 // 返回 [state, retry]——state={loading, summary, error}，retry 供失败态「重试」按钮手动重拉。
-function useEmSummary(emCwd, pollTick) {
+function useEmSummary(emCwd, clock) {
   const [state, setState] = useState({ loading: true, summary: null, error: '' })
   const [attempt, setAttempt] = useState(0)
+  const [beat, setBeat] = useState(0)
+  useEffect(() => (
+    typeof clock?.subscribe === 'function' ? clock.subscribe(() => setBeat(value => value + 1)) : undefined
+  ), [clock])
   useEffect(() => {
     if (typeof emCwd !== 'string' || emCwd === '') {
       setState({ loading: false, summary: null, error: '未设置 EM 项目目录' })
@@ -1138,7 +1145,7 @@ function useEmSummary(emCwd, pollTick) {
       .then(body => { if (alive) setState({ loading: false, summary: body?.summary ?? null, error: '' }) })
       .catch(error => { if (alive) setState({ loading: false, summary: null, error: error?.message ?? String(error) }) })
     return () => { alive = false }
-  }, [emCwd, pollTick, attempt])
+  }, [emCwd, beat, attempt])
   return [state, () => setAttempt(value => value + 1)]
 }
 
@@ -1162,7 +1169,7 @@ function EmSummaryState({ state, retry }) {
 export function EmProjectNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
-  const [state, retry] = useEmSummary(emCwd, canvas?.pollTick)
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollClock)
   const summary = state.summary
   const steps = Array.isArray(summary?.steps) ? summary.steps : []
   const blockers = Array.isArray(summary?.blockers) ? summary.blockers : []
@@ -1218,7 +1225,7 @@ export function EmStepNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
   const stepId = typeof data?.stepId === 'string' ? data.stepId : ''
-  const [state, retry] = useEmSummary(emCwd, canvas?.pollTick)
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollClock)
   const summary = state.summary
   const step = (Array.isArray(summary?.steps) ? summary.steps : []).find(item => item?.id === stepId) ?? null
   if (data.collapsed === true) return <CollapsedStrip id={id} label={`▣ EM · ${stepId || '步骤'}`} tint={data.tint} />
@@ -1248,15 +1255,19 @@ export function EmStepNode({ id, data }) {
 }
 
 // ── S16-C kb 知识卡（vault 只读映射卡，绿系）──
-// 数据只存 data={vault, file} 指针不存内容，卡面活取：mount + 每 pollTick（2s 画布轮询时钟）fetch
-// /deepboard-dev/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断（host 已剪，
-// CSS 限高）。加载/失败态有占位；只读映射卡可删（DELETABLE_TYPES），删除不动 vault。
+// 数据只存 data={vault, file} 指针不存内容，卡面活取：mount + 每 2s 轮询节拍（订阅 poll-clock）
+// fetch /deepboard-dev/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断
+// （host 已剪，CSS 限高）。加载/失败态有占位；只读映射卡可删（DELETABLE_TYPES），删除不动 vault。
 
-// 知识卡活取 hook：与 useEmSummary 同款——mount + pollTick/attempt 变化时 fetch，刷新期间保留
-// 上一份好数据（不闪空）；返回 [state, retry]。
-function useKbCard(vault, file, pollTick) {
+// 知识卡活取 hook：与 useEmSummary 同款——mount + 轮询节拍/attempt 变化时 fetch（S17-A：订阅
+// 轮询时钟，不再经 context pollTick 整树重渲染），刷新期间保留上一份好数据（不闪空）；返回 [state, retry]。
+function useKbCard(vault, file, clock) {
   const [state, setState] = useState({ loading: true, card: null, error: '' })
   const [attempt, setAttempt] = useState(0)
+  const [beat, setBeat] = useState(0)
+  useEffect(() => (
+    typeof clock?.subscribe === 'function' ? clock.subscribe(() => setBeat(value => value + 1)) : undefined
+  ), [clock])
   useEffect(() => {
     if (typeof vault !== 'string' || vault === '' || typeof file !== 'string' || file === '') {
       setState({ loading: false, card: null, error: '缺 vault/file 指针（卡数据不完整）' })
@@ -1268,7 +1279,7 @@ function useKbCard(vault, file, pollTick) {
       .then(body => { if (alive) setState({ loading: false, card: body?.card ?? null, error: '' }) })
       .catch(error => { if (alive) setState({ loading: false, card: null, error: error?.message ?? String(error) }) })
     return () => { alive = false }
-  }, [vault, file, pollTick, attempt])
+  }, [vault, file, beat, attempt])
   return [state, () => setAttempt(value => value + 1)]
 }
 
@@ -1292,7 +1303,7 @@ export function KbCardNode({ id, data }) {
   const canvas = useContext(CanvasContext)
   const vault = typeof data?.vault === 'string' ? data.vault : ''
   const file = typeof data?.file === 'string' ? data.file : ''
-  const [state, retry] = useKbCard(vault, file, canvas?.pollTick)
+  const [state, retry] = useKbCard(vault, file, canvas?.pollClock)
   const card = state.card
   const origin = parseOrigin(card?.origin)
   const stem = file !== '' ? file.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? '' : ''
@@ -1333,10 +1344,12 @@ export function KbCardNode({ id, data }) {
 // 新卡种两步接入：node-registry.js 注册一条 def（数据接缝，node --test 可测）+ 在此给组件
 // 并登记一行（视图层，.jsx——Node 测试解析不了 JSX，所以两层分文件）。unknown 不是注册卡种，
 // 是未注册 kind 的兜底视图，数据层没有它的 def。
+// S17-A 性能快赢（B21）：全表 React.memo——props 不变的卡在父级重渲染（真实 episode/context
+// 变更）时跳过 render；轮询空闲期整树零重渲染的口径由 canvas.jsx 轮询变更检测 + 轮询时钟保证。
 export const NODE_COMPONENTS = {
-  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
-  sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
-  link: LinkNode,
-  em_project: EmProjectNode, em_step: EmStepNode,
-  kb_card: KbCardNode,
+  shot: memo(ShotNode), ai: memo(AiNode), deliverable: memo(DeliverableNode), unknown: memo(UnknownNode),
+  sticky: memo(StickyNode), text: memo(TextNode), asset: memo(AssetNode), artifact: memo(ArtifactNode), group: memo(GroupNode),
+  link: memo(LinkNode),
+  em_project: memo(EmProjectNode), em_step: memo(EmStepNode),
+  kb_card: memo(KbCardNode),
 }
