@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { STAGES } from './stages.js'
 
 // B6 整栏折叠：整个侧栏可收成细条（点细条展开），选择记忆 localStorage 重启保持。
 const SIDEBAR_COLLAPSED_KEY = 'dsh-deepboard-dev.sidebar.collapsed'
@@ -84,19 +83,22 @@ function EpisodeSwitcher({ episode, recents, onOpenProject, onOpenWizard }) {
 // 点「阶段」标签开合；记忆在 localStorage（键固定，重启保持）。
 // B14 显式阶段推进：当前阶段行挂「进入下一阶段」（记 done、下一阶段转 active）与「跳过」
 //（显式标 skipped）——阶段推进的唯一入口（import 不再自动推进，AI 也不能替用户推）。
+// S17-C 随包渲染：阶段清单/状态来自 stagesModel（lib/pack_stages.js 纯模型）——绑媒体=episode
+// 现状；绑声明包=包自管阶段态；未绑/包未声明 stages → model.source='none' 整段隐藏（R0-6）。
 const STAGES_COLLAPSED_KEY = 'dsh-deepboard-dev.sidebar.stagesCollapsed'
 function stagesCollapsedInitial() {
   try { return window.localStorage.getItem(STAGES_COLLAPSED_KEY) !== '0' } catch { return true }
 }
-function StagesSection({ episode, onAdvance }) {
+function StagesSection({ stagesModel, onAdvance }) {
   const [collapsed, setCollapsed] = useState(stagesCollapsedInitial)
   const [busy, setBusy] = useState(false)
   const toggle = () => setCollapsed(value => {
     try { window.localStorage.setItem(STAGES_COLLAPSED_KEY, value ? '0' : '1') } catch { /* 无存储环境忽略 */ }
     return !value
   })
-  const active = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'active')
-  const skipped = STAGES.find(stage => (episode?.stages?.[stage.key] ?? 'locked') === 'skipped')
+  const rows = Array.isArray(stagesModel?.stages) ? stagesModel.stages : []
+  const active = rows.find(stage => stage.state === 'active')
+  const skipped = rows.find(stage => stage.state === 'skipped')
   const currentLabel = active !== undefined ? active.label : skipped !== undefined ? `${skipped.label}（跳过）` : '未开始'
   const runAdvance = async mode => {
     if (busy === true || typeof onAdvance !== 'function') return
@@ -119,8 +121,8 @@ function StagesSection({ episode, onAdvance }) {
         阶段 <span className="side-caret">{collapsed ? '▸' : '▾'}</span>
         {collapsed ? <span className="stage-current">{currentLabel}</span> : null}
       </button>
-      {!collapsed ? STAGES.map(stage => {
-        const state = episode?.stages?.[stage.key] ?? 'locked'
+      {!collapsed ? rows.map(stage => {
+        const state = stage.state
         const isCurrent = state === 'active'
         return (
           <div key={stage.key} className={`stage stage-${state}`}>
@@ -135,7 +137,7 @@ function StagesSection({ episode, onAdvance }) {
                     type="button"
                     className="stage-advance-btn nodrag"
                     disabled={busy}
-                    title={active?.key === 'review' ? '完成最后阶段（复盘记 done）' : `标记「${stage.label}」完成，进入下一阶段`}
+                    title={rows[rows.length - 1]?.key === stage.key ? '完成最后阶段（终态）' : `标记「${stage.label}」完成，进入下一阶段`}
                     onClick={() => runAdvance('advance')}
                   >进入下一阶段 ▸</button>
                   <button
@@ -155,7 +157,9 @@ function StagesSection({ episode, onAdvance }) {
   )
 }
 
-export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, onAdvanceStage, collapsed = false, onToggleCollapsed }) {
+export function Sidebar({ episode, stagesModel = null, recents, onOpenProject, onOpenWizard, onAdvanceStage, collapsed = false, onToggleCollapsed }) {
+  // S17-C：阶段段随包——model 为 none（未绑/包未声明）时整段不渲染（裸画布侧栏只剩一期切换）
+  const showStages = stagesModel !== null && stagesModel.source !== 'none' && Array.isArray(stagesModel.stages) && stagesModel.stages.length > 0
   // 折叠态：细条——竖排「Studio」+ 展开 caret，整条可点
   if (collapsed) {
     return (
@@ -191,7 +195,7 @@ export function Sidebar({ episode, recents, onOpenProject, onOpenWizard, onAdvan
         >«</button>
       </div>
       <EpisodeSwitcher episode={episode} recents={recents} onOpenProject={onOpenProject} onOpenWizard={onOpenWizard} />
-      <StagesSection episode={episode} onAdvance={onAdvanceStage} />
+      {showStages ? <StagesSection stagesModel={stagesModel} onAdvance={onAdvanceStage} /> : null}
     </aside>
   )
 }

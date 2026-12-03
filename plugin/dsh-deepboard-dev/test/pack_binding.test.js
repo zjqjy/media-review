@@ -6,8 +6,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MEDIA_PACK_ID } from '../lib/pack_manifest.js'
 import {
-  MEDIA_PACK_ID, bindingDocOf, bindingFileOf, clearPackBinding, mediaTraceFileOf,
+  bindingDocOf, bindingFileOf, clearPackBinding, mediaTraceFileOf,
   parseBindingDoc, resolveBindingDecision, resolvePackBinding, writePackBinding,
 } from '../lib/pack_binding.js'
 

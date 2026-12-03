@@ -2,6 +2,15 @@
 
 ## 更新日志
 
+### v0.3.18-dev.4（2026-12-03）
+
+S17-C 阶段/元素随包渲染（换绑三件事之二：侧栏阶段显示 + 工具条入口）：
+
+- **侧栏阶段随包**：阶段清单/状态来自 lib/pack_stages.js 纯模型（stagesModelOf 四路来源）——绑媒体包+有 episode=episode.stages 现状（绑媒体=现状锚，媒体十阶段文案经 MEDIA_STAGES 单一来源逐字不变）；绑声明包=.deepboard/stages.json 包自管态（GET 惰性初始化 first-active 落盘，POST advance/skip 乐观 rev 与媒体语义同款）；未绑/包未声明 stages=整段隐藏（R0-6 裸画布侧栏只剩一期切换）。换绑重置新包初始态（进度不跨包串台）；媒体阶段态永远走 episode.stages，本端点不碰（R0-4 封存口径）
+- **工具条入口随包**（R0-5 管入口不管注册）：官方媒体包声明 elements（素材卡/导入逐字稿）、官方 EM 包声明（EM 项目卡/EM 步骤卡）——+素材/+EM项目卡/导入逐字稿三个按钮按绑定包 elements 过滤；基础入口（AI/便利贴/文本/网页/容器）恒在=裸画布；卡种注册表仍全量加载（存量卡照常渲染编辑）
+- **官方包升级为工作流包声明**：official:media 带十阶段 stages + elements；official:em 带 elements（EM 阶段投影随 S17-E 的 EM 插件包）。stages.js 标签单一来源迁 lib/stage_packs.js（client/stages.js 移除）
+- lib/pack_stages.js 纯层（initial/advance/stagesModel/declaredElementKinds）+ 端点 14 单测；全套 446 绿
+
 ### v0.3.18-dev.3（2026-12-03）
 
 S17-B 项目级工作流包绑定（单包互斥可换绑 + 裸画布起步）：

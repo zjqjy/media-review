@@ -10,6 +10,12 @@
 // playbook 两种形态的键名：skill=引用现成技能（如 /em）；inline=内联指令文本（多段用 \n 分行）。
 // 同一 playbook 同时声明 skill+inline 视为歧义，整体丢弃（errors 记一条），宁缺勿错。
 
+// ── S17-B/C 包 id 常量（纯层，client bundle 可 import——pack_binding.js 是 host 端 fs 层不可进 client）──
+// R0-7 存量自动认领的目标包：官方媒体包（S17-E 包化后它升级为媒体工作流包，id 不变，向前兼容）
+export const MEDIA_PACK_ID = 'official:media'
+// EM 官方包（S16-B 只读卡种；S17-E 起升级为 EM 插件包，id 不变）
+export const EM_PACK_ID = 'official:em'
+
 // 数组字段通用：取数组，其余（非数组）回 null 由调用方记 errors
 function arrayOf(value) {
   return Array.isArray(value) ? value : null

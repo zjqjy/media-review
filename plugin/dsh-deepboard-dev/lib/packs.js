@@ -11,14 +11,38 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 // S17-A manifest v2 四件套校验（纯层）：stages/elements/capabilities/playbook/theme
 import { validatePackManifest } from './pack_manifest.js'
+// S17-C 媒体包阶段声明（单一来源）：十阶段 {key,label}，与 client 侧栏同一份
+import { MEDIA_STAGES } from './stage_packs.js'
 
 // L1 官方包：媒体包=本插件自身能力域（media skill 全家桶）；EM 包=EM 适配器能力（S16-B 只读卡种）。
 // dir 为空串=内置无目录；id 前缀 official: 与本地包（project:/global:）永不冲突。
 // S16-E 阶段推荐：recommendStages=该包建议使用的阶段 key（episode.stages 活跃阶段命中即 ⭐）——
 // 媒体包推荐调研（对标/调研）与分镜（镜头设计）两阶段；EM 包无阶段语义，空数组=暂不推荐。
+// S17-C 工作流包声明：媒体包声明十阶段（MEDIA_STAGES 单一来源，绑媒体=侧栏现状）+ 元素入口
+//（素材卡/导入逐字稿——裸画布基础入口 ai/sticky/text/link 之外的全部媒体专属入口）；EM 包声明
+// EM 卡种入口（em_project/em_step）。R0-5：声明=开新建入口，卡种注册表仍全量加载。
 const OFFICIAL_PACKS = Object.freeze([
-  { id: 'official:media', name: '媒体能力包', description: '自媒体全流程：剪辑/封面/发布/复盘/对标/生图/录屏卡（本插件自带）', recommendStages: ['research', 'cards'] },
-  { id: 'official:em', name: 'EM 能力包', description: 'EM 项目账本只读映射：项目卡/步骤卡/画布感知落卡', recommendStages: [] },
+  {
+    id: 'official:media',
+    name: '媒体能力包',
+    description: '自媒体全流程：剪辑/封面/发布/复盘/对标/生图/录屏卡（本插件自带）',
+    recommendStages: ['research', 'cards'],
+    stages: MEDIA_STAGES,
+    elements: [
+      { kind: 'asset', label: '素材' },
+      { kind: 'script', label: '导入逐字稿' },
+    ],
+  },
+  {
+    id: 'official:em',
+    name: 'EM 能力包',
+    description: 'EM 项目账本只读映射：项目卡/步骤卡/画布感知落卡',
+    recommendStages: [],
+    elements: [
+      { kind: 'em_project', label: 'EM 项目卡' },
+      { kind: 'em_step', label: 'EM 步骤卡' },
+    ],
+  },
 ])
 
 // 全局包约定根：~/.dsh/canvas-packs（通用约定路径，展开在调用时做，模块加载不碰 home）。
