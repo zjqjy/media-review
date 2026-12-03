@@ -9,9 +9,13 @@ export function writeSidebarCollapsed(value) {
   try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? '1' : '0') } catch { /* 无存储环境忽略 */ }
 }
 
+// 路径缩短显示。防御：cwd 可能是 null（recents 旧条目/未打开项目）——非字符串当空串，
+// 早先裸调 .split 会 TypeError 打崩侧栏（与 wsNameOf 同一类线上崩溃）。
 function shortCwd(cwd) {
-  const parts = cwd.split(/[\\/]/).filter(part => part !== '')
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : cwd
+  const raw = typeof cwd === 'string' ? cwd : ''
+  if (raw === '') return '（未选择项目）'
+  const parts = raw.split(/[\\/]/).filter(part => part !== '')
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : raw
 }
 
 // 一期下拉：当前项目 + 最近项目列表（404 的条目标灰留档）+ 打开项目…入口。

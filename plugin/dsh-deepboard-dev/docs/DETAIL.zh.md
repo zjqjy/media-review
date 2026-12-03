@@ -2,6 +2,14 @@
 
 ## 更新日志
 
+### v0.3.18-dev.8（2026-12-03）
+
+崩溃即时修（线上 TypeError：工作台一打开就崩）：
+
+- **根因（CDP 实抓，非推测）**：`TypeError: Cannot read properties of null (reading 'split')`——会话绑定面板的路径末段函数 `wsNameOf(raw)` 只判了空串 `raw === ''`，未判 `null`；未打开项目时 `projectCwd` 是 `null` → `null.split` 抛错 → 整个工作台渲染崩、视图自动退出（表现为「胶囊会崩溃/功能全不能用」）
+- **修复**：`wsNameOf` / `shortCwd` 补 `typeof !== 'string'` 守卫（非字符串回「其他」/「（未选择项目）」）；AI 卡技能名与发送预览的 `skillLabel` 分割改 `String(x ?? '')` 兜底——同类「只防空串不防 null」的裸 `.split` 一并根治
+- **回归防线**：新增 test/crash_guards.test.js（5 条：非字符串输入不得抛错 / 正常路径取值 / 三处源码守卫断言），全套 474 绿
+- 附带：仓库 node_modules 曾被清空导致 vite 缺失，已 `npm install` 复原（86 包）并重新构建
 ### v0.3.18-dev.7（2026-12-03）
 
 S17-E 媒体包化迁移 + EM 包骨架（S17 收尾子步）：
