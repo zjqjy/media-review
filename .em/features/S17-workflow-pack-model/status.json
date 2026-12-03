@@ -2,7 +2,7 @@
   "feature": "S17-workflow-pack-model",
   "grade": "deep",
   "stage": "developing",
-  "substep": "S17-B",
+  "substep": "S17-C",
   "discussion_id": "20261203-workflow-pack-model",
   "created_at": "2026-12-03",
   "phases": {
@@ -14,7 +14,8 @@
   },
   "substeps": ["A", "B", "C", "D", "E", "F"],
   "done": [
-    { "id": "S17-A", "note": "性能快赢+包 manifest v2 已入库（1e6bdd4，0.3.18-dev.2 已发私有源）：轮询三连（pub/sub 时钟/JSON 变更检测/memo+视口裁剪）+ episode 变更检测；manifest v2 四件套校验 lib/pack_manifest.js + docs/PACK-MANIFEST.zh.md；测试 398→416 全过", "at": "2026-12-03" }
+    { "id": "S17-A", "note": "性能快赢+包 manifest v2 已入库（1e6bdd4，0.3.18-dev.2 已发私有源）：轮询三连（pub/sub 时钟/JSON 变更检测/memo+视口裁剪）+ episode 变更检测；manifest v2 四件套校验 lib/pack_manifest.js + docs/PACK-MANIFEST.zh.md；测试 398→416 全过", "at": "2026-12-03" },
+    { "id": "S17-B", "note": "项目级绑定+换绑已入库（6717f72，0.3.18-dev.3 已发私有源）：.deepboard/pack.json 读写三端点（GET 解析含 R0-7 存量认领落盘/PUT 校验换绑/DELETE 幂等解绑，坏文件报 corrupt 不自动改写）；裸画布起步（episode 404 不进向导）+ 空态页包卡片陈列 + 工具条「工作流包」面板；裸目录绑媒体后导入逐字稿就地建账；lib/pack_binding.js 四态决策+16 单测；全套 432 绿。待用户实测：存量 test_dev 打开零感知自动绑/解绑=裸画布/裸目录空态页绑包", "at": "2026-12-03" }
   ],
   "updated": "2026-12-03"
 }
