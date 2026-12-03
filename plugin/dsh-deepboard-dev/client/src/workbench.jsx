@@ -9,7 +9,7 @@ import { CanvasStage } from './canvas.jsx'
 import { InitWizard } from './init-wizard.jsx'
 import { applyPackTheme, clearPackTheme } from './theme.js'
 // S17-C 阶段/入口随包：纯模型层（client bundle 可 import）
-import { declaredElementKindsOf, stagesModelOf } from '../../lib/pack_stages.js'
+import { brandModelOf, declaredElementKindsOf, stagesModelOf } from '../../lib/pack_stages.js'
 
 export function Workbench({ active, ctx, switchToDialog }) {
   const [episode, setEpisode] = useState(null)
@@ -91,6 +91,9 @@ export function Workbench({ active, ctx, switchToDialog }) {
     () => declaredElementKindsOf(binding, packs),
     [binding, packs],
   )
+  // S17-E 品牌随包：绑包=包品牌（媒体=Studio/自媒体工作台，EM=EM/项目账本工作台），
+  // 未绑=裸画布中性品牌（「画布 / 未绑定工作流包」）——侧栏不再硬编码媒体文案。
+  const brand = useMemo(() => brandModelOf(binding, packs), [binding, packs])
   // S17-F 包皮肤（R0-9 优先级链「包 > 手动 > 默认」的内联段）：绑定包声明 theme 变量 → 写 html
   // 内联样式；换绑/解绑/换项目先摘旧再上新（ref 记已写键防残留）。手动档走 data-db-theme 属性，
   // 内联变量优先级天然高于属性覆盖集。
@@ -231,6 +234,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
         <Sidebar
           episode={episodeError === null ? episode : null}
           stagesModel={episodeError === null ? stagesModel : { source: 'none', stages: [] }}
+          brand={brand}
           recents={recents}
           onOpenProject={openProject}
           onOpenWizard={() => setWizardOpen(true)}
@@ -252,6 +256,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
       <Sidebar
         episode={episode}
         stagesModel={stagesModel}
+        brand={brand}
         recents={recents}
         onOpenProject={openProject}
         onOpenWizard={() => setWizardOpen(true)}

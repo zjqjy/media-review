@@ -157,10 +157,13 @@ function StagesSection({ stagesModel, onAdvance }) {
   )
 }
 
-export function Sidebar({ episode, stagesModel = null, recents, onOpenProject, onOpenWizard, onAdvanceStage, collapsed = false, onToggleCollapsed }) {
+export function Sidebar({ episode, stagesModel = null, brand = null, recents, onOpenProject, onOpenWizard, onAdvanceStage, collapsed = false, onToggleCollapsed }) {
   // S17-C：阶段段随包——model 为 none（未绑/包未声明）时整段不渲染（裸画布侧栏只剩一期切换）
   const showStages = stagesModel !== null && stagesModel.source !== 'none' && Array.isArray(stagesModel.stages) && stagesModel.stages.length > 0
-  // 折叠态：细条——竖排「Studio」+ 展开 caret，整条可点
+  // S17-E：品牌随包（绑媒体=Studio/自媒体工作台；绑 EM=EM/项目账本工作台；未绑=画布/未绑定工作流包）
+  const brandName = typeof brand?.name === 'string' && brand.name.trim() !== '' ? brand.name.trim() : '画布'
+  const brandSub = typeof brand?.sub === 'string' ? brand.sub.trim() : ''
+  // 折叠态：细条——竖排品牌名 + 展开 caret，整条可点
   if (collapsed) {
     return (
       <aside
@@ -173,7 +176,7 @@ export function Sidebar({ episode, stagesModel = null, recents, onOpenProject, o
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggleCollapsed?.() } }}
       >
         <span className="brand-mark">◆</span>
-        <span className="side-expand-word">工作台</span>
+        <span className="side-expand-word">{brandName}</span>
         <span className="side-caret">▸</span>
       </aside>
     )
@@ -183,8 +186,8 @@ export function Sidebar({ episode, stagesModel = null, recents, onOpenProject, o
       <div className="brand">
         <span className="brand-mark">◆</span>
         <div>
-          <div className="brand-name">Studio</div>
-          <div className="brand-sub">自媒体工作台</div>
+          <div className="brand-name">{brandName}</div>
+          {brandSub !== '' ? <div className="brand-sub">{brandSub}</div> : null}
         </div>
         <button
           type="button"
