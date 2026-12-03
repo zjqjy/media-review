@@ -23,6 +23,8 @@ import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession,
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 // S17-D 绑定包剧本解析（playbook 注入数据源；纯层 client 可 import）
 import { boundPlaybookOf } from '../../lib/pack_stages.js'
+// S17-F 主题切换菜单（R0-9 手动档入口）
+import { ThemeMenu } from './theme-menu.jsx'
 import { CLIPBOARD_MIME, COPYABLE_TYPES, loadClipboard, payloadForProject, pastePlacement, readClipboardPayload, saveClipboard, serializeCopy } from './clipboard.js'
 import { checkForUpdate } from './update-check.js'
 import { activeStageKeyOf, stagePackOf } from '../../lib/stage_packs.js'
@@ -667,6 +669,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     rf.setViewport({ x: initial.camera.x, y: initial.camera.y, zoom: initial.camera.zoom })
     setPackPageDismissed(false)
     setPackPanelOpen(false)
+    setThemeMenuOpen(false)
   }, [applyNodes, applyEdges, initial, rf])
 
   // 新建 AI 卡：flowPosition 传入时落指定画布坐标（右键空白处菜单），缺省落视口中心（工具条按钮）。
@@ -703,6 +706,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // 项目切换时收起态复位（换项目重新面对绑定选择）。binding 本体在 Workbench（侧栏 C 步也要用）。
   const [packPanelOpen, setPackPanelOpen] = useState(false)
   const [packPageDismissed, setPackPageDismissed] = useState(false)
+  // S17-F 主题菜单开合
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   useEffect(() => {
     if (paletteOpen === true && typeof reloadPacks === 'function') reloadPacks()
   }, [paletteOpen, reloadPacks])
@@ -2251,14 +2256,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           zoomOnScroll={CANVAS_INTERACTION.zoomOnScroll}
           selectionMode={SelectionMode.Partial}
           connectionMode={ConnectionMode.Loose}
-          defaultEdgeOptions={{ style: { stroke: '#5b8dff', strokeWidth: 2 } }}
+          defaultEdgeOptions={{ style: { stroke: 'var(--db-accent-blue)', strokeWidth: 2 } }}
           deleteKeyCode={CANVAS_INTERACTION.deleteKeyCodes}
           reconnectRadius={CANVAS_INTERACTION.reconnectRadius}
           minZoom={0.15}
           maxZoom={2.5}
           onlyRenderVisibleElements
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="#26272c" />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="var(--db-bg-dot)" />
           <Controls showInteractive={false} />
         </ReactFlow>
         {/* S17-B 空态绑定页（R0-6）：未绑定 + 画布无卡 → 包卡片陈列铺满画布区，点一下即绑；
@@ -2321,6 +2326,13 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           title="工作流包：绑定/换绑/解绑（决定侧栏阶段、新建入口与 AI 剧本）"
           onClick={() => setPackPanelOpen(value => !value)}
         >📦 工作流包</button>
+        {/* S17-F 主题切换（R0-9 手动档）：dark/light/auto 三档，本地记忆即时生效 */}
+        <button
+          type="button"
+          className="canvas-theme-toggle"
+          title="主题：深色/浅色/跟随宿主"
+          onClick={() => setThemeMenuOpen(value => !value)}
+        >🎨</button>
         {/* N3 键位说明：? 键或本按钮弹出浮层（键位表=canvas_keys.js 单一来源） */}
         <button
           type="button"
@@ -2363,6 +2375,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onClose={() => setPackPanelOpen(false)}
         />
       ) : null}
+      {/* S17-F 主题切换菜单（dark/light/auto） */}
+      {themeMenuOpen ? <ThemeMenu onClose={() => setThemeMenuOpen(false)} /> : null}
       {/* S15-B 更新浮条：私有源有新版时提醒（关闭=本次会话不再提示；更新动作在插件面板确认） */}
       {updateInfo !== null && updateDismissed === false ? (
         <div className="update-banner nodrag">

@@ -121,7 +121,8 @@ export function deriveFlow(canvas) {
       source,
       target,
       type: 'studio',
-      ...(zone === 'cross' ? { style: { stroke: '#5b8dff', strokeWidth: 2, opacity: 0.5 } } : {}),
+      // S17-F：跨容器连线降噪色走令牌（浅色主题随主题变化）
+      ...(zone === 'cross' ? { style: { stroke: 'var(--db-accent-blue)', strokeWidth: 2, opacity: 0.5 } } : {}),
       ...(typeof edge.note === 'string' && edge.note !== '' ? { data: { note: edge.note } } : {}),
     })
   }
