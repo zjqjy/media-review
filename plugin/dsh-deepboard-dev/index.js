@@ -16,6 +16,7 @@ import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSET
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
 import { listPacks } from './lib/packs.js'
+import { clearPackBinding, resolvePackBinding, writePackBinding } from './lib/pack_binding.js'
 import { STAGE_PACKS } from './lib/stage_packs.js'
 
 export const name = packageMetadata.name
@@ -870,7 +871,17 @@ export function apply(ctx) {
         const body = await readJson(req)
         const script = await resolveScriptFile({ cwd: body?.cwd ?? await resolveCwd(), mdPath: body?.mdPath })
         const store = storeFor(script.dir)
-        const current = await store.read()
+        let current
+        try {
+          current = await store.read()
+        } catch (error) {
+          // S17-B 裸目录兜底（R0-6）：裸画布项目绑包后直接导入逐字稿 = 就地建账，不必回向导。
+          // initStudio 脚手架零覆盖（已存在的目录/文件一律不建不覆）；B14 阶段纪律照旧——
+          // 建账后的 store.write 不翻 stages（empty 账本 research active + 导入只导数据）。
+          if (error?.missingEpisode !== true) throw error
+          await initStudio({ cwd: script.dir })
+          current = await store.read()
+        }
         // B14 阶段越权修复：与 studio_import_script 工具同口径——导入只导数据，不再翻转 stages。
         const episode = await store.write(current.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），换稿前请先回退脚本卡阶段')
@@ -1255,6 +1266,32 @@ export function apply(ctx) {
       if (path === '/deepboard-dev/api/packs' && req.method === 'GET') {
         const packs = await listPacks({ projectCwd: url.searchParams.get('cwd') ?? '' })
         return sendJson(res, 200, { ok: true, packs, skills: BUILTIN_SKILLS })
+      }
+      // ── S17-B 工作流包绑定：项目级单包互斥（R0-1），绑定文件 <cwd>/.deepboard/pack.json（R0-2）──
+      // GET 带一次性存量认领副作用（R0-7）：无绑定文件且 .studio/episode.json 存在 → 写 official:media
+      // 绑定（落盘显式文件为准，此后不被推断回去）。坏绑定文件不自动改写（binding.corrupt=true 报告，
+      // 修复走 PUT 覆盖 / DELETE 删除这两个显式端点）。
+      if (path === '/deepboard-dev/api/pack-binding' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const binding = await resolvePackBinding(dir)
+        return sendJson(res, 200, { ok: true, binding })
+      }
+      if (path === '/deepboard-dev/api/pack-binding' && req.method === 'PUT') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const packId = typeof body?.packId === 'string' ? body.packId.trim() : ''
+        if (packId === '') throw new InputError('缺少 packId（要绑定的包 id，如 official:media；清单见 GET /deepboard-dev/api/packs）')
+        const packs = await listPacks({ projectCwd: dir })
+        if (packs.some(pack => pack?.id === packId) === false) {
+          throw new InputError(`未知包 id：${packId}（本项目可用清单见 GET /deepboard-dev/api/packs?cwd=）`)
+        }
+        const written = await writePackBinding(dir, packId)
+        return sendJson(res, 200, { ok: true, binding: { bound: true, packId: written.packId, boundAt: written.boundAt, source: 'file', corrupt: false } })
+      }
+      if (path === '/deepboard-dev/api/pack-binding' && req.method === 'DELETE') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        await clearPackBinding(dir)
+        return sendJson(res, 200, { ok: true, binding: { bound: false, corrupt: false } })
       }
       if (path === '/deepboard-dev/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
