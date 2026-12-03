@@ -1,0 +1,18 @@
+{
+  "feature": "S17-workflow-pack-model",
+  "grade": "deep",
+  "stage": "planned",
+  "substep": "S17-A",
+  "discussion_id": "20261203-workflow-pack-model",
+  "created_at": "2026-12-03",
+  "phases": {
+    "split": "completed",
+    "requirements": "completed",
+    "hardware": "skipped-纯软件",
+    "brainstorm": "completed",
+    "milestones": "completed"
+  },
+  "substeps": ["A", "B", "C", "D", "E", "F"],
+  "done": [],
+  "updated": "2026-12-03"
+}
