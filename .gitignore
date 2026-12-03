@@ -22,3 +22,10 @@ _env_verified.json
 对标下载/
 *_下载/
 _e2e_sandbox/
+
+# npm 占名占位包工作区（一次性发布用，不入库）
+reserve-names/
+/dsh-*/
+test_dev/
+# 浏览器脚本的原始调试轮次（仅本机留档）
+tools/npm-publish-browser/_raw/
