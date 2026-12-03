@@ -2,6 +2,14 @@
 
 ## 更新日志
 
+### v0.3.18-dev.2（2026-12-03）
+
+S17-A 性能快赢 + 工作流包 manifest v2（B21 快赢项清账）：
+
+- **大画布轮询零空刷（B21 三连）**：① 2s 轮询节拍从 pollTick state 改 pub/sub 时钟（poll-clock.js，身份恒定经 context 下发）——迷你流/EM·kb 卡活取按需订阅自行 setState，不再每 2s 整树重渲染；② 轮询变更检测——host 画布原文 JSON 未变直接跳过合并/重推导/apply，空闲期不再每 2s 换一批新节点数组对象；③ 全部 13 种卡组件 React.memo + ReactFlow `onlyRenderVisibleElements` 视口裁剪——真实变更只重渲染受影响卡，视口外卡不进 DOM。episode 轮询同步上变更检测（workbench.jsx，JSON 未变不落 state）
+- **工作流包 manifest v2 四件套（S17-A 契约件）**：`stages/elements/capabilities/playbook` + `theme` 声明与校验（lib/pack_manifest.js，14 单测）——v1 能力包清单零迁移天然合法；坏项逐条丢弃、warnings 随包条目带出（S17-B 绑定 UI 诊断用）；playbook `{skill}` 引用技能优先 / `{inline}` 兜底，歧义即弃。schema 文档 docs/PACK-MANIFEST.zh.md（L2 声明包填表规范 + 完整样例）
+- 随版说明：顺手修了仓库根一个 0 字节 package.json（今晨遗留，会让 vite 构建报「Unexpected end of file in JSON」）
+
 ### v0.3.18-dev.1（2026-12-03）
 
 dev 线身份隔离 + B19 即时修：

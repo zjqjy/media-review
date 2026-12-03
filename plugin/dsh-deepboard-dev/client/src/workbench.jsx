@@ -16,6 +16,22 @@ export function Workbench({ active, ctx, switchToDialog }) {
   const draggingRef = useRef(false)
   // B6 整栏折叠：侧栏整体可收起（收成细条，点一下展开），选择记忆在本地
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
+  // S17-A 性能快赢（B21）：episode 变更检测——2s 轮询拿回的 episode 是全新 JSON 对象，旧口径
+  // setEpisode 每拍换新引用 → Canvas/侧栏/context 全链每 2s 重渲染。现在 JSON 串没变就不落
+  // state（只在真变更时换引用）；所有写 episode 的路径（轮询/手动推进/画布回同步）统一走这里。
+  const lastEpisodeJsonRef = useRef('')
+  // applyEpisode：变更检测版写入（JSON 没变不落 state）——轮询/重载走这里。
+  // putEpisode：显式写入（乐观推进/画布回同步，内容必变）——顺带对齐指纹，防下一拍重复渲染。
+  const putEpisode = useCallback(data => {
+    lastEpisodeJsonRef.current = JSON.stringify(data ?? null)
+    setEpisode(data)
+  }, [])
+  const applyEpisode = useCallback(data => {
+    const json = JSON.stringify(data ?? null)
+    if (json === lastEpisodeJsonRef.current) return false // 未变：不触发渲染
+    putEpisode(data)
+    return true
+  }, [putEpisode])
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed(value => {
       writeSidebarCollapsed(!value)
@@ -26,9 +42,9 @@ export function Workbench({ active, ctx, switchToDialog }) {
   const reload = useCallback((cwd = projectCwd) => {
     setEpisodeError(null)
     setCanvasError(null)
-    fetchEpisode(cwd ?? undefined).then(data => setEpisode(data)).catch(error => setEpisodeError(error.message))
+    fetchEpisode(cwd ?? undefined).then(data => applyEpisode(data)).catch(error => setEpisodeError(error.message))
     fetchCanvas(cwd ?? undefined).then(data => setCanvasDoc(data)).catch(error => setCanvasError(error.message))
-  }, [projectCwd])
+  }, [applyEpisode, projectCwd])
 
   useEffect(() => { reload() }, [reload])
 
@@ -39,18 +55,18 @@ export function Workbench({ active, ctx, switchToDialog }) {
     if (episode === null) return
     try {
       const body = await postStageAdvance({ cwd: projectCwd ?? undefined, rev: episode.rev, mode })
-      if (body?.ok === true) setEpisode(current => (current === null ? current : { ...current, stages: body.stages, rev: body.episodeRev }))
+      if (body?.ok === true) putEpisode({ ...episode, stages: body.stages, rev: body.episodeRev })
     } catch (error) {
       if (error?.conflict === true) {
         // 冲突：回读最新 rev 后重试一次（面板本地推进与轮询并发时的兜底）
         try {
           const latest = await fetchEpisode(projectCwd ?? undefined)
           const retry = await postStageAdvance({ cwd: projectCwd ?? undefined, rev: latest.rev, mode })
-          if (retry?.ok === true) setEpisode({ ...latest, stages: retry.stages, rev: retry.episodeRev })
+          if (retry?.ok === true) putEpisode({ ...latest, stages: retry.stages, rev: retry.episodeRev })
         } catch { /* 重试失败保持现状（轮询兜底刷新） */ }
       }
     }
-  }, [episode, projectCwd])
+  }, [episode, projectCwd, putEpisode])
 
   // 2s 轮询；隐藏/正在输入/正在拖拽时跳过本轮，避免打断操作。
   useEffect(() => {
@@ -59,10 +75,10 @@ export function Workbench({ active, ctx, switchToDialog }) {
       const element = document.activeElement
       if (element instanceof HTMLElement && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA')) return
       if (draggingRef.current) return
-      fetchEpisode(projectCwd ?? undefined).then(data => setEpisode(data)).catch(() => {})
+      fetchEpisode(projectCwd ?? undefined).then(data => applyEpisode(data)).catch(() => {})
     }, 2000)
     return () => clearInterval(timer)
-  }, [active, projectCwd])
+  }, [active, applyEpisode, projectCwd])
 
   const openProject = useCallback(async cwd => {
     try {
@@ -130,7 +146,7 @@ export function Workbench({ active, ctx, switchToDialog }) {
               draggingRef={draggingRef}
               ctx={ctx}
               cwd={projectCwd}
-              onEpisodeSync={setEpisode}
+              onEpisodeSync={putEpisode}
               onImported={syncRecentTitle}
               switchToDialog={switchToDialog}
               active={active}
