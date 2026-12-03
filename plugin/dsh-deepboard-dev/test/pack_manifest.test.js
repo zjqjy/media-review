@@ -216,3 +216,19 @@ test('listPacks：坏项包带 warnings（包本体保留），致命坏包仍�
   assert.equal(warn.warnings.length, 2)
   assert.deepEqual(warn.warnings.map(item => item.path), ['stages', 'playbook'])
 })
+
+// ── S17-E brand 字段（侧栏品牌随包）──
+
+test('manifest v2：brand {name, sub?} 透传；缺 name/非对象丢弃 + errors', () => {
+  const ok = validatePackManifest({ name: 'x', brand: { name: ' EM ', sub: ' 项目账本 ' } }, { dirName: 'w' })
+  assert.deepEqual(ok.pack.brand, { name: 'EM', sub: '项目账本' }, 'trim 后透传')
+  assert.deepEqual(ok.errors, [])
+  const noSub = validatePackManifest({ brand: { name: '轻流程' } }, { dirName: 'w' })
+  assert.deepEqual(noSub.pack.brand, { name: '轻流程' }, 'sub 可缺省')
+  for (const bad of [{ brand: 'x' }, { brand: [] }, { brand: { sub: '只有副标题' } }, { brand: { name: '  ' } }]) {
+    const got = validatePackManifest(bad, { dirName: 'w' })
+    assert.equal('brand' in got.pack, false, `坏形 ${JSON.stringify(bad)} 不产生 brand`)
+    assert.equal(got.errors.length, 1, '记一条 errors')
+    assert.equal(got.errors[0].path, 'brand')
+  }
+})

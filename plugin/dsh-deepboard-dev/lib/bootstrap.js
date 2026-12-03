@@ -6,29 +6,21 @@ import {
   canvasFileOf, defaultCanvas, episodeFileOf, saveJson, validateEpisode,
 } from './episode.js'
 import { parseScriptMd } from './script_md.js'
+// ── S17-E 工作流声明随包：媒体包的阶段序/目录树/初始阶段态/模板全部来自声明源 ──
+// 本文件只留**脚手架逻辑**（建目录、写 episode/canvas、md 解析落盘）；媒体文案与阶段规矩
+// 住在 lib/workflow_packs.js（媒体包声明）。以下导出名保持不变，存量 import 无需改动。
+import {
+  ARTIFACTS_ROOT, DEFAULT_PROMPT_TEMPLATE, MEDIA_STAGE_ORDER, MEDIA_WORKFLOW_PACK, PROJECT_TREE,
+  mediaDefaultStageStates, mediaEmptyProjectStageStates,
+} from './workflow_packs.js'
 
-// promptTemplate 默认值与 requirements「数据契约」的示例一致。
-export const DEFAULT_PROMPT_TEMPLATE = '给 R{no} 做画面设计…现有批注：{annotations}'
-export const STAGE_KEYS = ['research', 'outline', 'script', 'voiceover', 'cards', 'storyboard', 'assets', 'compose', 'publish', 'review']
+export { ARTIFACTS_ROOT, DEFAULT_PROMPT_TEMPLATE, PROJECT_TREE }
+// 阶段流水线顺序（=声明源 MEDIA_STAGE_ORDER 的别名，S17-E 前是本文件常量）
+export const STAGE_KEYS = MEDIA_STAGE_ORDER
 
-// 项目目录树：新建项目自动脚手架；旧项目不迁移。AI 产物统一收口在 02_AI产出。
-export const ARTIFACTS_ROOT = '02_AI产出'
-export const PROJECT_TREE = [
-  '00_口播',
-  '01_素材/图片',
-  '01_素材/视频',
-  '01_素材/音频',
-  ARTIFACTS_ROOT,
-  '03_字幕卡',
-  '04_成片',
-  '05_发布',
-]
-
+// 有稿项目初始阶段态：逐字稿 done、脚本 active、其余 locked（声明源 mediaDefaultStageStates）
 export function defaultStages() {
-  // 逐字稿来自定稿 md（done），MVP 的脚本是当前工作面（active）。
-  const stages = {}
-  for (const key of STAGE_KEYS) stages[key] = key === 'script' ? 'done' : key === 'cards' ? 'active' : 'locked'
-  return stages
+  return { ...MEDIA_WORKFLOW_PACK.workbench.defaultStageStates }
 }
 
 export function buildEpisode({ title, mdPath, sha256, rows }) {
@@ -142,9 +134,8 @@ async function initStudioCore({ workdir, mdPath, title, requireInside, mdOptiona
     : hasMd ? mdStem : basename(dir)
   const episode = buildEpisode({ title: finalTitle, ...script })
   if (!hasMd) {
-    // 没稿先自由用画布：从调研阶段开工，逐字稿可后补。
-    for (const key of STAGE_KEYS) episode.stages[key] = 'locked'
-    episode.stages.research = 'active'
+    // 没稿先自由用画布：从调研阶段开工，逐字稿可后补（声明源 mediaEmptyProjectStageStates）。
+    episode.stages = mediaEmptyProjectStageStates()
   }
   const errors = validateEpisode(episode)
   if (errors.length > 0) throw new InputError(errors.join('\n'))

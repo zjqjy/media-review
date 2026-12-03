@@ -152,6 +152,24 @@ function playbookOf(manifest, errors) {
   return undefined
 }
 
+// brand 校验（S17-E 侧栏品牌随包）：{name, sub?}，name 必填非空才收（否则省略=调用方回包名/裸品牌）。
+// L2 声明包可声明自己的品牌（侧栏大字与副标题），与 L1 官方包的 brand 字段同构。
+function brandOf(manifest, errors) {
+  if (manifest.brand === undefined) return undefined
+  const raw = manifest.brand
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push({ path: 'brand', message: '应为对象 {name, sub?}' })
+    return undefined
+  }
+  const name = textOf(raw.name)
+  if (name === '') {
+    errors.push({ path: 'brand', message: '缺非空 name（侧栏品牌名；不声明则回退包名）' })
+    return undefined
+  }
+  const sub = textOf(raw.sub)
+  return { name, ...(sub !== '' ? { sub } : {}) }
+}
+
 // theme 校验（R0-9 皮肤，S17-F 消费）：{CSS 变量名: 值} 平面对象，值一律转字符串。
 // 非对象/嵌套对象/数组值丢弃 + errors；键须形如 CSS 自定义属性或已知主题维度键。
 function themeOf(manifest, errors) {
@@ -196,6 +214,7 @@ export function validatePackManifest(manifest, { dirName = 'pack' } = {}) {
   const elements = elementsOf(manifest, errors)
   const capabilities = capabilitiesOf(manifest, errors)
   const playbook = playbookOf(manifest, errors)
+  const brand = brandOf(manifest, errors)
   const theme = themeOf(manifest, errors)
   const pack = {
     name,
@@ -206,6 +225,7 @@ export function validatePackManifest(manifest, { dirName = 'pack' } = {}) {
     ...(elements !== undefined ? { elements } : {}),
     ...(capabilities !== undefined ? { capabilities } : {}),
     ...(playbook !== undefined ? { playbook } : {}),
+    ...(brand !== undefined ? { brand } : {}),
     ...(theme !== undefined ? { theme } : {}),
   }
   return { pack, errors }

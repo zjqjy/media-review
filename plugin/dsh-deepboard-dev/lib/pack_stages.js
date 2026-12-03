@@ -2,7 +2,14 @@
 // 侧栏阶段模型 + 工具条入口过滤的数据决策。R0-5「入口过滤不拖注册」：卡种注册表全量加载，
 // 新建入口按绑定包 elements 过滤；R0-4「换绑只动三件事」：本模块只产出侧栏阶段显示与入口
 // 开关，永不触碰画布数据。
+import { brandOf } from './workflow_packs.js'
 import { MEDIA_PACK_ID } from './pack_manifest.js'
+
+// ── S17-E 侧栏品牌随包（R0-4）：绑包=包品牌、未绑=裸画布中性品牌 ──
+// 纯转出：规则在 lib/workflow_packs.js brandOf（L1 声明兜底 + L2 包 brand 字段同一函数处理）。
+export function brandModelOf(binding = null, packs = []) {
+  return brandOf(binding, Array.isArray(packs) && packs.length > 0 ? packs : null)
+}
 
 // 包自管阶段初始态：声明序第一个 active、其余 locked（对齐 initStudio 无稿建账口径）。
 export function initialStageStatesOf(declaredStages) {

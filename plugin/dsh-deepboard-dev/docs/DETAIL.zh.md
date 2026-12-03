@@ -2,6 +2,15 @@
 
 ## 更新日志
 
+### v0.3.18-dev.7（2026-12-03）
+
+S17-E 媒体包化迁移 + EM 包骨架（S17 收尾子步）：
+
+- **工作流包声明注册表（核心唯一声明源）**：新增 lib/workflow_packs.js——媒体包与 EM 包的「阶段流水线/阶段规矩五件套/项目目录树/初始阶段态/元素入口/能力组/剧本/品牌文案/皮肤」全部收进声明数据；lib/bootstrap.js（STAGE_KEYS/PROJECT_TREE/defaultStages）、lib/stage_packs.js（STAGE_PACKS/通用包）、lib/packs.js（官方包清单）改为**读声明**，导出名与值不变（零行为变化，458→469 测试零回归）
+- **侧栏品牌随包**（用户反馈点）：品牌不再硬编码「Studio/自媒体工作台」——绑媒体=Studio/自媒体工作台、绑 EM=EM/项目账本工作台、**未绑=画布/未绑定工作流包**（中性裸画布）；折叠细条同步显示包品牌名；L2 声明包可用 manifest `brand` 字段自定义（校验器已支持，缺省回退包名）
+- **EM 账本工作流包（住 EM 仓库）**：embedded-project-manager/.canvas-packs/em-ledger/pack.json——L2 声明包即绑即用：EM 品牌 + em_project/em_step 入口 + 账本投影/评审能力组 + `playbook: {skill:'em'}`（引用现成技能，不重造流程）+ EM 绿皮肤；附 README（用法/边界/S24 对齐）。**已用真实加载器验证**：brand/elements/capabilities/playbook/theme 全识别、零 warnings、无 stages（侧栏不显示假阶段）
+- **声明面媒体文案清零**：媒体文案从 bootstrap/stage_packs/packs 全部撤离，集中到 workflow_packs.js（52 处声明源）；实现面（端点/工具/卡种组件）按 R0-3「包逻辑归包」保持在本插件，L1 插件化拆分列为后续
+- 新增 workflow_packs（10 单测：声明完整性/历史等价/品牌四态）+ brand 校验测试；全套 469 绿
 ### v0.3.18-dev.6（2026-12-03）
 
 S17-F 皮肤系统（R0-9 三层：内置三档 + 变量覆盖 + 包声明皮肤）：
