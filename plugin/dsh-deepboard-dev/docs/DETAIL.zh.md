@@ -2,6 +2,14 @@
 
 ## 更新日志
 
+### v0.3.18-dev.9（2026-12-03）
+
+浅色主题可读性修（用户反馈「好丑」：浅色下侧栏/输入框白底白字）：
+
+- **根因（CDP 实测）**：插件渲染在宿主页面内，宿主深色主题给 body 设了白色文字；插件里未显式声明 `color` 的元素（如 `.episode-title` 这类 button）**继承了宿主的白字**，浅色主题下变白底白字（实测 `bg:#fff / color:#fff`）。主题令牌本身是正常的（浅色下侧栏 #e4e6eb、卡片白底深字都已生效）
+- **修法**：给插件根容器 + 全部 portal 浮层（palette/node-menu/anno/diff-modal/mini-drawer/artifact-preview/prompt-preview/stage-view/pack-page）设基准 `color: var(--db-text)`，形成正确继承起点
+- **令牌补全**：5 处硬编码浅色文字（artifact-md 标题/strong、mini-msg-text、node-menu-item）收进令牌；新增 `--db-line`/`--db-line-soft`（白色叠加描边→浅色翻深线）、`--db-bg-canvas`/`--db-text-gray`/`--db-ink-on-light`（后两者与画布底用精确历史值，**dark 观感逐像素不变**；ink-on-light 为恒量不随主题）
+- 护栏测试同步：新增恒量令牌豁免清单（`--db-ink-on-light` 故意不覆盖 light）；全套 474 绿
 ### v0.3.18-dev.8（2026-12-03）
 
 崩溃即时修（线上 TypeError：工作台一打开就崩）：

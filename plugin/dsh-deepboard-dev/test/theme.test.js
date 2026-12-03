@@ -98,8 +98,11 @@ test('style.css 令牌护栏：所有 var(--db-*) 引用都有定义；light 覆
   const lightMatch = css.match(/html\[data-db-theme='light'\] \{([^}]+)\}/)
   assert.ok(lightMatch, 'light 覆盖集块存在')
   const lightBlock = lightMatch[1]
+  // 恒量令牌：设计上不随主题翻转（如"浅底上的深字"），豁免 light 覆盖要求
+  const THEME_CONSTANT_TOKENS = new Set(['--db-ink-on-light'])
   for (const token of referenced) {
     assert.ok(css.includes(`${token}:`), `引用的 ${token} 必须有定义`)
+    if (THEME_CONSTANT_TOKENS.has(token)) continue
     assert.ok(lightBlock.includes(`${token}:`), `light 覆盖集必须覆盖 ${token}（主题切换不留 dark 残留）`)
   }
   assert.ok(referenced.size >= Object.keys(DARK_DEFAULTS).length - 1, `令牌引用面足够广（实际 ${referenced.size} 个）`)
