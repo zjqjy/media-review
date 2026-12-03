@@ -29,7 +29,12 @@
   --db-accent-red: #f87171;     /* 危险/删除 */
   --db-green-soft: #7fd6a4;     /* kb 系浅绿文字 */
   --db-green-bright: #4ade80;   /* 亮绿状态 */
-  --db-blue-soft: #9fc0ff;      /* 浅蓝文字 */
+  --db-blue-soft: #9fc0ff;          /* 浅蓝文字 */
+  --db-line: rgba(255, 255, 255, .09);
+  --db-line-soft: rgba(255, 255, 255, .04);
+  --db-bg-canvas: #0d0d0f;          /* 画布底（dark 精确值） */
+  --db-text-gray: #3a3d42;          /* 灰条目文字 */
+  --db-ink-on-light: #16171a;       /* 浅底上的深字（恒深，不随主题） */
 }
 html[data-db-theme='light'] {
   --db-bg-page: #f5f6f8;
@@ -57,6 +62,10 @@ html[data-db-theme='light'] {
   --db-green-soft: #14804a;
   --db-green-bright: #16a34a;
   --db-blue-soft: #3358c9;
+  --db-line: rgba(0, 0, 0, .14);
+  --db-line-soft: rgba(0, 0, 0, .06);
+  --db-bg-canvas: #f0f1f4;
+  --db-text-gray: #8a9099;
 }
 /* dsh-deepboard-dev 工作台：深色画布观感，对照 mockup 工作台全景 */
 .dsh-deepboard-dev-host,
@@ -75,11 +84,11 @@ html[data-db-theme='light'] {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid rgba(255, 255, 255, .09);
+  border: 1px solid var(--db-line);
   border-radius: 999px;
   background: rgba(22, 23, 28, .82);
   backdrop-filter: blur(8px);
-  box-shadow: 0 3px 12px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .04);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .38), inset 0 1px 0 var(--db-line-soft);
   -webkit-app-region: no-drag;
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
@@ -101,14 +110,14 @@ html[data-db-theme='light'] {
   white-space: nowrap;
   transition: color .15s ease, background .15s ease;
 }
-.studio-switch button:hover { color: var(--db-text); background: rgba(255, 255, 255, .07); }
+.studio-switch button:hover { color: var(--db-text); background: var(--db-line); }
 .studio-switch button.active {
-  color: #16171a;
+  color: var(--db-ink-on-light);
   background: linear-gradient(180deg, #f7f8fa, #e6e8ec);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .7);
 }
 .studio-switch button:hover { color: var(--db-text-bright); }
-.studio-switch button.active { background: #f2f3f5; color: #16171a; }
+.studio-switch button.active { background: #f2f3f5; color: var(--db-ink-on-light); }
 /* B7 胶囊可移动：整胶囊 grab 手势示意可拖；拖动中 grabbing；pointer 拖拽需关触摸默认手势与文本选区 */
 .studio-switch { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .studio-switch.dragging { cursor: grabbing; }
@@ -123,7 +132,7 @@ html[data-db-theme='light'] {
   position: fixed;
   z-index: 100;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0 0;
-  background: #0d0d0f;
+  background: var(--db-bg-sunken);
   color: var(--db-text-bright);
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: 13px;
@@ -175,7 +184,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   gap: 10px;
   cursor: pointer;
 }
-.studio-sidebar.collapsed:hover { background: #14151a; }
+.studio-sidebar.collapsed:hover { background: var(--db-bg-input); }
 .studio-sidebar.collapsed .side-expand-word {
   writing-mode: vertical-rl;
   letter-spacing: 4px;
@@ -282,7 +291,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .episode-menu-item:hover:not(:disabled) { background: var(--db-bg-raise); }
 .episode-menu-item:disabled { cursor: not-allowed; }
 .episode-menu-item.gray { color: var(--db-text-faint); }
-.episode-menu-item.gray .episode-menu-cwd { color: #3a3d42; }
+.episode-menu-item.gray .episode-menu-cwd { color: var(--db-text-gray); }
 .episode-menu-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .episode-menu-cwd { color: var(--db-text-dim); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .episode-menu-item.open-wizard {
@@ -342,7 +351,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 
 .studio-main { flex: 1; min-width: 0; position: relative; }
 .canvas-wrap { position: absolute; inset: 0; }
-.react-flow { background: #0d0d0f; }
+.react-flow { background: var(--db-bg-canvas); }
 
 .canvas-toolbar {
   position: absolute;
@@ -1595,7 +1604,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .update-banner b { color: var(--db-accent-amber); }
 .update-banner button {
   padding: 2px 8px; font-family: inherit; font-size: 11px; cursor: pointer;
-  color: var(--db-bg-sunken); background: var(--db-accent-amber); border: 0; border-radius: 4px;
+  color: var(--db-ink-on-light); background: var(--db-accent-amber); border: 0; border-radius: 4px;
 }
 .update-banner button[title*='不再提示'] { background: transparent; color: var(--db-text-mid); }
 /* P36 常驻检查更新入口（工具条尾部，低调样式与键位按钮一致） */
@@ -1777,7 +1786,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .artifact-md { white-space: normal; }
 .artifact-md h1, .artifact-md h2, .artifact-md h3, .artifact-md h4 {
   margin: 10px 0 4px;
-  color: #e8ebf0;
+  color: var(--db-text-bright);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -1785,7 +1794,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .artifact-md p { margin: 4px 0; }
 .artifact-md ul, .artifact-md ol { margin: 4px 0; padding-left: 20px; }
 .artifact-md li { margin: 2px 0; }
-.artifact-md strong { color: #e8ebf0; }
+.artifact-md strong { color: var(--db-text-bright); }
 .artifact-md blockquote {
   margin: 6px 0;
   padding: 2px 10px;
@@ -1916,7 +1925,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   max-height: 62vh;
   display: flex;
   flex-direction: column;
-  background: #1c1d22;
+  background: var(--db-bg-raised);
   border: 1px solid var(--db-border-mid);
   border-radius: 10px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
@@ -1926,7 +1935,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid #2a2c33;
+  border-bottom: 1px solid var(--db-bg-raise);
 }
 .mini-drawer-title {
   flex: 1;
@@ -1940,7 +1949,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 }
 .mini-drawer-btn {
   flex: none;
-  background: rgba(255, 255, 255, .06);
+  background: var(--db-line-soft);
   border: 1px solid var(--db-border-mid);
   border-radius: 6px;
   color: #9fb6d9;
@@ -1963,10 +1972,10 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .mini-msg-text {
   font-size: 12px;
   line-height: 1.55;
-  color: #cfd3d9;
+  color: var(--db-text-soft);
   white-space: pre-wrap;
   word-break: break-word;
-  background: rgba(255, 255, 255, .04);
+  background: var(--db-line-soft);
   border-radius: 6px;
   padding: 6px 8px;
 }
@@ -1992,7 +2001,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   padding: 4px;
   display: flex;
   flex-direction: column;
-  background: #1c1d22;
+  background: var(--db-bg-raised);
   border: 1px solid var(--db-border-mid);
   border-radius: 8px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, .5);
@@ -2001,7 +2010,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   text-align: left;
   border: 0;
   background: transparent;
-  color: #cfd3d9;
+  color: var(--db-text-soft);
   font-size: 12px;
   padding: 6px 10px;
   border-radius: 6px;
@@ -2063,7 +2072,7 @@ button.side-label-toggle .stage-current { margin-left: auto; }
   align-items: center;
   justify-content: center;
 }
-.ctx-swatch-clear:hover { color: var(--db-text-bright); border-color: rgba(255, 255, 255, .5); }
+.ctx-swatch-clear:hover { color: var(--db-text-bright); border-color: var(--db-border-strong); }
 .ctx-note { padding: 2px 6px 4px 10px; }
 .ctx-note-input {
   width: 100%;
@@ -2519,3 +2528,22 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 .theme-menu-item:hover { background: var(--db-bg-raise); }
 .theme-menu-item.active { border-color: var(--db-accent-blue); color: var(--db-accent-blue); }
 .theme-menu-mark { flex: none; color: var(--db-accent-blue); }
+/* ── S17-F 浅色可读性基准：插件内文字默认走令牌 ──
+   插件渲染在宿主页面里，宿主深色主题会给 body 设白色文字；未显式声明 color 的插件元素
+   （如 .episode-title 这类 button）会继承成白字，浅色主题下变白底白字。
+   这里给插件根容器与全部 portal 浮层设基准文字色，形成正确的继承起点。 */
+.dsh-deepboard-dev-host,
+.canvas-wrap,
+.palette-panel,
+.node-menu,
+.anno-composer,
+.anno-list,
+.diff-modal,
+.mini-drawer,
+.artifact-preview,
+.prompt-preview,
+.stage-view,
+.pack-page,
+.update-banner {
+  color: var(--db-text);
+}

@@ -1,6 +1,6 @@
 {
   "name": "dsh-deepboard-dev",
-  "version": "0.3.18-dev.8",
+  "version": "0.3.18-dev.9",
   "description": "自媒体一条视频的常驻无限画布工作台：人批注、会话干活、零切换。",
   "type": "module",
   "main": "index.js",
