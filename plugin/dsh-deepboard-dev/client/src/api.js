@@ -44,6 +44,32 @@ export async function deletePackBinding(cwd) {
   return body.binding
 }
 
+// ── S17-C 包阶段态：GET 解析（包自管路径含惰性初始化落盘）；advance 推进（乐观 rev，409 冲突）──
+// 响应 {source:'episode'|'pack'|'none', packId?, stages?, rev?}——source='episode' 时客户端直接用
+// episode.stages（媒体现状），'pack' 才走本端点的推进。
+export async function fetchPackStages(cwd) {
+  const url = cwd ? `/deepboard-dev/api/pack-stages?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/pack-stages'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `包阶段态读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function postPackStageAdvance({ cwd, mode, rev }) {
+  const res = await fetch('/deepboard-dev/api/pack-stages/advance', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), mode, rev }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `包阶段推进失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}
+
 export async function fetchEpisode(cwd) {
   const url = cwd ? `/deepboard-dev/api/episode?cwd=${encodeURIComponent(cwd)}` : '/deepboard-dev/api/episode'
   const res = await fetch(url)

@@ -10,11 +10,11 @@
 import { readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { InputError, saveJson } from './episode.js'
+// MEDIA_PACK_ID 住纯层（pack_manifest.js，client bundle 可 import；本文件是 host 端 fs 层）
+import { MEDIA_PACK_ID } from './pack_manifest.js'
 
 export const BINDING_DIRNAME = '.deepboard'
 export const BINDING_FILENAME = 'pack.json'
-// R0-7 存量认领的目标包：官方媒体包（S17-E 包化后它升级为媒体工作流包，id 不变，向前兼容）
-export const MEDIA_PACK_ID = 'official:media'
 
 export function bindingFileOf(cwd) {
   return join(cwd, BINDING_DIRNAME, BINDING_FILENAME)
@@ -108,6 +108,54 @@ export async function clearPackBinding(cwd) {
     if (error?.code === 'ENOENT') return false
     throw error
   }
+}
+
+// ── S17-C 包自管阶段态（.deepboard/stages.json）：非媒体包（或媒体裸目录尚无 episode）的阶段
+// 进度存储。媒体项目有 episode 时阶段态走 episode.stages（现状不动，R0-4 封存口径）——本文件
+// 只服务包自管路径。形状 {version:1, packId, stages:{key:state}, rev}；换绑到别的包 → 重置新包
+// 初始态（包阶段进度不属用户内容，R0-4「永不删数据」指画布卡/产物/批注，不在此列）。
+export function stageStateFileOf(cwd) {
+  return join(cwd, BINDING_DIRNAME, 'stages.json')
+}
+
+// 读包阶段态：文件缺失回 null；坏 JSON/形状不对/rev 非正整数回 null（按无态处理，GET 会重置——
+// 阶段态是进度缓存不是用户内容，宁重置不炸）。
+export function parseStageStateDoc(text) {
+  if (typeof text !== 'string') return null
+  const clean = text.replace(/^\uFEFF/, '').trim()
+  if (clean === '') return null
+  let doc
+  try {
+    doc = JSON.parse(clean)
+  } catch {
+    return null
+  }
+  if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) return null
+  const packId = typeof doc.packId === 'string' ? doc.packId.trim() : ''
+  const rev = doc.rev
+  const stages = doc.stages
+  if (packId === '' || Number.isSafeInteger(rev) === false || rev < 1
+    || stages === null || typeof stages !== 'object' || Array.isArray(stages)) return null
+  return { packId, rev, stages }
+}
+
+export async function readStageStateText(cwd) {
+  try {
+    return await readFile(stageStateFileOf(cwd), 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+// 写包阶段态（rev 由调用方传：初始化=1，推进=旧 rev+1）
+export async function writeStageState(cwd, packId, stages, rev) {
+  const id = typeof packId === 'string' ? packId.trim() : ''
+  if (id === '') throw new InputError('packId 不能为空（包自管阶段态必须挂在绑定包上）')
+  if (Number.isSafeInteger(rev) === false || rev < 1) throw new InputError('rev 必须是正整数（乐观版本号）')
+  const doc = { version: 1, packId: id, stages, rev }
+  await saveJson(stageStateFileOf(cwd), doc)
+  return doc
 }
 
 // ── fs 编排层：GET 解析（含 R0-7 一次性认领落盘）──

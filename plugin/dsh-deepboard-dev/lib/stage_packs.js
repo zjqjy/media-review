@@ -6,6 +6,22 @@
 // 用户指令或本路要求已明确任务时，以用户意图为准。
 // 音轨（voiceover）阶段已撤销不写包；storyboard/assets/publish/review 暂无包——活跃时回通用包。
 
+// ── S17-C 媒体工作流包的阶段声明（单一来源）：client 侧栏（stages.js）与 lib/packs.js 官方包
+// 清单共用这一份；绑媒体包 = 侧栏现状十阶段（R0-4「换绑只动三件事」的现状锚）。
+// 顺序=流水线（lib/bootstrap.js STAGE_KEYS 同序）；标签与 client/src/stages.js 原文案逐字一致。
+export const MEDIA_STAGES = Object.freeze([
+  { key: 'research', label: '调研' },
+  { key: 'outline', label: '大纲' },
+  { key: 'script', label: '逐字稿' },
+  { key: 'voiceover', label: '口播+粗剪' },
+  { key: 'cards', label: '脚本' },
+  { key: 'storyboard', label: '分镜' },
+  { key: 'assets', label: '素材' },
+  { key: 'compose', label: '合成' },
+  { key: 'publish', label: '发布' },
+  { key: 'review', label: '复盘' },
+])
+
 // 包序=流水线顺序（lib/bootstrap.js STAGE_KEYS 的子集，音轨已撤销跳过）；多阶段同时 active 时取先者。
 export const STAGE_PACK_ORDER = ['research', 'outline', 'script', 'cards', 'compose']
 

@@ -18,7 +18,7 @@ import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal, StudioRenameDialog } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchPacks, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 import { CLIPBOARD_MIME, COPYABLE_TYPES, loadClipboard, payloadForProject, pastePlacement, readClipboardPayload, saveClipboard, serializeCopy } from './clipboard.js'
@@ -100,7 +100,7 @@ function CanvasShortcutsPanel({ onClose }) {
   )
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack, packs = [], reloadPacks = null, elementKinds = null }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -694,21 +694,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   useEffect(() => {
     fetchSkills().then(body => setSkills(Array.isArray(body.skills) ? body.skills : [])).catch(() => {})
   }, [])
-  // ── S16-D 能力包清单：palette 数据源 + AI 卡 chips/组包注入的名称字典。打开 palette 时重扫
-  //（.canvas-packs 新放包目录后点开即现，不必刷新页面）；读取失败保持空清单（卡 chips 回退 id 显示）。
-  const [packs, setPacks] = useState([])
+  // ── S16-D 能力包清单 → S17-C 提升到 Workbench 统一持有（侧栏阶段模型共用一份），本组件只收
+  // packs props；palette 打开时调 reloadPacks() 重扫本地包目录（.canvas-packs 新放包打开即现）。
   const [paletteOpen, setPaletteOpen] = useState(false)
   // ── S17-B 工作流包绑定 UI：空态绑定页（R0-6）会话内收起记忆 + 工具条「工作流包」面板开合。
   // 项目切换时收起态复位（换项目重新面对绑定选择）。binding 本体在 Workbench（侧栏 C 步也要用）。
   const [packPanelOpen, setPackPanelOpen] = useState(false)
   const [packPageDismissed, setPackPageDismissed] = useState(false)
   useEffect(() => {
-    let alive = true
-    fetchPacks(cwd ?? undefined)
-      .then(body => { if (alive === true) setPacks(Array.isArray(body.packs) ? body.packs : []) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [cwd, paletteOpen])
+    if (paletteOpen === true && typeof reloadPacks === 'function') reloadPacks()
+  }, [paletteOpen, reloadPacks])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -2288,15 +2283,20 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
             persist()
           }}
         >+ 网页</button>
-        <button type="button" onClick={addAssetNode}>+ 素材</button>
+        {/* S17-C 入口随包（R0-5 管入口不管注册）：素材/导入逐字稿=媒体包 elements 声明才显示；
+            EM 项目卡=EM 包 elements；基础入口（AI/便利贴/文本/网页/容器）恒在=裸画布。
+            binding 未解析（null）时按隐藏处理，解析后立即回位（媒体项目毫秒级闪过）。 */}
+        {elementKinds !== null && elementKinds.has('asset') ? <button type="button" onClick={addAssetNode}>+ 素材</button> : null}
         {/* S16-B EM 项目卡创建入口：选目录（含 .em/state.md 才建）→ 只读聚合卡（摘要活取不落快照） */}
-        <button
-          type="button"
-          title="选择 EM 项目目录（需含 .em/state.md），画布挂只读项目卡"
-          onClick={() => { addEmProjectNode().catch(() => notify('EM 项目卡创建失败')) }}
-        >+ EM 项目卡</button>
+        {elementKinds !== null && elementKinds.has('em_project') ? (
+          <button
+            type="button"
+            title="选择 EM 项目目录（需含 .em/state.md），画布挂只读项目卡"
+            onClick={() => { addEmProjectNode().catch(() => notify('EM 项目卡创建失败')) }}
+          >+ EM 项目卡</button>
+        ) : null}
         {/* 导入逐字稿：任意阶段可用(底稿/换稿都合理);脚本卡定稿态由工具侧拦截 */}
-        <button type="button" onClick={importScript}>导入逐字稿</button>
+        {elementKinds !== null && elementKinds.has('script') ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
         <button type="button" disabled={selectedCount === 0} onClick={packContainer}>打包为容器</button>
         {hasSelectedGroup ? <button type="button" onClick={dissolveContainer}>解散容器</button> : null}
         {/* S16-D 能力 palette：官方/本地能力包+技能清单，选中 AI 卡后点「挂载」（真拖拽后置） */}

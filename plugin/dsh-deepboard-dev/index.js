@@ -16,7 +16,12 @@ import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSET
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
 import { listPacks } from './lib/packs.js'
-import { clearPackBinding, resolvePackBinding, writePackBinding } from './lib/pack_binding.js'
+import {
+  clearPackBinding, parseStageStateDoc, readStageStateText, resolvePackBinding,
+  writePackBinding, writeStageState,
+} from './lib/pack_binding.js'
+import { advanceStageStates, initialStageStatesOf } from './lib/pack_stages.js'
+import { MEDIA_PACK_ID } from './lib/pack_manifest.js'
 import { STAGE_PACKS } from './lib/stage_packs.js'
 
 export const name = packageMetadata.name
@@ -1292,6 +1297,68 @@ export function apply(ctx) {
         const dir = await cwdFrom(url.searchParams.get('cwd'))
         await clearPackBinding(dir)
         return sendJson(res, 200, { ok: true, binding: { bound: false, corrupt: false } })
+      }
+      // ── S17-C 包阶段态：非媒体包（或媒体裸目录无 episode）的阶段进度存 .deepboard/stages.json。
+      // GET 惰性初始化（首次访问落盘 first-active 其余 locked）；媒体包+有 episode → source:'episode'
+      // （阶段态走 episode.stages 现状，本端点不碰）；未绑/包未声明 stages → source:'none'（侧栏隐藏）。
+      const declaredPackStagesOf = async dir => {
+        const binding = await resolvePackBinding(dir)
+        if (binding.bound !== true) return { binding: null, pack: null, declared: [] }
+        const packs = await listPacks({ projectCwd: dir })
+        const pack = packs.find(item => item?.id === binding.packId) ?? null
+        const declared = Array.isArray(pack?.stages) ? pack.stages : []
+        return { binding, pack, declared }
+      }
+      const packStageStateOf = async dir => {
+        const { binding, pack, declared } = await declaredPackStagesOf(dir)
+        if (binding === null || declared.length === 0) return { source: 'none' }
+        if (binding.packId === MEDIA_PACK_ID) {
+          // 媒体阶段态以 episode.stages 为准（现状锚）；裸目录无 episode 落包自管
+          try {
+            const episode = await storeFor(dir).read()
+            if (episode?.stages !== null && typeof episode.stages === 'object') return { source: 'episode' }
+          } catch (error) {
+            if (error?.missingEpisode !== true) throw error
+          }
+        }
+        const onDisk = parseStageStateDoc(await readStageStateText(dir))
+        if (onDisk !== null && onDisk.packId === binding.packId) {
+          return { source: 'pack', packId: onDisk.packId, stages: onDisk.stages, rev: onDisk.rev }
+        }
+        // 首次访问 / 换绑后重置：惰性初始化落盘（显式文件为准）
+        const created = await writeStageState(dir, binding.packId, initialStageStatesOf(declared), 1)
+        return { source: 'pack', packId: created.packId, stages: created.stages, rev: created.rev }
+      }
+      if (path === '/deepboard-dev/api/pack-stages' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        return sendJson(res, 200, { ok: true, ...(await packStageStateOf(dir)) })
+      }
+      if (path === '/deepboard-dev/api/pack-stages/advance' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const mode = body?.mode === 'skip' ? 'skip' : 'advance'
+        const current = await packStageStateOf(dir)
+        if (current.source !== 'pack') {
+          throw new InputError(current.source === 'episode'
+            ? '媒体项目阶段态走 episode.stages：请用 /deepboard-dev/api/stages/advance'
+            : '当前项目无包自管阶段（未绑定或绑定包未声明 stages）')
+        }
+        if (!Number.isSafeInteger(body?.rev)) throw new InputError('rev 缺少：乐观版本号（取自最近一次 pack-stages 读取）')
+        if (body.rev !== current.rev) {
+          const error = new ConflictError(`版本冲突：stages.json 当前 rev=${current.rev}，提交基于 rev=${body.rev}；请先重新读取`)
+          error.currentRev = current.rev
+          throw error
+        }
+        const { binding, declared } = await declaredPackStagesOf(dir)
+        const declaredKeys = declared.map(stage => (typeof stage === 'string' ? stage : stage?.key)).filter(key => typeof key === 'string' && key !== '')
+        let next
+        try {
+          next = advanceStageStates(current.stages, declaredKeys, mode)
+        } catch (error) {
+          throw new InputError(error?.message ?? '阶段推进失败')
+        }
+        const written = await writeStageState(dir, binding.packId, next, current.rev + 1)
+        return sendJson(res, 200, { ok: true, source: 'pack', packId: written.packId, stages: written.stages, rev: written.rev })
       }
       if (path === '/deepboard-dev/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
