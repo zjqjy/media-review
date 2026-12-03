@@ -1,8 +1,8 @@
 {
   "feature": "S17-workflow-pack-model",
   "grade": "deep",
-  "stage": "planned",
-  "substep": "S17-A",
+  "stage": "developing",
+  "substep": "S17-B",
   "discussion_id": "20261203-workflow-pack-model",
   "created_at": "2026-12-03",
   "phases": {
@@ -13,6 +13,8 @@
     "milestones": "completed"
   },
   "substeps": ["A", "B", "C", "D", "E", "F"],
-  "done": [],
+  "done": [
+    { "id": "S17-A", "note": "性能快赢+包 manifest v2 已入库（1e6bdd4，0.3.18-dev.2 已发私有源）：轮询三连（pub/sub 时钟/JSON 变更检测/memo+视口裁剪）+ episode 变更检测；manifest v2 四件套校验 lib/pack_manifest.js + docs/PACK-MANIFEST.zh.md；测试 398→416 全过", "at": "2026-12-03" }
+  ],
   "updated": "2026-12-03"
 }
