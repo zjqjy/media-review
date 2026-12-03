@@ -90,6 +90,14 @@ export function Workbench({ active, ctx, switchToDialog }) {
     () => declaredElementKindsOf(binding, packs),
     [binding, packs],
   )
+  // S17-D prompt 分层的数据源：阶段资产包只随「媒体包+episode」来源注入（随包门控）；活跃阶段
+  // key 供推荐/上下文用（episode 兜底：未绑但项目有 episode 的遗留场景）。
+  const stagePackEnabled = stagesModel.source === 'episode'
+  const activeStageKey = useMemo(() => {
+    if (stagesModel.source === 'none') return ''
+    const active = (Array.isArray(stagesModel.stages) ? stagesModel.stages : []).find(stage => stage.state === 'active')
+    return active?.key ?? ''
+  }, [stagesModel])
 
   useEffect(() => { reload() }, [reload])
 
@@ -259,6 +267,8 @@ export function Workbench({ active, ctx, switchToDialog }) {
               packs={packs}
               reloadPacks={reloadPacks}
               elementKinds={elementKinds}
+              stagePackEnabled={stagePackEnabled}
+              activeStageKey={activeStageKey}
             />
           )}
       </main>

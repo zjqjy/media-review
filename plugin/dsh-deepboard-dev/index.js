@@ -22,7 +22,7 @@ import {
 } from './lib/pack_binding.js'
 import { advanceStageStates, initialStageStatesOf } from './lib/pack_stages.js'
 import { MEDIA_PACK_ID } from './lib/pack_manifest.js'
-import { STAGE_PACKS } from './lib/stage_packs.js'
+import { STAGE_PACKS, stagePackOf } from './lib/stage_packs.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -335,6 +335,9 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf, sessionCwdOf })
         return {
           title: episode.title,
           stage: currentStageOf(episode.stages),
+          // S17-D prompt 瘦身配套：阶段资产包不随 prompt 常驻（压缩成指路行），AI 按需在此自取
+          // 全文（阶段说明/产物规范/常见歧义）。包数据=lib/stage_packs.js（host 与 prompt 注入同源）。
+          stagePack: stagePackOf(episode.stages),
           rows: episode.script.rows.map(row => ({ no: row.no, section: row.section, voice: row.voice.slice(0, 40) })),
           cards: episode.cards,
           pendingAnnotations: episode.annotations.filter(item => item.resolved === false),

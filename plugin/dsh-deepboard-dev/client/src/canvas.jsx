@@ -21,6 +21,8 @@ import { StageViewPanel } from './stage-view.jsx'
 import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
+// S17-D 绑定包剧本解析（playbook 注入数据源；纯层 client 可 import）
+import { boundPlaybookOf } from '../../lib/pack_stages.js'
 import { CLIPBOARD_MIME, COPYABLE_TYPES, loadClipboard, payloadForProject, pastePlacement, readClipboardPayload, saveClipboard, serializeCopy } from './clipboard.js'
 import { checkForUpdate } from './update-check.js'
 import { activeStageKeyOf, stagePackOf } from '../../lib/stage_packs.js'
@@ -100,7 +102,7 @@ function CanvasShortcutsPanel({ onClose }) {
   )
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack, packs = [], reloadPacks = null, elementKinds = null }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack, packs = [], reloadPacks = null, elementKinds = null, stagePackEnabled = false, activeStageKey = '' }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -704,6 +706,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   useEffect(() => {
     if (paletteOpen === true && typeof reloadPacks === 'function') reloadPacks()
   }, [paletteOpen, reloadPacks])
+  // S17-D 绑定包剧本（playbook）：AI 卡/镜头卡发起时注入 prompt 最高优先级段的数据源。
+  // 绑定/包清单变化即重算；未绑/包未声明 playbook → null（不注入）。
+  const boundPlaybook = useMemo(() => boundPlaybookOf(binding, packs), [binding, packs])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -1625,8 +1630,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       card: episode.cards?.[rxx] ?? null,
       annotations: pendingAnnotationsOf(episode, rxx),
       projectCwd: cwd,
-      // B14 阶段边界：镜头卡路径同源注入（当前活跃阶段+不越阶产出）
-      stagePack: stagePackOf(episode?.stages),
+      // B14 阶段边界：镜头卡路径同源注入（S17-D 起随包门控+单行压缩版）
+      stagePack: stagePackEnabled === true ? stagePackOf(episode?.stages) : null,
+      // S17-D 剧本注入：镜头卡发起同享绑定包剧本（最高优先级段）
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     // B13 落点：镜头卡走整期会话；未绑定整期会话时 sessionTarget 会回退当前打开的会话——
     // 预览里明示落点+发送后 toast，不再静默。落点信息算好传给浮层。
@@ -1636,7 +1644,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       send: finalText => sendViaBridge(finalText, episode?.session?.id),
       target,
     })
-  }, [ctx, cwd, episode, openPromptPreview, rows, sendViaBridge])
+  }, [boundPlaybook, ctx, cwd, episode, openPromptPreview, rows, sendViaBridge, stagePackEnabled])
 
   // S11/M3 拆分：组装 AI 卡输入（processAiNode 发送 / 查看输入全貌只读 共用）。
   // 统一读 episodeRef.current（技能快建等场景 conversation 刚落库、episode prop 还没流回来的兜底）；
@@ -1681,11 +1689,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       .map(id => skills.find(item => item?.id === id))
       .filter(item => item !== undefined)
       .map(item => ({ id: item.id, hint: typeof item.hint === 'string' ? item.hint : '' }))
-    // S12-R0-3 阶段资产包：按 episode.stages 当前活跃阶段取包（无匹配回通用包），
-    // 替代旧 stageMode 二判断——prompt 尾部从「二选一文案」变成「对应资产包全文」。
-    const stagePack = stagePackOf(episode?.stages)
-    // S16-E 阶段推荐：活跃阶段 key 与全量包清单一并传给组装（palette ⭐ 与组包提示同一口径）
-    const stageKey = activeStageKeyOf(episode?.stages)
+    // S12-R0-3 阶段资产包 → S17-D/R0-8 随包门控：仅媒体包+episode 来源（stagePackEnabled）注入
+    //（两行指路版）；包自管阶段/未绑=不注入（媒体阶段规矩归媒体包，剧本归绑定包）。
+    // 阶段推荐已退出 prompt（palette ⭐ 徽章保留视觉推荐）。
+    const stagePack = stagePackEnabled === true ? stagePackOf(episode?.stages) : null
     // C1.4 结构化组装：每路输入块带「本路要求」（实时读边上的 note，重组时取最新编辑）。
     // S11/M2 挂回自动带批注：边注为空时用该路产物的批注摘要兜底（mergeWireNote，边注编辑优先）。
     const noteOfEdge = edgeId => {
@@ -1712,8 +1719,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       graphCard,
       attachedPacks: attachedPacksArg,
       attachedSkills: attachedSkillsArg,
-      allPacks: packs,
-      activeStage: stageKey,
+      // S17-D 剧本注入：绑定包 playbook（最高优先级段）
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     // 输入全貌浮层里改指令/换技能：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
     // B16：rebuild 第二参=浮层下拉当前选的技能 id（换绑后重组 prompt，技能指令跟着变）。
@@ -1730,8 +1738,8 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       graphCard,
       attachedPacks: attachedPacksArg,
       attachedSkills: attachedSkillsArg,
-      allPacks: packs,
-      activeStage: stageKey,
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     return {
       promptText,
@@ -1752,7 +1760,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       boundSessionId,
       conversation,
     }
-  }, [changeAiSkill, cwd, notify, skills, packs])
+  }, [boundPlaybook, changeAiSkill, cwd, notify, packs, skills, stagePackEnabled])
 
   const processAiNode = useCallback(async (id, options = {}) => {
     const { promptText, overview, boundSessionId, conversation } = await assembleAiNode(id, options)
