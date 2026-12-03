@@ -2,7 +2,7 @@
   "feature": "S17-workflow-pack-model",
   "grade": "deep",
   "stage": "developing",
-  "substep": "S17-D",
+  "substep": "S17-E",
   "discussion_id": "20261203-workflow-pack-model",
   "created_at": "2026-12-03",
   "phases": {
@@ -14,9 +14,10 @@
   },
   "substeps": ["A", "B", "C", "D", "E", "F"],
   "done": [
-    { "id": "S17-A", "note": "性能快赢+包 manifest v2 已入库（1e6bdd4，0.3.18-dev.2 已发私有源）：轮询三连（pub/sub 时钟/JSON 变更检测/memo+视口裁剪）+ episode 变更检测；manifest v2 四件套校验 lib/pack_manifest.js + docs/PACK-MANIFEST.zh.md；测试 398→416 全过", "at": "2026-12-03" },
-    { "id": "S17-B", "note": "项目级绑定+换绑已入库（6717f72+e96a620 前身，0.3.18-dev.3 已发私有源）：.deepboard/pack.json 读写三端点（GET 解析含 R0-7 存量认领落盘/PUT 校验换绑/DELETE 幂等解绑，坏文件报 corrupt 不自动改写）；裸画布起步（episode 404 不进向导）+ 空态页包卡片陈列 + 工具条「工作流包」面板；裸目录绑媒体后导入逐字稿就地建账；lib/pack_binding.js 四态决策+16 单测", "at": "2026-12-03" },
-    { "id": "S17-C", "note": "阶段/元素随包渲染已入库（4d1b4bb+e96a620，0.3.18-dev.4 已发私有源）：侧栏 stagesModelOf 纯模型四路来源（绑媒体=episode 现状锚/声明包=.deepboard/stages.json 包自管+惰性初始化+advance 乐观 rev/未绑=整段隐藏/换绑重置不串台）；工具条入口随包（+素材/+EM项目卡/导入逐字稿按绑定包 elements 过滤，基础入口恒在）；MEDIA_STAGES 单一来源；lib/pack_stages.js+端点 14 单测；全套 446 绿。注意 EM 阶段投影（换绑 EM=侧栏 EM 投影）随 S17-E 的 EM 插件包落地", "at": "2026-12-03" }
+    { "id": "S17-A", "note": "性能快赢+包 manifest v2 已入库（1e6bdd4，0.3.18-dev.2）：轮询三连+episode 变更检测；manifest v2 四件套校验 lib/pack_manifest.js + docs/PACK-MANIFEST.zh.md；测试 398→416", "at": "2026-12-03" },
+    { "id": "S17-B", "note": "项目级绑定+换绑已入库（6717f72，0.3.18-dev.3）：.deepboard/pack.json 三端点（GET 存量认领落盘/PUT 校验换绑/DELETE 幂等）；裸画布空态页=包卡片陈列+工具条「工作流包」面板；裸目录绑媒体后导入逐字稿就地建账；16 单测", "at": "2026-12-03" },
+    { "id": "S17-C", "note": "阶段/元素随包渲染已入库（4d1b4bb+e96a620，0.3.18-dev.4）：侧栏 stagesModelOf 四路来源（媒体=episode 现状锚/声明包=.deepboard/stages.json 包自管/未绑=隐藏/换绑重置）；工具条入口随包（素材/导入逐字稿/EM项目卡按 elements 过滤，基础入口恒在）；MEDIA_STAGES 单一来源；14 单测", "at": "2026-12-03" },
+    { "id": "S17-D", "note": "playbook 注入+prompt 分层已入库（013bf9f，0.3.18-dev.5）：绑包项目 AI 卡/镜头卡发起自动注入 playbook 最顶最高优先级段（skill 引用技能/inline 原文，未绑零注入）；上下文层压缩——资产包→两行指路（studio_get_episode 响应加 stagePack 字段=指路真实契约）/边界→单行/图卡→首末两行/【阶段推荐】行退出 prompt（S16-E 退役）；资产包+边界随包门控（只随媒体+episode 来源）。B20 千字包裹验收达成；全套 451 绿", "at": "2026-12-03" }
   ],
   "updated": "2026-12-03"
 }
