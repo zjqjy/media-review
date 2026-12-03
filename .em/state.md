@@ -5,17 +5,17 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + dsh-studio：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S17 🔄 开发中（A+B+C+D+F 已完成入库发版 0.3.18-dev.6；仅剩 S17-E 媒体包化迁移+EM 包骨架；deep 20261203）**——绑定/侧栏阶段/工具条入口/prompt 剧本与分层/皮肤三档全部随包已通（绑媒体=现状锚，未绑=裸画布，B20 千字包裹已瘦，dark 观感逐像素不变）/仅剩媒体自身包化=核心瘦身（E）∥ S16 🔄 开发全完成→HVR 验收中（A~E 已入库，hvr 第 1 条机器侧预验 394/394；第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.6**（P41/P41b 全隔离可并启）∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1** 已发官方 npm，含 B19 IME 修复）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S17 ✅ 全部完成（A~F 六子步全部入库发版，最新 0.3.18-dev.7；工作流包模型已落地）**——工作流包 manifest v2 四件套/项目级绑定 `.deepboard/pack.json`（单包互斥可换绑+存量自动认领+裸画布空态页）/侧栏阶段与工具条入口随包/AI 剧本注入+prompt 分层（B20 已瘦）/皮肤三档（dark 逐像素不变）/媒体包化声明源 lib/workflow_packs.js+EM 账本工作流包（住 EM 仓库）全部就绪；**待用户侧走查验收**（state.md 下一步第 2 条）∥ S16 🔄 HVR 验收中（第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.7** ∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1**）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-12-03
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S17-E 媒体包化迁移 + EM 包骨架**（唯一剩余子步）：媒体十阶段/工具条/技能抽成媒体工作流包声明（核心代码零媒体特判）；EM 插件包骨架住 embedded-project-manager 仓库（账本投影 + playbook 引用 /em）；plan 见 features/S17-workflow-pack-model/
-2. S17 全链路用户侧验证（更新插件到 0.3.18-dev.6）：①test_dev 打开自动绑媒体包+侧栏现状不变 ②解绑→侧栏阶段消失、工具条只剩基础入口 ③裸目录空态页绑声明包→侧栏出包阶段、AI 发起 prompt 以【工作流剧本】开头 ④**B20 验收：简单发送不再千字包裹** ⑤🎨切 light/auto 即时生效、dark 观感与之前无差异 ⑥包 theme 皮肤生效、解绑回落 ⑦大画布轮询不闪烁
+1. **S17 用户侧走查验收**（更新插件到 0.3.18-dev.7，按 features/S17-workflow-pack-model/requirements.md 七条验证标准逐条过）：①存量 test_dev 打开零感知自动绑媒体包 ②工具条【📦】解绑→侧栏阶段消失、只剩基础入口、侧栏品牌变「画布/未绑定工作流包」 ③裸目录空态页绑包即用 ④**B20：简单发送不再千字包裹** ⑤绑 EM 包（EM 仓库 .canvas-packs/em-ledger）→ 侧栏品牌 EM、+EM 项目卡、AI 发起 prompt 以【工作流剧本】开头 ⑥🎨切 light/auto 生效、dark 观感无差异 ⑦150+ 卡大画布轮询不闪烁 → 走完 `/em verify s17`
+2. **S10 收官合并 main**（S17 全绿的现在是最佳合并窗口）；合并前按需 cherry-pick 关键修复回 feature/dsh-studio 正式线
 3. S16 收官：hvr.md 第 2~6 条用户走查 → /em verify s16
-1. **S16-A 卡种注册表接缝+client 跨插件 spike**（S24 ⑧.3 首件事）→ `/em verify s16-a`；依赖链 A→B/C/D→E 见 `features/S16-canvas-core-p1/plan.md`（方案依据 S24 报告，在 EM 仓库账本）
+1. **S16-A 卡种注册表接缝+client 跨插件 spike**（S24 ⑧.3 首件事）→ `/em verify s16-a`
 2. bug 队列 B3/B4/B5（容器重命名/缩放单轴/划选批注）在正式分支走「统一修」
-3. S14/S15 em verify 补账；S10 收官合并 main；S7/S6 尾巴待用户
+3. S17 遗留：L1 插件化（em_project/em_step 卡种组件搬出核心到 EM 独立 DSH 插件）；S14/S15 em verify 补账；S7/S6 尾巴待用户
 
 ## 最近关键决策
 - [2026-11-30] **S16 立项（画布核心一期 R2 落盘）**：全量一期五件套（R0-1）——卡种注册表+EM 只读适配器+kb-mcp 注册与知识卡回链+palette v1 拖挂与能力组显示+阶段推荐 v1；同画布混排+聚合优先（R0-2，常驻仅 1 张 EM 项目卡，禁止全量铺卡）；kb 已是 MCP（S23-D）→ 只做注册+知识卡落画布；分支 feature/canvas-core，正式分支不动
