@@ -5,15 +5,14 @@
 ## Meta
 - **项目**: media-review（自媒体 skill /media 门面 + dsh-studio：DSH 原生画布工作台插件）
 - **类型**: general
-- **当前步骤**: **S17 🔄 开发中（A+B+C 已完成入库发版 0.3.18-dev.4；下一步 S17-D playbook 注入+prompt 新契约（B20 验收）；其后 E∥F；deep 20261203）**——绑定 `.deepboard/pack.json` 已通/侧栏阶段与工具条入口已随包（绑媒体=现状锚，未绑=隐藏，声明包=.deepboard/stages.json 包自管）/媒体自身包化=核心瘦身/皮肤三层（R0-9）/prompt 分层（B20 并入）∥ S16 🔄 开发全完成→HVR 验收中（A~E 已入库，hvr 第 1 条机器侧预验 394/394；第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.4**（P41/P41b 全隔离可并启）∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1** 已发官方 npm，含 B19 IME 修复）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
+- **当前步骤**: **S17 🔄 开发中（A+B+C+D 已完成入库发版 0.3.18-dev.5；下一步 S17-E 媒体包化+EM 包骨架 ∥ S17-F 皮肤系统可并行；deep 20261203）**——绑定/侧栏阶段/工具条入口/prompt 剧本与分层全部随包已通（绑媒体=现状锚，未绑=裸画布，B20 千字包裹已瘦）/媒体自身包化=核心瘦身（E）/皮肤三层（R0-9，F）∥ S16 🔄 开发全完成→HVR 验收中（A~E 已入库，hvr 第 1 条机器侧预验 394/394；第 2~6 条待用户走查）——本分支插件临时名 **dsh-deepboard-dev@0.3.18-dev.5**（P41/P41b 全隔离可并启）∥ feature/dsh-studio=正式版本分支（dsh-deepboard@**0.4.1** 已发官方 npm，含 B19 IME 修复）∥ S14 ✅ S15 ✅ ∥ S11 S12 S13 ✅ ∥ S10 🔄 收官段 ∥ S7/S6 部分待用户 ∥ S1~S5 ✅
 - **更新时间**: 2026-12-03
 - **会话**: sess-20261129-dsh-studio
 
 ## 下一步动作
-1. **S17-D playbook 注入 + prompt 新契约**（注入段注册表；绑包项目 AI 卡发起自动注入 playbook 最高优先级段；资产包/图卡链/推荐行迁入段注册表按需化；素材行精简；预览=全貌、发送=精简 → B20 验收；plan 见 features/S17-workflow-pack-model/）
-2. **S17-E 媒体包化迁移 + EM 包骨架**∥ **S17-F 皮肤系统**——D 完成后可并行
-3. S17-A/B/C 用户侧验证（更新插件到 0.3.18-dev.4）：①test_dev 打开自动绑媒体包+侧栏现状不变 ②「📦 工作流包」解绑→侧栏阶段消失、工具条只剩基础入口 ③裸目录空态页绑包→侧栏出包声明阶段、推进走 stages.json ④大画布轮询不闪烁
-4. S16 收官：hvr.md 第 2~6 条用户走查 → /em verify s16
+1. **S17-E 媒体包化迁移 + EM 包骨架**（媒体十阶段/工具条/技能抽成媒体工作流包声明=核心零媒体特判；EM 插件包骨架住 embedded-project-manager 仓库：账本投影+playbook 引用 /em）∥ **S17-F 皮肤系统**（style.css 颜色变量化底座+dark/light/auto+包 theme 字段，R0-9）——plan 见 features/S17-workflow-pack-model/
+2. S17-A/B/C/D 用户侧验证（更新插件到 0.3.18-dev.5）：①test_dev 打开自动绑媒体包+侧栏现状不变 ②解绑→侧栏阶段消失、工具条只剩基础入口 ③裸目录空态页绑声明包→侧栏出包阶段、AI 发起 prompt 以【工作流剧本】开头 ④**B20 验收：简单发送不再千字包裹（资产包两行指路/推荐行已退出）** ⑤大画布轮询不闪烁
+3. S16 收官：hvr.md 第 2~6 条用户走查 → /em verify s16
 1. **S16-A 卡种注册表接缝+client 跨插件 spike**（S24 ⑧.3 首件事）→ `/em verify s16-a`；依赖链 A→B/C/D→E 见 `features/S16-canvas-core-p1/plan.md`（方案依据 S24 报告，在 EM 仓库账本）
 2. bug 队列 B3/B4/B5（容器重命名/缩放单轴/划选批注）在正式分支走「统一修」
 3. S14/S15 em verify 补账；S10 收官合并 main；S7/S6 尾巴待用户
