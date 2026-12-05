@@ -1435,6 +1435,13 @@ button.side-label-toggle .stage-current { margin-left: auto; }
 }
 
 .react-flow__node.selected .node-card { border-color: var(--db-accent-blue); box-shadow: 0 0 0 1px rgba(91, 141, 255, .45); }
+/* B22 平移卡顿（大画布 143+ 卡中键拖动掉帧）主修：视口提为独立合成层。
+   xyflow 平移=每帧改 .react-flow__viewport 的 transform（JS 直写 DOM），xyflow 自带样式
+   不带任何 will-change——浏览器无法预知 transform 会连续变化，不保证把视口子树提升为
+   合成层，平移时大面积卡片（box-shadow/边框/渐变一应俱全）走「逐帧重新光栅化」路径，
+   卡越多越重。will-change: transform 强制提升后，平移=GPU 平移已缓存瓦片，只有新露出
+   的区域异步补光栅，主线程不再逐帧大面积重绘。代价=一层视口大小的 GPU 内存，值得。 */
+.react-flow__viewport { will-change: transform; }
 .react-flow__handle {
   width: 9px;
   height: 9px;
