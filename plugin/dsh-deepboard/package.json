@@ -1,7 +1,7 @@
-{
+﻿{
   "name": "dsh-deepboard",
-  "version": "0.4.1",
-  "description": "常驻无限画布工作台：人批注、会话干活、零切换。逐字稿镜头卡与逐句批注、AI 处理器连线加工、剪贴板直贴、产物谱系挂回续聊。DeepSeek Harness 插件。",
+  "version": "0.4.2",
+  "description": "甯搁┗鏃犻檺鐢诲竷宸ヤ綔鍙帮細浜烘壒娉ㄣ€佷細璇濆共娲汇€侀浂鍒囨崲銆傞€愬瓧绋块暅澶村崱涓庨€愬彞鎵规敞銆丄I 澶勭悊鍣ㄨ繛绾垮姞宸ャ€佸壀璐存澘鐩磋创銆佷骇鐗╄氨绯绘寕鍥炵画鑱娿€侱eepSeek Harness 鎻掍欢銆?,
   "type": "module",
   "main": "index.js",
   "keywords": [

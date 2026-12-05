@@ -584,10 +584,34 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const onNodeDragStart = useCallback(() => { draggingRef.current = true }, [draggingRef])
   const onNodeDragStop = useCallback(() => { draggingRef.current = false; persist() }, [draggingRef, persist])
 
+  // B22 拖拽闸补口：中键平移/滚轮缩放也算「画布手势」——workbench 的 2s episode 轮询读
+  // draggingRef 跳拍，此前只有节点拖拽置位，平移中轮询照跑；AI 会话运行时每拍回包都换
+  // episode 引用 → 全树重渲染插进拖拽中间帧，卡多时一顿一顿。手势开始置位、结束复位。
+  const onMoveStart = useCallback(() => { draggingRef.current = true }, [draggingRef])
   const onMoveEnd = useCallback((_event, viewport) => {
+    draggingRef.current = false
     cameraRef.current = { x: viewport.x, y: viewport.y, zoom: viewport.zoom }
     persist()
-  }, [persist])
+  }, [draggingRef, persist])
+
+  // B22 中键平移手势保险：中键按进画布时对按下目标立刻 setPointerCapture。
+  // d3-zoom 的 mousemove/mouseup 监听挂在 window（capture）且不做指针捕获，两种情况会丢
+  // mouseup：① 松开点在窗口外（无捕获时 OS 把 mouseup 给别的窗口）；② 松开点在网页卡/
+  // 网页产物的 iframe 上（鼠标事件进子文档，父页面收不到）。丢一次 mouseup 手势挂半路：
+  // window 残留 capture 级 mousemove.zoom——不按键画布也跟着鼠标走、且吞掉全页 mousemove
+  // （stopImmediatePropagation），dragDisable 压住的文字选区也回不来，直到下一次中键按下
+  // 才自愈——「有时候拖不了/拖完很怪」的根源。显式捕获后，后续 pointer/mouse 事件一律
+  // 重定向回按下目标再冒泡到 window，mouseup 必达、手势必收尾（pointerup 后捕获自动释放）。
+  // 只挂中键：左键上有框选/节点拖拽/文本选区多套语义，交给 xyflow 自己的路径不动。
+  useEffect(() => {
+    const onPointerDown = event => {
+      if (event.button !== 1) return
+      if (!(event.target instanceof Element) || event.target.closest('.react-flow') === null) return
+      try { event.target.setPointerCapture(event.pointerId) } catch { /* 目标瞬时移除等：忽略 */ }
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [])
 
   const onInstruction = useCallback((id, value) => {
     applyNodes(current => current.map(node => node.id === id
@@ -2034,6 +2058,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           onEdgeContextMenu={onEdgeContextMenu}
           onPaneContextMenu={onPaneContextMenu}
           onReconnect={onReconnect}
+          onMoveStart={onMoveStart}
           onMoveEnd={onMoveEnd}
           defaultViewport={initial.camera}
           selectionOnDrag
