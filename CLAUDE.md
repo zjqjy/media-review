@@ -58,6 +58,6 @@ docs/design.md                      复盘系统设计文档副本
 ## 开发约定
 
 - 中文注释；接口字段注释对齐 bilibili-API-collect 文档
-- 改完 `git add . && git commit -m "AI: <动作>"`
+- 改完 `git add . && git commit -m "<动作>"`（提交信息直接以动作描述开头，不加 AI: 之类来源前缀——2026-12-06 用户决定去除该惯例，历史前缀已全量重写清除）
 - fetch_bili.py 保持零第三方依赖（标准库 only），GUI 只允许 Pillow
 - 测试：`python -m unittest discover tests -v`，fixtures 是手工构造的接口响应样本，不真连 B站
