@@ -11,6 +11,7 @@ export function writeSidebarCollapsed(value) {
 }
 
 function shortCwd(cwd) {
+  if (typeof cwd !== 'string') return ''
   const parts = cwd.split(/[\\/]/).filter(part => part !== '')
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : cwd
 }

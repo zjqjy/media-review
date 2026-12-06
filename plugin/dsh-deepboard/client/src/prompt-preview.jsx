@@ -40,7 +40,7 @@ function InputOverview({ overview, viewOnly = false, notes, onNote }) {
               ))}
             </select>
           ) : (
-            <span>技能：{overview.skillLabel === '' ? '未指定' : overview.skillLabel.split(':').pop()}{overview.canRebindSkill !== true ? '（未绑定会话，先「绑定会话」可换技能）' : ''}</span>
+            <span>技能：{typeof overview.skillLabel !== 'string' || overview.skillLabel === '' ? '未指定' : overview.skillLabel.split(':').pop()}{overview.canRebindSkill !== true ? '（未绑定会话，先「绑定会话」可换技能）' : ''}</span>
           )}
           <span>预设：跟随会话</span>
         </div>

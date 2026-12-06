@@ -11,7 +11,7 @@ const cwdOf = row => {
   return typeof raw === 'string' ? raw : ''
 }
 const wsNameOf = raw => {
-  if (raw === '') return '其他'
+  if (typeof raw !== 'string' || raw === '') return '其他'
   const parts = raw.split(/[\\/]+/).filter(Boolean)
   return parts[parts.length - 1] ?? '其他'
 }
