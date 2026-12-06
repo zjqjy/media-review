@@ -57,6 +57,11 @@ export async function runElectronAssetDialog() {
 }
 
 export const runPowerShellAssetDialog = powershellFileRunner({ title: '选择素材文件', filter: ASSET_FILTER })
+// ── 任意文件导入（裸画布也要能进内容：md/文档/压缩包/代码/任意扩展名）──
+// 与素材/逐字稿同一套三级降级，只是 filter 放开成「全部文件」，不预设扩展名白名单。
+export const ANY_FILE_FILTER = '全部文件|*.*'
+export const runElectronAnyFileDialog = () => electronFileRunner({ title: '选择要导入的文件（任意类型）', extensions: ['全部文件', ['*']] })()
+export const runPowerShellAnyFileDialog = powershellFileRunner({ title: '选择要导入的文件（任意类型）', filter: ANY_FILE_FILTER })
 
 const fileRunners = { electron: runElectronFileDialog, powershell: runPowerShellFileDialog }
 
@@ -81,5 +86,19 @@ export function setPickAssetRunners(next = {}) {
 export const pickAsset = createPickDirectory({
   electronPick: () => assetRunners.electron(),
   powershellPick: () => assetRunners.powershell(),
+  degradeMessage: PICK_FILE_DEGRADE_MESSAGE,
+})
+
+const anyFileRunners = { electron: runElectronAnyFileDialog, powershell: runPowerShellAnyFileDialog }
+
+export function setPickAnyFileRunners(next = {}) {
+  if (next.electron !== undefined) anyFileRunners.electron = next.electron
+  if (next.powershell !== undefined) anyFileRunners.powershell = next.powershell
+}
+
+// 任意文件选择：不限制扩展名（裸画布/中性项目的导入入口）。
+export const pickAnyFile = createPickDirectory({
+  electronPick: () => anyFileRunners.electron(),
+  powershellPick: () => anyFileRunners.powershell(),
   degradeMessage: PICK_FILE_DEGRADE_MESSAGE,
 })

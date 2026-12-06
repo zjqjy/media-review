@@ -18,7 +18,7 @@ import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal, StudioRenameDialog } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAnyFile, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
 // S17-D 绑定包剧本解析（playbook 注入数据源；纯层 client 可 import）
@@ -1350,6 +1350,38 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify(error?.message ?? '素材选择失败')
     }
   }, [applyNodes, cwd, notify, persist, rf])
+  // S17-E' 任意文件导入（裸画布主线）：不限扩展名，选中即复制进项目再登记成卡片。
+  // 目标目录由 host 判定：媒体项目 → 01_素材/外部导入/；中性裸画布 → 文件/外部导入/。
+  // 预览能力沿用资产卡（图片/视频/音频/文本内嵌，其它类型给路径 + 系统打开）。
+  const importAnyFile = useCallback(async () => {
+    try {
+      const picked = await pickAnyFile()
+      if (picked?.ok === false && picked?.error !== undefined) { notify(picked.error); return }
+      if (picked?.ok !== true || typeof picked.path !== 'string' || picked.path === '') return
+      let filePath = picked.path
+      let imported = false
+      try {
+        const result = await postImportAsset({ cwd: cwd ?? undefined, path: picked.path, neutral: true })
+        if (result?.ok === true && typeof result.abs === 'string' && result.abs !== '') { filePath = result.abs; imported = true }
+      } catch { /* 复制失败退回原路径（仍可预览/打开） */ }
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      const center = rect
+        ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+      const id = nextSimpleId(nodesRef.current, 'asset')
+      deletedNodesRef.current.delete(id)
+      applyNodes([...nodesRef.current, {
+        id,
+        type: 'asset',
+        position: rf.screenToFlowPosition(center),
+        data: { path: filePath },
+      }])
+      persist()
+      notify(imported ? '文件已导入项目并建卡' : '文件已建卡（未复制进项目，仅引用原路径）')
+    } catch (error) {
+      notify(error?.message ?? '文件导入失败')
+    }
+  }, [applyNodes, cwd, deletedNodesRef, notify, persist, rf])
 
   // 双击画布空白加便利贴（xyflow v13 无 onPaneDoubleClick，用 pane 目标过滤 dblclick）。
   useEffect(() => {
@@ -2191,6 +2223,22 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         return
       case 'new-sticky':
       case 'new-text':
+      case 'new-link': {
+        // 网页卡从工具条挪到右键（S17-E'：工具条让位给通用文件导入，功能不丢）
+        const url = window.prompt('网页链接（https://…）')
+        if (url === null || url.trim() === '') return
+        if (isHttpUrl(url) === false) { notify('请输入 http(s):// 开头的链接'); return }
+        const linkId = nextSimpleId(nodesRef.current, 'link')
+        deletedNodesRef.current.delete(linkId)
+        applyNodes([...nodesRef.current, {
+          id: linkId,
+          type: 'link',
+          position: rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y }),
+          data: { url: url.trim() },
+        }])
+        persist()
+        return
+      }
       case 'new-ai': {
         const flowPos = rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y })
         if (item.id === 'new-ai') addAiNode(flowPos)
@@ -2308,19 +2356,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <button type="button" onClick={() => addAiNode()}>+ AI 处理器</button>
         <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
+        {/* S17-E' 任意文件导入（裸画布主线）：网页链接卡挪到右键「新建网页卡」，工具条让位给通用文件导入 */}
         <button
           type="button"
-          title="粘贴网页链接，画布内实时预览"
-          onClick={() => {
-            const url = window.prompt('网页链接（https://…）')
-            if (url === null || url.trim() === '') return
-            if (isHttpUrl(url) === false) { notify('请输入 http(s):// 开头的链接'); return }
-            const id = nextSimpleId(nodesRef.current, 'link')
-            deletedNodesRef.current.delete(id)
-            applyNodes([...nodesRef.current, { id, type: 'link', position: rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }), data: { url: url.trim() } }])
-            persist()
-          }}
-        >+ 网页</button>
+          title="导入任意文件（md/文档/表格/压缩包/代码/图片…）：复制进项目并建卡"
+          onClick={() => { importAnyFile().catch(() => notify('文件导入失败')) }}
+        >文件导入</button>
         {/* S17-C 入口随包（R0-5 管入口不管注册）：素材/导入逐字稿=媒体包 elements 声明才显示；
             EM 项目卡=EM 包 elements；基础入口（AI/便利贴/文本/网页/容器）恒在=裸画布。
             binding 未解析（null）时按隐藏处理，解析后立即回位（媒体项目毫秒级闪过）。 */}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DevTools MCP (browser debugging)",
+    "description": "Wires Google chrome-devtools-mcp into DSH so agents can read browser console errors with stacks, network traces, DOM and performance data directly."
+  }
+}

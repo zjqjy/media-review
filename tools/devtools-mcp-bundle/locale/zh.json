@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DevTools MCP（浏览器排查）",
+    "description": "接入 Google chrome-devtools-mcp：让 agent 直接读浏览器 console 报错（带堆栈）、network、DOM 与性能数据。用于排查前端崩溃——不再依赖用户截图。"
+  }
+}

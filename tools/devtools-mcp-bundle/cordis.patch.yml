@@ -1,0 +1,26 @@
+# chrome-devtools-mcp → 连接「已在运行的 DSH 桌面窗口」（CDP 端口 9222）
+#
+# 前提：DSH 用调试端口启动过一次
+#   "D:\ZouJinQiang\App\deepseekh\DeepSeek Harness.exe" --remote-debugging-port=9222
+# 验证：http://127.0.0.1:9222/json/list 里能看到 dsh-app://app/ 那一页
+#
+# 关键点：
+#   - serverName 用 app（工具前缀 mcp__app__*），避开已有 devtools 服务（那个连的是空白浏览器）
+#   - --browserUrl 让它连「已开着的浏览器」而不是自己新起一个
+#   - Windows 必须 cmd /c 包 npx（.cmd 脚本直接 spawn 会 ENOENT）
+#   - failOnStartupError: false —— npx 首次下载慢/偶发失败不该拖垮 profile
+- insert:
+    - id: app-devtools-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: app
+        transport: stdio
+        command: cmd
+        args:
+          - /c
+          - npx
+          - -y
+          - chrome-devtools-mcp@latest
+          - --browserUrl
+          - http://127.0.0.1:9222
+        failOnStartupError: false

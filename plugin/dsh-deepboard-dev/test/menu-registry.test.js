@@ -172,9 +172,9 @@ test('注册表：连线（编辑边注+删除）与空白处（B18 粘贴+新�
   const edge = buildMenu({ kind: 'edge' })
   assert.deepEqual(edge.map(item => item.id), ['edit-edge-note', 'delete-edge'])
   assert.equal(edge[0].editor, true, '编辑边注走行内输入框')
-  // B18：粘贴项在空白处菜单首位，剪贴板有卡才启用
+  // B18：粘贴项在空白处菜单首位，剪贴板有卡才启用；S17-E' 起新增「新建网页卡」（原工具条 + 网页 迁入右键）
   const empty = buildMenu({ kind: 'pane' })
-  assert.deepEqual(empty.map(item => item.id), ['paste', 'new-sticky', 'new-text', 'new-ai'])
+  assert.deepEqual(empty.map(item => item.id), ['paste', 'new-sticky', 'new-text', 'new-link', 'new-ai'])
   assert.equal(empty.find(item => item.id === 'paste').disabled, true, '剪贴板空=粘贴置灰')
   const ready = buildMenu({ kind: 'pane', pasteReady: true })
   assert.equal(ready.find(item => item.id === 'paste').disabled, undefined, '剪贴板有卡=粘贴可用')

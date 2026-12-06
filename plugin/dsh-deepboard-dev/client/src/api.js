@@ -234,12 +234,20 @@ export async function pickAsset() {
   return body
 }
 
+// S17-E' 任意文件选择（裸画布/中性项目导入入口，不限制扩展名）
+export async function pickAnyFile() {
+  const res = await fetch('/deepboard-dev/api/pick-any-file', { method: 'POST' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `无法打开文件对话框（HTTP ${res.status}）`)
+  return body
+}
+
 // 素材归档导入（A1）：把项目外选中的素材复制进项目 01_素材/外部导入/，返回项目内绝对/相对路径。
-export async function postImportAsset({ cwd, path }) {
+export async function postImportAsset({ cwd, path, neutral = false }) {
   const res = await fetch('/deepboard-dev/api/import-asset', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ cwd, path }),
+    body: JSON.stringify({ cwd, path, neutral }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `素材导入失败（HTTP ${res.status}）`)

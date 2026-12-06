@@ -29,3 +29,12 @@ reserve-names/
 test_dev/
 # 浏览器脚本的原始调试轮次（仅本机留档）
 tools/npm-publish-browser/_raw/
+
+# 工作台运行态（本仓库被当裸画布项目打开时生成的画布布局/相机状态，机器本机数据不入库）
+/.studio/
+# 临时探针脚本（CDP/主题调试轮次，仅本机留档）
+/.tmp-*.mjs
+# GUI 调试轮次脚本（仅本机留档）
+/debug-gui/
+# vite/esbuild 构建临时目录（本机 TEMP 删除被拒时的 TMP 重定向落点）
+/.tmp-build/

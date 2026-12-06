@@ -2,7 +2,7 @@ import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile, STAGE_KEYS } from './lib/bootstrap.js'
 import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
@@ -10,14 +10,14 @@ import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/s
 import { applyScriptOp, migrateRemap } from './lib/script_ops.js'
 import { lineDiff } from './lib/diff.js'
 import { pickDirectory } from './lib/pick_directory.js'
-import { pickAsset, pickFile } from './lib/pick_file.js'
+import { pickAnyFile, pickAsset, pickFile } from './lib/pick_file.js'
 import { displayKindOf } from './lib/artifact_kind.js'
 import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
 import { emTitleOf, readEmSummary } from './lib/em_summary.js'
 import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
 import { listPacks } from './lib/packs.js'
 import {
-  clearPackBinding, parseStageStateDoc, readStageStateText, resolvePackBinding,
+  clearPackBinding, hasMediaTrace, parseStageStateDoc, readStageStateText, resolvePackBinding,
   writePackBinding, writeStageState,
 } from './lib/pack_binding.js'
 import { advanceStageStates, initialStageStatesOf } from './lib/pack_stages.js'
@@ -1372,6 +1372,10 @@ export function apply(ctx) {
       if (path === '/deepboard-dev/api/pick-asset' && req.method === 'POST') {
         return sendJson(res, 200, await pickAsset())
       }
+      // S17-E'：任意文件选择（裸画布/中性项目的导入入口——不限制扩展名）
+      if (path === '/deepboard-dev/api/pick-any-file' && req.method === 'POST') {
+        return sendJson(res, 200, await pickAnyFile())
+      }
       // 素材归档导入（A1）：把项目外选中的素材复制进 <cwd>/01_素材/外部导入/，节点改存项目内绝对路径，
       // 预览/AI 读取全链（relPathUnder→/deepboard-dev/api/file）即通；重名自动加序号 -2/-3。
       if (path === '/deepboard-dev/api/import-asset' && req.method === 'POST') {
@@ -1384,7 +1388,8 @@ export function apply(ctx) {
           throw error
         })
         if (!info.isFile()) throw new InputError(`path 不是文件：${src}`)
-        const importDir = join(dir, '01_素材', '外部导入')
+        const neutral = body?.neutral === true || (await hasMediaTrace(dir)) === false
+        const importDir = neutral ? join(dir, '文件', '外部导入') : join(dir, '01_素材', '外部导入')
         await mkdir(importDir, { recursive: true })
         const base = basename(src)
         const dot = base.lastIndexOf('.')
@@ -1400,7 +1405,9 @@ export function apply(ctx) {
           target = join(importDir, `${stem}-${n}${ext}`)
         }
         await copyFile(src, target)
-        return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/外部导入/${basename(target)}` })
+        // rel 按实际落点实算（neutral 分流后可能是 文件/外部导入/，硬编码 01_素材 会错位）
+        const rel = relative(dir, target).split(sep).join('/')
+        return sendJson(res, 200, { ok: true, abs: target, rel })
       }
       // ── S15-A 剪贴板上传：图片/文件粘贴 → 落 01_素材/剪贴板/ → 建素材卡 ──
       // raw body（binary）+ x-filename 头传文件名（免 multipart 依赖）；20MB 上限；时间戳防重。
