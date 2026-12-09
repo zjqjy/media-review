@@ -6,6 +6,70 @@ export async function fetchSkills() {
   return body
 }
 
+// ── S16-D 能力包清单：官方包+本地目录包扫描+技能（palette 数据源；cwd 缺省=只回官方+全局包）──
+export async function fetchPacks(cwd) {
+  const url = cwd ? `/studio/api/packs?cwd=${encodeURIComponent(cwd)}` : '/studio/api/packs'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `能力包清单读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+// ── S17-B 工作流包绑定：GET 解析（含存量认领落盘）/PUT 绑定换绑/DELETE 解绑（删文件=裸画布）──
+// binding 形状：{bound:true, packId, boundAt, source:'file'|'migrated'} | {bound:false, corrupt:bool}
+export async function fetchPackBinding(cwd) {
+  const url = cwd ? `/studio/api/pack-binding?cwd=${encodeURIComponent(cwd)}` : '/studio/api/pack-binding'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包绑定读取失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
+export async function putPackBinding(cwd, packId) {
+  const res = await fetch('/studio/api/pack-binding', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), packId }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包绑定失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
+export async function deletePackBinding(cwd) {
+  const url = cwd ? `/studio/api/pack-binding?cwd=${encodeURIComponent(cwd)}` : '/studio/api/pack-binding'
+  const res = await fetch(url, { method: 'DELETE' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `工作流包解绑失败（HTTP ${res.status}）`)
+  return body.binding
+}
+
+// ── S17-C 包阶段态：GET 解析（包自管路径含惰性初始化落盘）；advance 推进（乐观 rev，409 冲突）──
+// 响应 {source:'episode'|'pack'|'none', packId?, stages?, rev?}——source='episode' 时客户端直接用
+// episode.stages（媒体现状），'pack' 才走本端点的推进。
+export async function fetchPackStages(cwd) {
+  const url = cwd ? `/studio/api/pack-stages?cwd=${encodeURIComponent(cwd)}` : '/studio/api/pack-stages'
+  const res = await fetch(url)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `包阶段态读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function postPackStageAdvance({ cwd, mode, rev }) {
+  const res = await fetch('/studio/api/pack-stages/advance', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(cwd ? { cwd } : {}), mode, rev }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(body.error ?? `包阶段推进失败（HTTP ${res.status}）`)
+    error.conflict = res.status === 409
+    throw error
+  }
+  return body
+}
+
 export async function fetchEpisode(cwd) {
   const url = cwd ? `/studio/api/episode?cwd=${encodeURIComponent(cwd)}` : '/studio/api/episode'
   const res = await fetch(url)
@@ -22,7 +86,12 @@ export async function fetchCanvas(cwd) {
   const url = cwd ? `/studio/api/canvas?cwd=${encodeURIComponent(cwd)}` : '/studio/api/canvas'
   const res = await fetch(url)
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `canvas 读取失败（HTTP ${res.status}）`)
+  if (!res.ok) {
+    // S17-B：notFound（目录不存在 404）供 openProject 区分「裸目录=合法」与「目录不存在」
+    const error = new Error(body.error ?? `canvas 读取失败（HTTP ${res.status}）`)
+    error.notFound = res.status === 404
+    throw error
+  }
   return body
 }
 
@@ -165,12 +234,20 @@ export async function pickAsset() {
   return body
 }
 
+// S17-E' 任意文件选择（裸画布/中性项目导入入口，不限制扩展名）
+export async function pickAnyFile() {
+  const res = await fetch('/studio/api/pick-any-file', { method: 'POST' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `无法打开文件对话框（HTTP ${res.status}）`)
+  return body
+}
+
 // 素材归档导入（A1）：把项目外选中的素材复制进项目 01_素材/外部导入/，返回项目内绝对/相对路径。
-export async function postImportAsset({ cwd, path }) {
+export async function postImportAsset({ cwd, path, neutral = false }) {
   const res = await fetch('/studio/api/import-asset', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ cwd, path }),
+    body: JSON.stringify({ cwd, path, neutral }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `素材导入失败（HTTP ${res.status}）`)
@@ -297,6 +374,30 @@ export async function postPromoteArtifact({ cwd, artifactId, dest }) {
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error ?? `晋升失败（HTTP ${res.status}）`)
+  return body
+}
+
+// ── S16-B EM 只读适配器：EM 项目账本聚合摘要（emCwd 直传，不限本项目目录）──
+export async function fetchEmSummary(emCwd) {
+  const res = await fetch(`/studio/api/em/summary?emCwd=${encodeURIComponent(emCwd ?? '')}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `EM 摘要读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+// ── S16-C kb 知识卡：vault 最近卡列表（感知落卡轮询用；vault 缺省=host 按 KB_VAULT/用户配置解析，
+// 未配置时报错由调用方静默吞掉）+ 单卡读取（KbCardNode 活取）──
+export async function fetchKbRecent(since = 0) {
+  const res = await fetch(`/studio/api/kb/recent?since=${encodeURIComponent(String(since ?? 0))}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `知识卡列表读取失败（HTTP ${res.status}）`)
+  return body
+}
+
+export async function fetchKbCard(vault, file) {
+  const res = await fetch(`/studio/api/kb/card?vault=${encodeURIComponent(vault ?? '')}&file=${encodeURIComponent(file ?? '')}`)
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error ?? `知识卡读取失败（HTTP ${res.status}）`)
   return body
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "dsh-deepboard",
-  "version": "0.4.3",
-  "description": "自媒体一条视频的常驻无限画布工作台。入口：会话顶部「对话 | 工作台」胶囊切换。能力：逐字稿镜头卡与逐句批注、AI 处理器连线加工、剪贴板直接粘贴（截图/文件→素材卡、网址→网页实时预览、文字→便签）、网页与 HTML 产物实时渲染、产物谱系挂回续聊、新版本更新提醒。卸载插件不影响项目数据（.studio/ 目录独立保存）。",
+  "version": "0.4.4",
+  "description": "自媒体一条视频的常驻无限画布工作台。入口：会话顶部「对话 | 工作台」胶囊切换。能力：逐字稿镜头卡与逐句批注、AI 处理器连线加工、剪贴板直接粘贴（截图/文件→素材卡、网址→网页实时预览、文字→便签）、网页与 HTML 产物实时渲染、产物谱系挂回续聊、工作流包绑定（阶段/元素/剧本随包）、深浅色皮肤、新版本更新提醒。卸载插件不影响项目数据（.studio/ 目录独立保存）。",
   "type": "module",
   "main": "index.js",
   "keywords": [
@@ -33,7 +33,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node --check index.js && node --check lib/episode.js && node --check lib/stage_packs.js && node --check lib/script_md.js && node --check lib/script_ops.js && node --check lib/diff.js && node --check lib/bootstrap.js && node --check lib/artifacts.js && node --check lib/artifact_kind.js && node --check lib/asset_organizer.js && node --check lib/pick_directory.js && node --check lib/pick_file.js && vite build",
+    "build": "node --check index.js && node --check lib/episode.js && node --check lib/stage_packs.js && node --check lib/script_md.js && node --check lib/script_ops.js && node --check lib/diff.js && node --check lib/bootstrap.js && node --check lib/artifacts.js && node --check lib/artifact_kind.js && node --check lib/asset_organizer.js && node --check lib/em_summary.js && node --check lib/kb_cards.js && node --check lib/kb_vault.js && node --check lib/pack_manifest.js && node --check lib/pack_binding.js && node --check lib/workflow_packs.js && node --check lib/pack_stages.js && node --check lib/theme.js && node --check lib/packs.js && node --check lib/pick_directory.js && node --check lib/pick_file.js && vite build",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

@@ -2,7 +2,7 @@ import packageMetadata from './package.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { EpisodeStore, InputError, ConflictError, NotFoundError, UnavailableError } from './lib/episode.js'
 import { ARTIFACTS_ROOT, assertProjectDir, bootstrapStudio, initStudio, resolveScriptFile, STAGE_KEYS } from './lib/bootstrap.js'
 import { planArtifactNodes, planDerivedArtifactSlots, planShotNodes } from './lib/artifacts.js'
@@ -10,10 +10,19 @@ import { parseScriptMd, scriptBlocksFromMd, scriptBlocksFromRows } from './lib/s
 import { applyScriptOp, migrateRemap } from './lib/script_ops.js'
 import { lineDiff } from './lib/diff.js'
 import { pickDirectory } from './lib/pick_directory.js'
-import { pickAsset, pickFile } from './lib/pick_file.js'
+import { pickAnyFile, pickAsset, pickFile } from './lib/pick_file.js'
 import { displayKindOf } from './lib/artifact_kind.js'
 import { assetLayerOf, organizeTargetCategoryOf, promoteDestWhitelist, RAW_ASSETS_ROOT } from './lib/asset_organizer.js'
-import { STAGE_PACKS } from './lib/stage_packs.js'
+import { emTitleOf, readEmSummary } from './lib/em_summary.js'
+import { listKbCards, readKbCard, resolveKbVault } from './lib/kb_vault.js'
+import { listPacks } from './lib/packs.js'
+import {
+  clearPackBinding, hasMediaTrace, parseStageStateDoc, readStageStateText, resolvePackBinding,
+  writePackBinding, writeStageState,
+} from './lib/pack_binding.js'
+import { advanceStageStates, initialStageStatesOf } from './lib/pack_stages.js'
+import { MEDIA_PACK_ID } from './lib/pack_manifest.js'
+import { STAGE_PACKS, stagePackOf } from './lib/stage_packs.js'
 
 export const name = packageMetadata.name
 export const inject = ['webServer', 'sessions']
@@ -22,10 +31,13 @@ const PLUGIN_INFO = Object.freeze({ name: packageMetadata.name, version: package
 const MAX_BODY_BYTES = 256 * 1024
 // S15-A 剪贴板上传上限：截图/文件粘贴 20MB（超限 413，client 侧先行提示）
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-// S15-B 更新自检源：官方 npm 的 packument（host 侧 fetch 免浏览器 CSP/CORS——client 页面跨域 fetch
+// S15-B 更新自检源：私有源 packument（host 侧 fetch 免浏览器 CSP/CORS——client 页面跨域 fetch 私有源
 // 会被页面安全策略拦掉，表现为「检查不到新版本」；走同源代理端点彻底绕开）。
+// P39：包名改 scoped（@embedai/dsh-studio）——非 scoped 的 dsh-studio 在公共 npm 被占位（0.0.1），
+// 客户端 pnpm 缓存/解析边路场景会混入占位包，scoped 名从根源隔离。
 // P40（2026-12-02 改名 dsh-deepboard）：从私有源迁到官方 npm。占名用 0.0.1，真版 0.4.0 起走官方源，
 // 国内拉取由 npmmirror 自动同步，安装/更新都不再需要自定义安装源。
+// （canvas-core 开发线曾以 dsh-deepboard-dev 临时名并行开发，2026-12-09 摘 -dev 回正名合并回本线。）
 const REGISTRY_PACKUMENT_URL = 'https://registry.npmjs.org/dsh-deepboard'
 // B12 镜头操作回执提示：画布增删调序是工作态，不回写逐字稿源 md（重导入 md 会覆盖）
 const SCRIPT_OP_NOTE = '镜头调整只进工作台（episode.json），不回写逐字稿源 md；重新导入 md 会以源文件为准覆盖本次调整'
@@ -143,6 +155,10 @@ async function syncShotNodesForOp(store, { remap, createdNo, afterNo }) {
 const GRAPH_KIND_LABEL = {
   script_card: '镜头', voice: '口播', ai: 'AI', deliverable: '成品段',
   sticky: '便签', text: '文本', asset: '素材', artifact: '产物', group: '容器',
+  // S16-B EM 只读适配卡：EM 项目账本在画布上的只读映射卡（可删，不影响 .em）
+  em_project: 'EM 项目', em_step: 'EM 步骤',
+  // S16-C kb 知识卡：vault 卡片在画布上的只读映射卡（感知落卡自动建，可删，不影响 vault）
+  kb_card: '知识卡',
 }
 
 // token 预算阈值：节点超过此数时不再回全图，只回 focus 邻域（或无 focus 时只回计数）
@@ -161,6 +177,15 @@ function canvasNodeTitleOf(id, node) {
     case 'asset': return typeof node.path === 'string' && node.path !== '' ? node.path.split(/[\\/]/).pop() ?? '' : '（无路径）'
     case 'artifact': return collapse(node.title) || '产物'
     case 'group': return collapse(node.title) || '容器'
+    // S16-B EM 卡：项目卡=emCwd 末段目录名，步骤卡=步骤编号（S<N>）
+    case 'em_project': return emTitleOf(node.emCwd) || 'EM 项目'
+    case 'em_step': return typeof node.stepId === 'string' && node.stepId !== '' ? node.stepId : 'EM 步骤'
+    // S16-C kb 知识卡：数据只存 vault/file 指针 → 标题取卡文件名主干（活取正文才有真标题）
+    case 'kb_card': {
+      const file = typeof node.file === 'string' && node.file !== '' ? node.file : ''
+      const stem = file !== '' ? file.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? '' : ''
+      return stem || '知识卡'
+    }
     default: return id
   }
 }
@@ -308,6 +333,9 @@ function toolDefinitions({ resolveCwd, storeFor, latestSourceOf, sessionCwdOf })
         return {
           title: episode.title,
           stage: currentStageOf(episode.stages),
+          // S17-D prompt 瘦身配套：阶段资产包不随 prompt 常驻（压缩成指路行），AI 按需在此自取
+          // 全文（阶段说明/产物规范/常见歧义）。包数据=lib/stage_packs.js（host 与 prompt 注入同源）。
+          stagePack: stagePackOf(episode.stages),
           rows: episode.script.rows.map(row => ({ no: row.no, section: row.section, voice: row.voice.slice(0, 40) })),
           cards: episode.cards,
           pendingAnnotations: episode.annotations.filter(item => item.resolved === false),
@@ -849,7 +877,17 @@ export function apply(ctx) {
         const body = await readJson(req)
         const script = await resolveScriptFile({ cwd: body?.cwd ?? await resolveCwd(), mdPath: body?.mdPath })
         const store = storeFor(script.dir)
-        const current = await store.read()
+        let current
+        try {
+          current = await store.read()
+        } catch (error) {
+          // S17-B 裸目录兜底（R0-6）：裸画布项目绑包后直接导入逐字稿 = 就地建账，不必回向导。
+          // initStudio 脚手架零覆盖（已存在的目录/文件一律不建不覆）；B14 阶段纪律照旧——
+          // 建账后的 store.write 不翻 stages（empty 账本 research active + 导入只导数据）。
+          if (error?.missingEpisode !== true) throw error
+          await initStudio({ cwd: script.dir })
+          current = await store.read()
+        }
         // B14 阶段越权修复：与 studio_import_script 工具同口径——导入只导数据，不再翻转 stages。
         const episode = await store.write(current.rev, ep => {
           if (ep.stages?.cards === 'done') throw new ConflictError('脚本卡阶段已定稿（done），换稿前请先回退脚本卡阶段')
@@ -1207,6 +1245,122 @@ export function apply(ctx) {
         const summary = await canvasGraphSummary(storeFor(dir), url.searchParams.get('focus') ?? '')
         return sendJson(res, 200, summary)
       }
+      // ── S16-B EM 只读适配器：EM 项目账本聚合摘要（画布 EM 卡活取数据源；聚合优先，禁止全量铺卡）──
+      // 围栏：不限定项目目录内（EM 项目本来就在别处），但 emCwd 必须绝对路径且存在（含 .em/state.md）——
+      // 参数缺失/相对路径 400、目录缺失/非 EM 项目 404（InputError/NotFoundError 惯例，解析宽容在 lib/em_summary.js）。
+      if (path === '/studio/api/em/summary' && req.method === 'GET') {
+        const summary = await readEmSummary(url.searchParams.get('emCwd') ?? '')
+        return sendJson(res, 200, { ok: true, summary })
+      }
+      // ── S16-C kb 知识卡只读适配器：vault 最近卡列表 + 单卡读取（画布 kb_card 活取数据源）──
+      // vault 全程只读；vault 来源：URL 参数 > KB_VAULT 环境变量 > ~/.kb/config.toml（运行时读配置，
+      // 不硬编码；都没有 → KbNotConfiguredError 400「kb 未配置」）。file 围栏：realpath 后必须落在
+      // vault 内，防穿越。解析宽容在 lib/kb_vault.js（纯解析层 lib/kb_cards.js，client 可共用）。
+      if (path === '/studio/api/kb/recent' && req.method === 'GET') {
+        const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
+        const since = Number(url.searchParams.get('since') ?? '')
+        const cards = await listKbCards(vault, { since: Number.isFinite(since) && since > 0 ? since : 0 })
+        return sendJson(res, 200, { ok: true, vault, cards })
+      }
+      if (path === '/studio/api/kb/card' && req.method === 'GET') {
+        const vault = await resolveKbVault(url.searchParams.get('vault') ?? '')
+        const card = await readKbCard(vault, url.searchParams.get('file') ?? '')
+        return sendJson(res, 200, { ok: true, card })
+      }
+      // ── S16-D 能力包清单：官方包+本地目录包扫描（palette 数据源；技能复用 BUILTIN_SKILLS 现成清单）──
+      // cwd=项目目录（宽容：缺失/相对/不存在 → 只回官方+全局包不 400，扫描层 lib/packs.js 自容错）。
+      if (path === '/studio/api/packs' && req.method === 'GET') {
+        const packs = await listPacks({ projectCwd: url.searchParams.get('cwd') ?? '' })
+        return sendJson(res, 200, { ok: true, packs, skills: BUILTIN_SKILLS })
+      }
+      // ── S17-B 工作流包绑定：项目级单包互斥（R0-1），绑定文件 <cwd>/.deepboard/pack.json（R0-2）──
+      // GET 带一次性存量认领副作用（R0-7）：无绑定文件且 .studio/episode.json 存在 → 写 official:media
+      // 绑定（落盘显式文件为准，此后不被推断回去）。坏绑定文件不自动改写（binding.corrupt=true 报告，
+      // 修复走 PUT 覆盖 / DELETE 删除这两个显式端点）。
+      if (path === '/studio/api/pack-binding' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        const binding = await resolvePackBinding(dir)
+        return sendJson(res, 200, { ok: true, binding })
+      }
+      if (path === '/studio/api/pack-binding' && req.method === 'PUT') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const packId = typeof body?.packId === 'string' ? body.packId.trim() : ''
+        if (packId === '') throw new InputError('缺少 packId（要绑定的包 id，如 official:media；清单见 GET /studio/api/packs）')
+        const packs = await listPacks({ projectCwd: dir })
+        if (packs.some(pack => pack?.id === packId) === false) {
+          throw new InputError(`未知包 id：${packId}（本项目可用清单见 GET /studio/api/packs?cwd=）`)
+        }
+        const written = await writePackBinding(dir, packId)
+        return sendJson(res, 200, { ok: true, binding: { bound: true, packId: written.packId, boundAt: written.boundAt, source: 'file', corrupt: false } })
+      }
+      if (path === '/studio/api/pack-binding' && req.method === 'DELETE') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        await clearPackBinding(dir)
+        return sendJson(res, 200, { ok: true, binding: { bound: false, corrupt: false } })
+      }
+      // ── S17-C 包阶段态：非媒体包（或媒体裸目录无 episode）的阶段进度存 .deepboard/stages.json。
+      // GET 惰性初始化（首次访问落盘 first-active 其余 locked）；媒体包+有 episode → source:'episode'
+      // （阶段态走 episode.stages 现状，本端点不碰）；未绑/包未声明 stages → source:'none'（侧栏隐藏）。
+      const declaredPackStagesOf = async dir => {
+        const binding = await resolvePackBinding(dir)
+        if (binding.bound !== true) return { binding: null, pack: null, declared: [] }
+        const packs = await listPacks({ projectCwd: dir })
+        const pack = packs.find(item => item?.id === binding.packId) ?? null
+        const declared = Array.isArray(pack?.stages) ? pack.stages : []
+        return { binding, pack, declared }
+      }
+      const packStageStateOf = async dir => {
+        const { binding, pack, declared } = await declaredPackStagesOf(dir)
+        if (binding === null || declared.length === 0) return { source: 'none' }
+        if (binding.packId === MEDIA_PACK_ID) {
+          // 媒体阶段态以 episode.stages 为准（现状锚）；裸目录无 episode 落包自管
+          try {
+            const episode = await storeFor(dir).read()
+            if (episode?.stages !== null && typeof episode.stages === 'object') return { source: 'episode' }
+          } catch (error) {
+            if (error?.missingEpisode !== true) throw error
+          }
+        }
+        const onDisk = parseStageStateDoc(await readStageStateText(dir))
+        if (onDisk !== null && onDisk.packId === binding.packId) {
+          return { source: 'pack', packId: onDisk.packId, stages: onDisk.stages, rev: onDisk.rev }
+        }
+        // 首次访问 / 换绑后重置：惰性初始化落盘（显式文件为准）
+        const created = await writeStageState(dir, binding.packId, initialStageStatesOf(declared), 1)
+        return { source: 'pack', packId: created.packId, stages: created.stages, rev: created.rev }
+      }
+      if (path === '/studio/api/pack-stages' && req.method === 'GET') {
+        const dir = await cwdFrom(url.searchParams.get('cwd'))
+        return sendJson(res, 200, { ok: true, ...(await packStageStateOf(dir)) })
+      }
+      if (path === '/studio/api/pack-stages/advance' && req.method === 'POST') {
+        const body = await readJson(req)
+        const dir = await cwdFrom(body?.cwd)
+        const mode = body?.mode === 'skip' ? 'skip' : 'advance'
+        const current = await packStageStateOf(dir)
+        if (current.source !== 'pack') {
+          throw new InputError(current.source === 'episode'
+            ? '媒体项目阶段态走 episode.stages：请用 /studio/api/stages/advance'
+            : '当前项目无包自管阶段（未绑定或绑定包未声明 stages）')
+        }
+        if (!Number.isSafeInteger(body?.rev)) throw new InputError('rev 缺少：乐观版本号（取自最近一次 pack-stages 读取）')
+        if (body.rev !== current.rev) {
+          const error = new ConflictError(`版本冲突：stages.json 当前 rev=${current.rev}，提交基于 rev=${body.rev}；请先重新读取`)
+          error.currentRev = current.rev
+          throw error
+        }
+        const { binding, declared } = await declaredPackStagesOf(dir)
+        const declaredKeys = declared.map(stage => (typeof stage === 'string' ? stage : stage?.key)).filter(key => typeof key === 'string' && key !== '')
+        let next
+        try {
+          next = advanceStageStates(current.stages, declaredKeys, mode)
+        } catch (error) {
+          throw new InputError(error?.message ?? '阶段推进失败')
+        }
+        const written = await writeStageState(dir, binding.packId, next, current.rev + 1)
+        return sendJson(res, 200, { ok: true, source: 'pack', packId: written.packId, stages: written.stages, rev: written.rev })
+      }
       if (path === '/studio/api/pick-directory' && req.method === 'POST') {
         return sendJson(res, 200, await pickDirectory())
       }
@@ -1215,6 +1369,10 @@ export function apply(ctx) {
       }
       if (path === '/studio/api/pick-asset' && req.method === 'POST') {
         return sendJson(res, 200, await pickAsset())
+      }
+      // S17-E'：任意文件选择（裸画布/中性项目的导入入口——不限制扩展名）
+      if (path === '/studio/api/pick-any-file' && req.method === 'POST') {
+        return sendJson(res, 200, await pickAnyFile())
       }
       // 素材归档导入（A1）：把项目外选中的素材复制进 <cwd>/01_素材/外部导入/，节点改存项目内绝对路径，
       // 预览/AI 读取全链（relPathUnder→/studio/api/file）即通；重名自动加序号 -2/-3。
@@ -1228,7 +1386,8 @@ export function apply(ctx) {
           throw error
         })
         if (!info.isFile()) throw new InputError(`path 不是文件：${src}`)
-        const importDir = join(dir, '01_素材', '外部导入')
+        const neutral = body?.neutral === true || (await hasMediaTrace(dir)) === false
+        const importDir = neutral ? join(dir, '文件', '外部导入') : join(dir, '01_素材', '外部导入')
         await mkdir(importDir, { recursive: true })
         const base = basename(src)
         const dot = base.lastIndexOf('.')
@@ -1244,7 +1403,9 @@ export function apply(ctx) {
           target = join(importDir, `${stem}-${n}${ext}`)
         }
         await copyFile(src, target)
-        return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/外部导入/${basename(target)}` })
+        // rel 按实际落点实算（neutral 分流后可能是 文件/外部导入/，硬编码 01_素材 会错位）
+        const rel = relative(dir, target).split(sep).join('/')
+        return sendJson(res, 200, { ok: true, abs: target, rel })
       }
       // ── S15-A 剪贴板上传：图片/文件粘贴 → 落 01_素材/剪贴板/ → 建素材卡 ──
       // raw body（binary）+ x-filename 头传文件名（免 multipart 依赖）；20MB 上限；时间戳防重。
@@ -1281,8 +1442,8 @@ export function apply(ctx) {
         await writeFile(target, Buffer.concat(chunks))
         return sendJson(res, 200, { ok: true, abs: target, rel: `01_素材/剪贴板/${basename(target)}` })
       }
-      // ── S15-B/P38 更新自检代理：host 侧拉官方 npm packument，只回 dist-tags.latest ──
-      // client 页面跨域 fetch 官方源会被浏览器安全策略拦（表现为「检查不到新版本」），走同源端点彻底绕开。
+      // ── S15-B/P38 更新自检代理：host 侧拉私有源 packument，只回 dist-tags.latest ──
+      // client 页面跨域 fetch 私有源会被浏览器安全策略拦（表现为「检查不到新版本」），走同源端点彻底绕开。
       if (path === '/studio/api/latest-version' && req.method === 'GET') {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 10000)
@@ -1352,8 +1513,8 @@ export function apply(ctx) {
           throw error
         })
         const via = await openInShell(abs)
-        // P41d 探针：排查「资源管理器反复自动打开」——记录每次系统打开的路径与通道
-        ctx.logger?.info?.("[open-path] 系统打开 ${abs}（via ${via}）")
+        // P41d 探针：排查「资源管理器反复自动打开」——记录每次系统打开的路径与通道，下次复现即可实锤触发源
+        ctx.logger?.info?.(`[open-path] 系统打开 ${abs}（via ${via}）`)
         return sendJson(res, 200, { ok: true, path: abs })
       }
       // 与上一版对比：两个产物 id → 行级 diff 行块（rows=[{type:'same'|'add'|'del', text, a?, b?}]）

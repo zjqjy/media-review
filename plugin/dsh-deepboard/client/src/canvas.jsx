@@ -4,29 +4,36 @@ import {
   BaseEdge, EdgeLabelRenderer, SelectionMode, addEdge, getBezierPath, getNodesBounds, useReactFlow,
 } from '@xyflow/react'
 import { CanvasContext } from './context.js'
+import { createPollClock } from './poll-clock.js'
 import {
   hangBackSourceOf, deriveFlow, flowToCanvas, lineageEdgeKeysToDrop, mergeCanvas, planNodeRightOf, DELETABLE_TYPES,
   dirtyAiIdsOf, canvasDiffOf, artifactAuthorIdsOf, annotationChangedNodeIds, edgeZoneOf,
 } from './graph.js'
-import { AiNode, AssetNode, ArtifactNode, DeliverableNode, GroupNode, LinkNode, ShotNode, StickyNode, TextNode, UnknownNode } from './nodes.jsx'
+import { NODE_COMPONENTS } from './nodes.jsx'
+import { PackBindingPanel, PackCardsPage } from './pack-binding.jsx'
 import { ConversationBindPanel } from './bind-conversation.jsx'
+import { CapabilityPalette } from './palette.jsx'
 import { PromptPreviewPanel } from './prompt-preview.jsx'
 import { StudioContextMenu } from './context-menu.jsx'
 import { StudioDiffModal, StudioInsertShotDialog, StudioPickerModal, StudioRenameDialog } from './menu-dialogs.jsx'
 import { buildMenu } from './menu-registry.js'
 import { StageViewPanel } from './stage-view.jsx'
-import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchLastSource, fetchSkills, pickAsset, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
+import { fetchAnnotations, fetchCanvas, fetchDiffArtifacts, fetchEmSummary, fetchKbRecent, fetchLastSource, fetchSkills, pickAnyFile, pickAsset, pickDirectory, pickFile, postAnnotation, postConversation, postImportAsset, postImportScript, postLastSource, postOpenPath, postOrganizeAsset, postPromoteArtifact, postRollbackArtifact, postScriptOp, postUpload, putAnnotations, putCanvas, touchConversation } from './api.js'
 import { buildAiNodePrompt, buildCardPrompt, collectAiMaterials, currentSession, mergeWireNote, pendingAnnotationsOf, readConversation, sendPrompt, sessionTarget, thisRoundMessages, TYPE_TO_KIND } from './bridge.js'
 import { CANVAS_INTERACTION, SHORTCUT_ROWS } from './canvas_keys.js'
+// S17-D 绑定包剧本解析（playbook 注入数据源；纯层 client 可 import）
+import { boundPlaybookOf } from '../../lib/pack_stages.js'
+// S17-F 主题切换菜单（R0-9 手动档入口）
+import { ThemeMenu } from './theme-menu.jsx'
 import { CLIPBOARD_MIME, COPYABLE_TYPES, loadClipboard, payloadForProject, pastePlacement, readClipboardPayload, saveClipboard, serializeCopy } from './clipboard.js'
 import { checkForUpdate } from './update-check.js'
-import { stagePackOf } from '../../lib/stage_packs.js'
+import { activeStageKeyOf, stagePackOf } from '../../lib/stage_packs.js'
+// S16-C kb 感知落卡：纯规划器（origin 命中 em_project 才落 + 幂等/噪音过滤）与节奏常量都在纯层，
+// node --test 可测；canvas 只照单落卡。
+import { KB_CHECK_INTERVAL_MS, KB_RESCAN_WINDOW_MS, planKbLandings } from '../../lib/kb_cards.js'
 
-const NODE_TYPES = {
-  shot: ShotNode, ai: AiNode, deliverable: DeliverableNode, unknown: UnknownNode,
-  sticky: StickyNode, text: TextNode, asset: AssetNode, artifact: ArtifactNode, group: GroupNode,
-  link: LinkNode,
-}
+// S16-A 卡种组件表收进 nodes.jsx 的 NODE_COMPONENTS（与 node-registry.js 数据层配对的视图层）
+const NODE_TYPES = NODE_COMPONENTS
 let edgeSeq = 0
 
 // 画布边形态：BaseEdge 承接默认样式，选中时中点浮出 × 删除按钮（走 deleteEdgeById 墓碑）。
@@ -97,7 +104,7 @@ function CanvasShortcutsPanel({ onClose }) {
   )
 }
 
-function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active }) {
+function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisodeSync, onImported, switchToDialog, active, binding = null, bindingBusy = false, onBindPack, onUnbindPack, packs = [], reloadPacks = null, elementKinds = null, stagePackEnabled = false, activeStageKey = '' }) {
   const rf = useReactFlow()
   const wrapperRef = useRef(null)
   const initial = useMemo(() => deriveFlow(canvasDoc), [canvasDoc])
@@ -168,8 +175,14 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   const [nodes, setNodes] = useState(initial.nodes)
   const [edges, setEdges] = useState(initial.edges)
   const [saveError, setSaveError] = useState(null)
-  // 追加5 框选：现有 2s 轮询 tick 透传给 AI 卡迷你流（卡上不另开 2s 定时器，桥拉取自 8s 节流）
-  const [pollTick, setPollTick] = useState(0)
+  // 追加5 框选 → S17-A 改造：2s 轮询节拍从 React state（pollTick，每 2s 整树重渲染）改为
+  // pub/sub 时钟（身份恒定的 ref，不触发渲染）——迷你流/EM·kb 卡/落卡泵按需订阅，大画布
+  // 空闲轮询期零渲染开销（B21 主因之一）。时钟经 context 下发（pollClock 字段）。
+  const pollClockRef = useRef(null)
+  if (pollClockRef.current === null) pollClockRef.current = createPollClock()
+  // S17-A 轮询变更检测：最近一次真正 apply 过的 host 画布原文 JSON（只在 apply 后推进，
+  // 被输入/拖拽闸跳过的轮询不会误标「已应用」）。
+  const lastRemoteCanvasJsonRef = useRef('')
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
   // C2 本轮对话：画布发起 prompt 的时刻（sessionId -> epoch ms），抽屉按它切「本轮」
@@ -268,15 +281,22 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   }, [cwd])
 
   // 2s canvas 轮询：host 增量合并到屏（工具产物落屏）；拖拽/输入中跳过；选区保留。
+  // S17-A 两道性能闸（B21）：
+  // ① 节拍改 pub/sub——pollClock.emit() 扇出给订阅方（迷你流/EM·kb 卡），不再 setState 整树重渲染；
+  // ② 变更检测——host 画布原文 JSON 未变（工具没写、另一端没改）直接跳过合并/重推导/apply，
+  //    不再每 2s 换一批新节点数组对象（memo 化的卡全被新引用打穿）。
   useEffect(() => {
     if (!active) return undefined
     const timer = setInterval(async () => {
-      setPollTick(tick => tick + 1) // 迷你流 reply 行的节流时钟（抽屉关着时）
+      pollClockRef.current.emit() // 节拍扇出（订阅方自行 setState，只刷消费节拍的少数卡）
       const element = document.activeElement
       if (element instanceof HTMLElement && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA')) return
       if (draggingRef.current) return
       try {
         const remote = await fetchCanvas(cwd ?? undefined)
+        const remoteJson = JSON.stringify(remote ?? null)
+        if (remoteJson === lastRemoteCanvasJsonRef.current) return // host 未变：本轮零 apply
+        lastRemoteCanvasJsonRef.current = remoteJson
         const localDoc = flowToCanvas(nodesRef.current, edgesRef.current, cameraRef.current, rawNodesRef.current)
         if (guideDismissedRef.current === true) localDoc.guideDismissed = true
         const derived = deriveFlow(stripDeleted(mergeCanvas(localDoc, remote)))
@@ -387,6 +407,16 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   // persist 与轮询统一剔除墓碑内容（5 分钟过期，放行 AI 工具显式重建同 id 节点）。
   const deletedNodesRef = useRef(new Map())
   const deletedEdgesRef = useRef(new Set())
+  // ── S16-C kb 知识卡感知落卡（挂 2s 轮询链路，30s 节流）的内存态 ──
+  // 检查点=上次 /kb/recent 回包的最大 mtime（内存态：刷新重置=重查 KB_RESCAN_WINDOW_MS 窗口，
+  // 幂等由「同 file 已落卡跳过」兜底）；busy=重入闸（fetch 是异步，2s tick 会叠加）；
+  // dismissed=本会话被手动删过的知识卡（vault\u0000file）——落卡 id 每次新生，节点墓碑拦不住
+  // 回流，这里按卡文件记名：删过的不再自动落回（刷新即忘，回到「重查最近窗口」语义）。
+  const kbCheckpointRef = useRef(Date.now() - KB_RESCAN_WINDOW_MS)
+  const kbCheckAtRef = useRef(0)
+  const kbBusyRef = useRef(false)
+  const kbDismissedRef = useRef(new Set())
+  const kbDismissKeyOf = useCallback((vaultValue, fileValue) => `${vaultValue ?? ''}\u0000${fileValue ?? ''}`, [])
   const stripDeleted = useCallback(doc => {
     const now = Date.now()
     for (const [id, ts] of deletedNodesRef.current) if (now - ts > 300000) deletedNodesRef.current.delete(id)
@@ -443,10 +473,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     snapshotDeletion(list, linked)
     for (const node of list) {
       deletedNodesRef.current.set(node.id, Date.now())
+      if (node.type === 'kb_card') kbDismissedRef.current.add(kbDismissKeyOf(node.data?.vault, node.data?.file)) // S16-C 删过的知识卡不再自动回流
       markDirty([node.id]) // N1 节点删 → 关联 AI 卡亮脏点
     }
     setTimeout(persist, 0)
-  }, [markDirty, persist, snapshotDeletion])
+  }, [kbDismissKeyOf, markDirty, persist, snapshotDeletion])
   // hover 工具条删节点：与 onNodesDelete 同走节点墓碑；相连边随节点移除（节点墓碑已覆盖 stripDeleted 的边过滤，无需边墓碑）。
   // P32：镜头卡放行——逐字稿映射卡，删除只摘画布卡不动画稿（episode 逐字稿/设计卡档案都在，
   // 换稿或工具写卡时按需重建）。
@@ -458,10 +489,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     snapshotDeletion([node], linked) // P26 撤销快照（节点+关联边）
     markDirty([id]) // N1 节点删 → 关联 AI 卡亮脏点（此刻边还在，先算后删）
     deletedNodesRef.current.set(id, Date.now())
+    if (node.type === 'kb_card') kbDismissedRef.current.add(kbDismissKeyOf(node.data?.vault, node.data?.file)) // S16-C 删过的知识卡不再自动回流
     applyNodes(nodesRef.current.filter(item => item.id !== id))
     applyEdges(edgesRef.current.filter(edge => edge.source !== id && edge.target !== id))
     persist()
-  }, [applyEdges, applyNodes, markDirty, notify, persist, snapshotDeletion])
+  }, [applyEdges, applyNodes, kbDismissKeyOf, markDirty, notify, persist, snapshotDeletion])
   // 边中点 × 删除：与 onEdgesDelete 同走边墓碑（按 from->to 记，id 带不带 seq 都能覆盖）。
   const deleteEdgeById = useCallback(edgeId => {
     const edge = edgesRef.current.find(item => item.id === edgeId)
@@ -650,7 +682,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }
   }, [persist])
 
-  // 项目切换：canvasDoc 换源后整体重置节点/相机/引导态。
+  // 项目切换：canvasDoc 换源后整体重置节点/相机/引导态；S17-B 绑定 UI 收起态同步复位。
   useEffect(() => {
     applyNodes(initial.nodes)
     applyEdges(initial.edges)
@@ -659,6 +691,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     guideDismissedRef.current = initial.guideDismissed === true
     setGuideDismissed(initial.guideDismissed === true)
     rf.setViewport({ x: initial.camera.x, y: initial.camera.y, zoom: initial.camera.zoom })
+    setPackPageDismissed(false)
+    setPackPanelOpen(false)
+    setThemeMenuOpen(false)
   }, [applyNodes, applyEdges, initial, rf])
 
   // 新建 AI 卡：flowPosition 传入时落指定画布坐标（右键空白处菜单），缺省落视口中心（工具条按钮）。
@@ -688,6 +723,21 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
   useEffect(() => {
     fetchSkills().then(body => setSkills(Array.isArray(body.skills) ? body.skills : [])).catch(() => {})
   }, [])
+  // ── S16-D 能力包清单 → S17-C 提升到 Workbench 统一持有（侧栏阶段模型共用一份），本组件只收
+  // packs props；palette 打开时调 reloadPacks() 重扫本地包目录（.canvas-packs 新放包打开即现）。
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  // ── S17-B 工作流包绑定 UI：空态绑定页（R0-6）会话内收起记忆 + 工具条「工作流包」面板开合。
+  // 项目切换时收起态复位（换项目重新面对绑定选择）。binding 本体在 Workbench（侧栏 C 步也要用）。
+  const [packPanelOpen, setPackPanelOpen] = useState(false)
+  const [packPageDismissed, setPackPageDismissed] = useState(false)
+  // S17-F 主题菜单开合
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  useEffect(() => {
+    if (paletteOpen === true && typeof reloadPacks === 'function') reloadPacks()
+  }, [paletteOpen, reloadPacks])
+  // S17-D 绑定包剧本（playbook）：AI 卡/镜头卡发起时注入 prompt 最高优先级段的数据源。
+  // 绑定/包清单变化即重算；未绑/包未声明 playbook → null（不注入）。
+  const boundPlaybook = useMemo(() => boundPlaybookOf(binding, packs), [binding, packs])
   const openBindPanel = useCallback(id => { bindingAiIdRef.current = id; setBindingAiId(id) }, [])
   const openSessionInWorkspace = useCallback(sessionId => {
     if (ctx?.uiWorkspace?.openSession === undefined) { notify('当前 DSH 版本不支持在会话中打开'); return }
@@ -988,6 +1038,114 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     openBindPanel(id)
   }, [applyEdges, applyNodes, deletedNodesRef, hangBackSourceIdOf, markDirty, notify, openBindPanel, persist])
 
+  // ── S16-B EM 只读适配器（聚合优先：项目卡常驻 1 张，步骤卡按需下钻）──
+  // EM 项目卡创建入口：/studio/api/pick-directory 选目录 → summary 端点试读校验（含 .em/state.md
+  // 才建卡）→ em_project 卡落视口中心（数据只存 emCwd，摘要活取）。取消/校验失败 notify 原因不建卡。
+  const addEmProjectNode = useCallback(async () => {
+    let picked = ''
+    try {
+      const pickedBody = await pickDirectory()
+      if (pickedBody?.ok === true && typeof pickedBody.path === 'string') picked = pickedBody.path.trim()
+      else if (typeof pickedBody?.error === 'string' && pickedBody.error !== '') { notify(pickedBody.error); return }
+    } catch (error) {
+      notify(error?.message ?? '目录选择失败')
+      return
+    }
+    if (picked === '') return // 用户取消选择
+    try {
+      await fetchEmSummary(picked) // 校验：不是 EM 项目（缺 .em/state.md）→ 404 拒建
+    } catch (error) {
+      notify(`不是 EM 项目目录：${error?.message ?? '摘要读取失败'}`)
+      return
+    }
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    const center = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const id = nextSimpleId(nodesRef.current, 'em_project')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, { id, type: 'em_project', position: rf.screenToFlowPosition(center), data: { emCwd: picked } }])
+    persist()
+    notify('EM 项目卡已建（只读聚合视图，点步骤 chip 下钻）')
+  }, [applyNodes, deletedNodesRef, notify, persist, rf])
+
+  // EM 步骤卡下钻：项目卡步骤 chip → 项目卡右侧建 em_step 卡（planNodeRightOf 同款落位，
+  // 走 applyNodes+persist；只读映射卡，删除不影响 .em）。同项目同步骤已建过 → 定位不重建。
+  const addEmStepCard = useCallback((emCwd, stepId) => {
+    const dir = typeof emCwd === 'string' ? emCwd.trim() : ''
+    const target = typeof stepId === 'string' ? stepId.trim() : ''
+    if (dir === '' || target === '') return
+    const existing = nodesRef.current.find(node =>
+      node.type === 'em_step' && node.data?.emCwd === dir && node.data?.stepId === target)
+    if (existing !== undefined) { locateNode(existing.id); notify(`步骤卡已存在：${target}`); return }
+    const source = nodesRef.current.find(node => node.type === 'em_project' && node.data?.emCwd === dir)
+    const position = source !== undefined
+      ? planNodeRightOf(nodesRef.current, source)
+      : rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+    const id = nextSimpleId(nodesRef.current, 'em_step')
+    deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+    applyNodes([...nodesRef.current, { id, type: 'em_step', position, data: { emCwd: dir, stepId: target } }])
+    persist()
+    notify(`EM 步骤卡已建：${target}`)
+  }, [applyNodes, deletedNodesRef, locateNode, notify, persist, rf])
+
+  // ── S16-C kb 知识卡感知落卡：vault 有新卡（新 propose / 刚收下的候选卡）且 origin.project
+  // 命中画布 em_project 卡 → 自动建 kb_card（planNodeRightOf 落在该 EM 卡旁）+ origin 回链
+  // （origin.step 命中同项目 em_step 卡就连步骤卡，否则连项目卡）。挂在轮询时钟上（S17-A：
+  // pub/sub 订阅，不再经 pollTick state 整树重渲染），30s 节流 + 重入闸；画布上没有 EM 项目卡
+  // 时连请求都不发（本期只做 EM 关联落卡，无命中不落防噪音）。
+  // kb 未配置（400）/网络抖动静默跳过——检查点不动，下轮窗口重查。vault 只读：这里只读不写。
+  const checkKbLandings = useCallback(() => {
+    if (active === false || kbBusyRef.current === true) return
+    const now = Date.now()
+    if (now - kbCheckAtRef.current < KB_CHECK_INTERVAL_MS) return
+    if (draggingRef.current === true) return // 拖拽中不动图（与 2s 合并轮询同一纪律）
+    const hasEmProject = nodesRef.current.some(node =>
+      node.type === 'em_project' && typeof node.data?.emCwd === 'string' && node.data.emCwd !== '')
+    if (hasEmProject === false) return
+    kbCheckAtRef.current = now
+    kbBusyRef.current = true
+    void (async () => {
+      try {
+        const body = await fetchKbRecent(kbCheckpointRef.current)
+        const landings = planKbLandings({ cards: body?.cards, vault: body?.vault, nodes: nodesRef.current })
+          .filter(landing => kbDismissedRef.current.has(kbDismissKeyOf(landing.vault, landing.card?.file)) === false)
+        let landed = 0
+        for (const landing of landings) {
+          const source = nodesRef.current.find(node => node.id === landing.projectId)
+          if (source === undefined) continue // EM 卡刚被删：这轮放弃（下轮检查点已推进，不重试）
+          const id = nextSimpleId(nodesRef.current, 'kb_card')
+          deletedNodesRef.current.delete(id) // 显式重建：墓碑放行
+          const position = planNodeRightOf(nodesRef.current, source)
+          applyNodes([...nodesRef.current, { id, type: 'kb_card', position, data: { vault: landing.vault, file: landing.card.file } }])
+          // origin 回链：有对应 em_step 卡连步骤卡，否则连 em_project 卡（EM 卡 → 知识卡，产出方向）
+          const targetId = landing.stepId !== null && nodesRef.current.some(node => node.id === landing.stepId)
+            ? landing.stepId
+            : landing.projectId
+          applyEdges([...edgesRef.current, { id: `e:${targetId}->${id}:${edgeSeq++}`, source: targetId, target: id, type: 'studio' }])
+          landed += 1
+        }
+        if (landed > 0) {
+          persist()
+          notify(`知识卡已感知落画布 ×${landed}（origin 回链 EM 卡）`)
+        }
+        // 检查点推进到本轮最大 mtime：没落卡的（无 origin/无命中）也不重查——本期口径防噪音
+        let maxMtime = 0
+        for (const card of Array.isArray(body?.cards) ? body.cards : []) {
+          if (Number.isFinite(card?.mtime) && card.mtime > maxMtime) maxMtime = card.mtime
+        }
+        if (maxMtime > kbCheckpointRef.current) kbCheckpointRef.current = maxMtime
+      } catch { /* kb 未配置/网络抖动：静默跳过，检查点不动 */ } finally {
+        kbBusyRef.current = false
+      }
+    })()
+  }, [active, applyEdges, applyNodes, kbDismissKeyOf, notify, persist])
+  // 挂载即查一次（保持原 pollTick 依赖 effect 的首跑口径），此后每拍经时钟扇入
+  useEffect(() => {
+    checkKbLandings()
+    return pollClockRef.current.subscribe(checkKbLandings)
+  }, [checkKbLandings])
+
   // ── S11/M3 右键菜单动作的取数小件 ──
 
   // 绝对路径拼接（系统打开/复制路径用，与 nodes.jsx 同口径）
@@ -1192,6 +1350,38 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       notify(error?.message ?? '素材选择失败')
     }
   }, [applyNodes, cwd, notify, persist, rf])
+  // S17-E' 任意文件导入（裸画布主线）：不限扩展名，选中即复制进项目再登记成卡片。
+  // 目标目录由 host 判定：媒体项目 → 01_素材/外部导入/；中性裸画布 → 文件/外部导入/。
+  // 预览能力沿用资产卡（图片/视频/音频/文本内嵌，其它类型给路径 + 系统打开）。
+  const importAnyFile = useCallback(async () => {
+    try {
+      const picked = await pickAnyFile()
+      if (picked?.ok === false && picked?.error !== undefined) { notify(picked.error); return }
+      if (picked?.ok !== true || typeof picked.path !== 'string' || picked.path === '') return
+      let filePath = picked.path
+      let imported = false
+      try {
+        const result = await postImportAsset({ cwd: cwd ?? undefined, path: picked.path, neutral: true })
+        if (result?.ok === true && typeof result.abs === 'string' && result.abs !== '') { filePath = result.abs; imported = true }
+      } catch { /* 复制失败退回原路径（仍可预览/打开） */ }
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      const center = rect
+        ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+      const id = nextSimpleId(nodesRef.current, 'asset')
+      deletedNodesRef.current.delete(id)
+      applyNodes([...nodesRef.current, {
+        id,
+        type: 'asset',
+        position: rf.screenToFlowPosition(center),
+        data: { path: filePath },
+      }])
+      persist()
+      notify(imported ? '文件已导入项目并建卡' : '文件已建卡（未复制进项目，仅引用原路径）')
+    } catch (error) {
+      notify(error?.message ?? '文件导入失败')
+    }
+  }, [applyNodes, cwd, deletedNodesRef, notify, persist, rf])
 
   // 双击画布空白加便利贴（xyflow v13 无 onPaneDoubleClick，用 pane 目标过滤 dblclick）。
   useEffect(() => {
@@ -1376,11 +1566,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     }).catch(error => { notify(error?.message ?? '发送失败'); throw error })
   }, [ctx, lastCanvasPromptAt, notify])
 
-  // B1 回复落画布：2s tick 扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条 assistant
-  // 消息 = 最终回复，POST /studio/api/push-reply 落成文本产物卡（host 写盘+连线发起卡，2s 轮询自动并屏）。
+  // B1 回复落画布：轮询时钟每拍扫待推送会话——快照与会话消息双重确认空闲后，取本轮最后一条
+  // assistant 消息 = 最终回复，POST /studio/api/push-reply 落成文本产物卡（host 写盘+
+  // 连线发起卡，2s 轮询自动并屏）。S17-A：泵挂 poll-clock 订阅（不再经 pollTick state 整树重渲染）。
   // 防早推双保险：snapshot.running 与 readConversation().running 任一为 true 都继续等；本轮还没有
   // assistant 消息=运行未起或仍在跑，同样留待下轮 tick。会话失效（重启/删除）则放弃该条 pending。
-  useEffect(() => {
+  const pumpReplyPush = useCallback(() => {
     if (pendingReplyPushRef.current.size === 0 || replyPushBusyRef.current === true) return
     const snapshot = ctx?.sessions?.list?.getSnapshot?.()
     if (snapshot?.byId === undefined) return
@@ -1410,7 +1601,12 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       })()
       break // 一次 tick 只处理一个会话，其余下轮 tick 接力
     }
-  }, [pollTick, ctx, cwd, notify])
+  }, [ctx, cwd, notify])
+  // 挂载即泵一次（保持原 pollTick 依赖 effect 的首跑口径），此后每拍经时钟扇入
+  useEffect(() => {
+    pumpReplyPush()
+    return pollClockRef.current.subscribe(pumpReplyPush)
+  }, [pumpReplyPush])
 
   // 发送前弹预览浮层：可编辑，发送按编辑后的文本；取消/失败让按钮态复位。
   // overview（C1 输入全貌）非空时浮层走双栏可视化：左=指令/技能/连线清单，右=每路连线一张卡；发送仍走 buildAiNodePrompt 产物。
@@ -1495,8 +1691,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       card: episode.cards?.[rxx] ?? null,
       annotations: pendingAnnotationsOf(episode, rxx),
       projectCwd: cwd,
-      // B14 阶段边界：镜头卡路径同源注入（当前活跃阶段+不越阶产出）
-      stagePack: stagePackOf(episode?.stages),
+      // B14 阶段边界：镜头卡路径同源注入（S17-D 起随包门控+单行压缩版）
+      stagePack: stagePackEnabled === true ? stagePackOf(episode?.stages) : null,
+      // S17-D 剧本注入：镜头卡发起同享绑定包剧本（最高优先级段）
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     // B13 落点：镜头卡走整期会话；未绑定整期会话时 sessionTarget 会回退当前打开的会话——
     // 预览里明示落点+发送后 toast，不再静默。落点信息算好传给浮层。
@@ -1506,7 +1705,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       send: finalText => sendViaBridge(finalText, episode?.session?.id),
       target,
     })
-  }, [ctx, cwd, episode, openPromptPreview, rows, sendViaBridge])
+  }, [boundPlaybook, ctx, cwd, episode, openPromptPreview, rows, sendViaBridge, stagePackEnabled])
 
   // S11/M3 拆分：组装 AI 卡输入（processAiNode 发送 / 查看输入全貌只读 共用）。
   // 统一读 episodeRef.current（技能快建等场景 conversation 刚落库、episode prop 还没流回来的兜底）；
@@ -1540,9 +1739,21 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       return { id: skillId, hint: typeof found?.hint === 'string' ? found.hint : '' }
     }
     const skillArg = skillArgFor(conversation?.skill ?? '')
-    // S12-R0-3 阶段资产包：按 episode.stages 当前活跃阶段取包（无匹配回通用包），
-    // 替代旧 stageMode 二判断——prompt 尾部从「二选一文案」变成「对应资产包全文」。
-    const stagePack = stagePackOf(episode?.stages)
+    // S16-D 能力挂载：卡上 attachedPacks/attachedSkills（包/技能 id 数组）→ 清单反查名称/描述/提示
+    //（清单未含的 id（包目录已删等）静默跳过，不注入也不报错）。
+    const packById = new Map(packs.map(pack => [pack.id, pack]))
+    const attachedPacksArg = (Array.isArray(node.data?.attachedPacks) ? node.data.attachedPacks : [])
+      .map(id => packById.get(id))
+      .filter(pack => pack !== undefined)
+      .map(pack => ({ id: pack.id, name: pack.name, description: typeof pack.description === 'string' ? pack.description : '' }))
+    const attachedSkillsArg = (Array.isArray(node.data?.attachedSkills) ? node.data.attachedSkills : [])
+      .map(id => skills.find(item => item?.id === id))
+      .filter(item => item !== undefined)
+      .map(item => ({ id: item.id, hint: typeof item.hint === 'string' ? item.hint : '' }))
+    // S12-R0-3 阶段资产包 → S17-D/R0-8 随包门控：仅媒体包+episode 来源（stagePackEnabled）注入
+    //（两行指路版）；包自管阶段/未绑=不注入（媒体阶段规矩归媒体包，剧本归绑定包）。
+    // 阶段推荐已退出 prompt（palette ⭐ 徽章保留视觉推荐）。
+    const stagePack = stagePackEnabled === true ? stagePackOf(episode?.stages) : null
     // C1.4 结构化组装：每路输入块带「本路要求」（实时读边上的 note，重组时取最新编辑）。
     // S11/M2 挂回自动带批注：边注为空时用该路产物的批注摘要兜底（mergeWireNote，边注编辑优先）。
     const noteOfEdge = edgeId => {
@@ -1567,6 +1778,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       sourceNodeId: id,
       artifacts: artifactList,
       graphCard,
+      attachedPacks: attachedPacksArg,
+      attachedSkills: attachedSkillsArg,
+      // S17-D 剧本注入：绑定包 playbook（最高优先级段）
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     // 输入全貌浮层里改指令/换技能：仍经 buildAiNodePrompt 重组（素材不变），发送内容始终是组装产物。
     // B16：rebuild 第二参=浮层下拉当前选的技能 id（换绑后重组 prompt，技能指令跟着变）。
@@ -1581,6 +1797,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       sourceNodeId: id,
       artifacts: artifactList,
       graphCard,
+      attachedPacks: attachedPacksArg,
+      attachedSkills: attachedSkillsArg,
+      playbook: boundPlaybook?.playbook ?? null,
+      playbookName: boundPlaybook?.packName ?? '',
     })
     return {
       promptText,
@@ -1601,7 +1821,7 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
       boundSessionId,
       conversation,
     }
-  }, [changeAiSkill, cwd, notify, skills])
+  }, [boundPlaybook, changeAiSkill, cwd, notify, packs, skills, stagePackEnabled])
 
   const processAiNode = useCallback(async (id, options = {}) => {
     const { promptText, overview, boundSessionId, conversation } = await assembleAiNode(id, options)
@@ -1724,6 +1944,23 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
 
   const selectedCount = useMemo(() => nodes.reduce((sum, node) => sum + (node.selected === true ? 1 : 0), 0), [nodes])
   const hasSelectedGroup = useMemo(() => nodes.some(node => node.selected === true && node.type === 'group'), [nodes])
+  // S16-D palette 挂载目标：选中节点里的第一张 AI 卡（多选时取第一张；没有则 palette 只浏览不挂载）
+  const selectedAi = useMemo(() => nodes.find(node => node.selected === true && node.type === 'ai') ?? null, [nodes])
+  // S16-E 阶段推荐：当前活跃阶段 key（palette ⭐ 徽章数据源；组包提示行在 assembleAiNode 按
+  // episodeRef.current 同口径现算——两处都吃 activeStageKeyOf 单一口径）
+  const activeStage = useMemo(() => activeStageKeyOf(episode?.stages), [episode?.stages])
+
+  // S16-D 挂载：把能力包/技能挂到指定 AI 卡（data.attachedPacks/attachedSkills 字符串数组，幂等去重）。
+  // 走 patchNodeData 通用通道（合并 data + persist 落盘）；下次组装 prompt 时经清单反查注入。
+  const attachCapability = useCallback((aiId, kind, id) => {
+    const node = nodesRef.current.find(item => item.id === aiId)
+    if (node === undefined) { notify('该 AI 卡已不在画布上'); return }
+    const key = kind === 'pack' ? 'attachedPacks' : 'attachedSkills'
+    const current = Array.isArray(node.data?.[key]) ? node.data[key] : []
+    if (current.includes(id)) { notify('已挂载过'); return }
+    patchNodeData(aiId, { [key]: [...current, id] })
+    notify(kind === 'pack' ? `能力包已挂到 ${aiId}（下次处理生效）` : `技能已挂到 ${aiId}（下次处理生效）`)
+  }, [notify, patchNodeData])
 
   // ── S11/M3 注册表菜单：env 组装 + 动作派发 ──
 
@@ -1986,6 +2223,22 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         return
       case 'new-sticky':
       case 'new-text':
+      case 'new-link': {
+        // 网页卡从工具条挪到右键（S17-E'：工具条让位给通用文件导入，功能不丢）
+        const url = window.prompt('网页链接（https://…）')
+        if (url === null || url.trim() === '') return
+        if (isHttpUrl(url) === false) { notify('请输入 http(s):// 开头的链接'); return }
+        const linkId = nextSimpleId(nodesRef.current, 'link')
+        deletedNodesRef.current.delete(linkId)
+        applyNodes([...nodesRef.current, {
+          id: linkId,
+          type: 'link',
+          position: rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y }),
+          data: { url: url.trim() },
+        }])
+        persist()
+        return
+      }
       case 'new-ai': {
         const flowPos = rf.screenToFlowPosition({ x: ctxMenu.x, y: ctxMenu.y })
         if (item.id === 'new-ai') addAiNode(flowPos)
@@ -2012,7 +2265,9 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     ctx,
     openBindPanel,
     openSessionInWorkspace,
-    pollTick,
+    // S17-A：2s 轮询节拍不再走 pollTick state（每拍整树重渲染）——时钟实例身份恒定，
+    // 订阅方（AI 卡迷你流/EM·kb 卡活取）自行收拍 setState，其余画布不被节拍牵连。
+    pollClock: pollClockRef.current,
     lastCanvasPromptAt,
     annoCounts,
     aiInputs,
@@ -2032,7 +2287,11 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
     deleteEdgeById,
     locateNode,
     notify,
-  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollTick, lastCanvasPromptAt])
+    // S16-D 能力包清单：AI 卡能力组 chips 的名称字典（packs 反查 attachedPacks id）
+    packs,
+    // S16-B EM 下钻：项目卡步骤 chip → 建步骤卡（EM 卡组件经 context 调用）
+    addEmStepCard,
+  }), [rows, episode?.cards, episode?.annotations, episode?.artifacts, episode?.conversations, onInstruction, onInstructionFlush, onNodeText, onAssetNote, onWireNote, ctx, annoCounts, aiInputs, aiOutputs, dirtyAi, submitAnnotation, resolveAnnotation, openStageView, patchNodeData, resizeNodeLocal, commitCanvas, sendCardToAi, processAiNode, deleteNodeById, deleteEdgeById, locateNode, notify, openBindPanel, openSessionInWorkspace, pollClockRef, lastCanvasPromptAt, addEmStepCard, packs])
 
   return (
     <div className="canvas-wrap" ref={wrapperRef}>
@@ -2040,7 +2299,10 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         {/* N3 交互重映射（键位表单一来源 canvas_keys.js，Figma/tldraw 式）：
             空白左键拖=框选（panOnDrag 数组不含左键时 selectionOnDrag 生效）/
             空格按住+左键拖=平移（按下时压过按钮数组）/ 中键拖=平移（卡片上方也生效）/
-            滚轮=缩放 / Delete·Backspace=删除选中（输入框聚焦时 xyflow 忽略不误删） */}
+            滚轮=缩放 / Delete·Backspace=删除选中（输入框聚焦时 xyflow 忽略不误删）
+            S17-A 视口裁剪（onlyRenderVisibleElements，B21）：视口外的节点不进 DOM——大画布
+            （150+ 卡）平移/缩放只渲染所见，配合轮询变更检测 + 节点 memo 把全树重渲染压到
+            「真实变更时」。选中态/数据在模型层，视口外卡被框选/Delete 的既有语义不受影响。 */}
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -2067,38 +2329,76 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
           zoomOnScroll={CANVAS_INTERACTION.zoomOnScroll}
           selectionMode={SelectionMode.Partial}
           connectionMode={ConnectionMode.Loose}
-          defaultEdgeOptions={{ style: { stroke: '#5b8dff', strokeWidth: 2 } }}
+          defaultEdgeOptions={{ style: { stroke: 'var(--db-accent-blue)', strokeWidth: 2 } }}
           deleteKeyCode={CANVAS_INTERACTION.deleteKeyCodes}
           reconnectRadius={CANVAS_INTERACTION.reconnectRadius}
           minZoom={0.15}
           maxZoom={2.5}
+          onlyRenderVisibleElements
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="#26272c" />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="var(--db-bg-dot)" />
           <Controls showInteractive={false} />
         </ReactFlow>
+        {/* S17-B 空态绑定页（R0-6）：未绑定 + 画布无卡 → 包卡片陈列铺满画布区，点一下即绑；
+            「先用裸画布」收起（会话内记忆，工具条「工作流包」随时可回）。
+            binding 由 Workbench 解析下发（null=解析中不闪页）。 */}
+        {binding !== null && binding.bound === false && nodes.length === 0 && packPageDismissed === false ? (
+          <PackCardsPage
+            packs={packs}
+            binding={binding}
+            busy={bindingBusy}
+            onPick={pack => { onBindPack?.(pack.id).catch(() => notify('绑定失败，请重试')) }}
+            onDismiss={() => setPackPageDismissed(true)}
+          />
+        ) : null}
       </CanvasContext.Provider>
       <div className="canvas-toolbar">
         <button type="button" onClick={() => addAiNode()}>+ AI 处理器</button>
         <button type="button" onClick={() => addSimpleNode('sticky')}>+ 便利贴</button>
         <button type="button" onClick={() => addSimpleNode('text')}>+ 文本</button>
+        {/* S17-E' 任意文件导入（裸画布主线）：网页链接卡挪到右键「新建网页卡」，工具条让位给通用文件导入 */}
         <button
           type="button"
-          title="粘贴网页链接，画布内实时预览"
-          onClick={() => {
-            const url = window.prompt('网页链接（https://…）')
-            if (url === null || url.trim() === '') return
-            if (isHttpUrl(url) === false) { notify('请输入 http(s):// 开头的链接'); return }
-            const id = nextSimpleId(nodesRef.current, 'link')
-            deletedNodesRef.current.delete(id)
-            applyNodes([...nodesRef.current, { id, type: 'link', position: rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }), data: { url: url.trim() } }])
-            persist()
-          }}
-        >+ 网页</button>
-        <button type="button" onClick={addAssetNode}>+ 素材</button>
+          title="导入任意文件（md/文档/表格/压缩包/代码/图片…）：复制进项目并建卡"
+          onClick={() => { importAnyFile().catch(() => notify('文件导入失败')) }}
+        >文件导入</button>
+        {/* S17-C 入口随包（R0-5 管入口不管注册）：素材/导入逐字稿=媒体包 elements 声明才显示；
+            EM 项目卡=EM 包 elements；基础入口（AI/便利贴/文本/网页/容器）恒在=裸画布。
+            binding 未解析（null）时按隐藏处理，解析后立即回位（媒体项目毫秒级闪过）。 */}
+        {elementKinds !== null && elementKinds.has('asset') ? <button type="button" onClick={addAssetNode}>+ 素材</button> : null}
+        {/* S16-B EM 项目卡创建入口：选目录（含 .em/state.md 才建）→ 只读聚合卡（摘要活取不落快照） */}
+        {elementKinds !== null && elementKinds.has('em_project') ? (
+          <button
+            type="button"
+            title="选择 EM 项目目录（需含 .em/state.md），画布挂只读项目卡"
+            onClick={() => { addEmProjectNode().catch(() => notify('EM 项目卡创建失败')) }}
+          >+ EM 项目卡</button>
+        ) : null}
         {/* 导入逐字稿：任意阶段可用(底稿/换稿都合理);脚本卡定稿态由工具侧拦截 */}
-        <button type="button" onClick={importScript}>导入逐字稿</button>
+        {elementKinds !== null && elementKinds.has('script') ? <button type="button" onClick={importScript}>导入逐字稿</button> : null}
         <button type="button" disabled={selectedCount === 0} onClick={packContainer}>打包为容器</button>
         {hasSelectedGroup ? <button type="button" onClick={dissolveContainer}>解散容器</button> : null}
+        {/* S16-D 能力 palette：官方/本地能力包+技能清单，选中 AI 卡后点「挂载」（真拖拽后置） */}
+        <button
+          type="button"
+          className="canvas-palette-toggle"
+          title="能力包与技能清单：选中一张 AI 卡后可挂载"
+          onClick={() => setPaletteOpen(value => !value)}
+        >🧩 能力</button>
+        {/* S17-B 工作流包面板：当前绑定态 + 绑定/换绑/解绑入口（换绑只动三件事，卡片原地保留） */}
+        <button
+          type="button"
+          className="canvas-pack-toggle"
+          title="工作流包：绑定/换绑/解绑（决定侧栏阶段、新建入口与 AI 剧本）"
+          onClick={() => setPackPanelOpen(value => !value)}
+        >📦 工作流包</button>
+        {/* S17-F 主题切换（R0-9 手动档）：dark/light/auto 三档，本地记忆即时生效 */}
+        <button
+          type="button"
+          className="canvas-theme-toggle"
+          title="主题：深色/浅色/跟随宿主"
+          onClick={() => setThemeMenuOpen(value => !value)}
+        >🎨</button>
         {/* N3 键位说明：? 键或本按钮弹出浮层（键位表=canvas_keys.js 单一来源） */}
         <button
           type="button"
@@ -2115,6 +2415,34 @@ function CanvasStageInner({ episode, canvasDoc, draggingRef, ctx, cwd, onEpisode
         <span className="canvas-hint" title="双击空白加便利贴 · 空白左键拖框选 · 空格按住+左键拖/中键拖平移 · 滚轮缩放 · Delete 删除选中 · 右键菜单 · ? 查看键位">双击空白加便利贴 · 左键拖框选 · 空格/中键拖平移 · 滚轮缩放 · Delete 删选中 · ? 键位</span>
       </div>
       {shortcutsOpen ? <CanvasShortcutsPanel onClose={() => setShortcutsOpen(false)} /> : null}
+      {/* S16-D 能力 palette：能力包三组（官方/项目/全局）+ 技能清单，挂到选中的 AI 卡；
+          S16-E 阶段推荐：activeStage 命中包 recommendStages → ⭐ 徽章排组内最前 */}
+      {paletteOpen ? (
+        <CapabilityPalette
+          packs={packs}
+          skills={skills}
+          activeStage={activeStage}
+          selectedAiId={selectedAi?.id ?? ''}
+          attachedPackIds={Array.isArray(selectedAi?.data?.attachedPacks) ? selectedAi.data.attachedPacks : []}
+          attachedSkillIds={Array.isArray(selectedAi?.data?.attachedSkills) ? selectedAi.data.attachedSkills : []}
+          onAttachPack={id => attachCapability(selectedAi.id, 'pack', id)}
+          onAttachSkill={id => attachCapability(selectedAi.id, 'skill', id)}
+          onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
+      {/* S17-B 工作流包面板：当前绑定态 + 全量包清单（绑定/换绑/解绑） */}
+      {packPanelOpen ? (
+        <PackBindingPanel
+          packs={packs}
+          binding={binding}
+          busy={bindingBusy}
+          onPick={pack => { onBindPack?.(pack.id).catch(() => notify('绑定失败，请重试')) }}
+          onUnbind={() => { onUnbindPack?.().catch(() => notify('解绑失败，请重试')) }}
+          onClose={() => setPackPanelOpen(false)}
+        />
+      ) : null}
+      {/* S17-F 主题切换菜单（dark/light/auto） */}
+      {themeMenuOpen ? <ThemeMenu onClose={() => setThemeMenuOpen(false)} /> : null}
       {/* S15-B 更新浮条：私有源有新版时提醒（关闭=本次会话不再提示；更新动作在插件面板确认） */}
       {updateInfo !== null && updateDismissed === false ? (
         <div className="update-banner nodrag">

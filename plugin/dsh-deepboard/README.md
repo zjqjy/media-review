@@ -1,20 +1,12 @@
 # dsh-deepboard
 
-DSH 原生插件：常驻无限画布工作台——人在画布上批注与定稿，改动提示发回当前会话，零窗口切换。episode 状态与画布布局落在会话工作区 `<cwd>/.studio/`（`episode.json` 内容状态 + `canvas.json` 布局），HTTP 走 DSH web server 的 `/studio/api` 前缀，不另起进程。
+DSH 原生插件：自媒体一条视频的常驻无限画布工作台——人在画布上批注与定稿，改动提示发回当前会话，零窗口切换。episode 状态与画布布局落在会话工作区 `<cwd>/.studio/`（`episode.json` 内容状态 + `canvas.json` 布局），HTTP 走 DSH web server 的 `/studio/api` 前缀，不另起进程。
 
 ## 安装
 
-已发布到 npm 官方源（`dsh-deepboard`），不需要自定义安装源。
-
-- 插件面板：**插件 → 添加插件 → 输入 `dsh-deepboard` → 安装 → 重启 DSH**
-- 命令行：`dsh plugin --profile desktop add dsh-deepboard`
-- 国内网络：npmmirror 会自动同步，安装源保持默认镜像即可
+- 正式：`dsh plugin --profile desktop add dsh-deepboard`
 - 开发期：`dsh web --patch <本目录绝对路径>` 热路装载，改完重启 web 即可
 - 工作区未初始化时，先在会话里让助手跑 studio 初始化（等价于 `GET /studio/api/bootstrap?md=<逐字稿相对路径>`）
-
-## 更新
-
-canvas 会自动检查 npm 上的最新版本（1 小时缓存），有新版本时右上角浮出提示；更新动作在**插件面板**里确认，插件不会静默改自己。
 
 ## 里程碑
 

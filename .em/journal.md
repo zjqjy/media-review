@@ -768,3 +768,13 @@
 - 验证：基线 328 绿 → 347 绿（row-edit 7 + clipboard 12）；build 成功（632.01 kB）；registry 0.3.16→0.3.17 实锚；rule-selfcheck 全命中
 - canvas-core 同步（lead，worktree 流程）：3 commit 重放仅 style.css 一处冲突（S16 palette 块与 B17 sv-editable 块并存），394 测试全绿 + build 成功（658.46 kB）；canvas-core 提交 5453095/99c7a80/b7b4b8f
 - 教训：①git switch 携带暂存改动+多命令单行流程连坑三次——账本同步一律走「临时 worktree+同字节文件」隔离路径（本次一次过）②入队/收账等账本操作前先跑一致性断言（占位行唯一/条目未存在），防止重复插入
+
+## [2026-12-09 14:40] 会话: canvas-core 合并回正式线 → 0.4.4
+- 用户点名「考虑另外一个分支合并进来」；先做只读分析再预演后执行：两分支自分叉点 414b18d 起 studio 36 提交 / canvas-core 58 提交，大量修复双向 cherry-pick 同源（B5/B7/B10/B12/B14/B17/B18/B19/B22、dev.8≈0.4.3）；worktree 分支 dsh-ec0786fa-c7a6 为无关历史（S11 时代 shoot 面板），不在合并范围
+- 核心障碍：P40/P41 把同一目录改成不同名（plugin/dsh-deepboard vs plugin/dsh-deepboard-dev），直接 merge-tree 预演 377 条冲突路径（rename/rename 两目录并存、无真三方合并）
+- 方案：先在 feature/canvas-core 落对齐提交 bf3f064（git mv 目录 + dsh-deepboard-dev→dsh-deepboard / deepboard-dev/api→studio/api / 更新源回官方 npm / effect 标签 / cordis id + 摘 P41c dev 胶囊（app.jsx 文案 + style.css 四条 .studio-switch.dev 规则）+ index.js P41 注释改回 P40 口径 + README/DETAIL 开发线叙述改写），对齐后源码 477 绿（3 条 client_smoke 查未重建 dist 属预期）；临时预演 worktree/分支用完即清
+- 合并：27 文件冲突（AA 9/UU 17/UD 1），88 文件自动合并；22 个取 canvas-core 侧、cordis.patch.yml 取 studio（- id: studio）、stages.js 接受删除（S17-C 单一来源进 workflow_packs.js）；人工 4 处——package.json（0.4.4 + 0.4.3 修好的 description 补工作流包/皮肤 + build 脚本取 canvas-core 含 S16/S17 新 lib）、bug-queue（B19/B20 取 canvas-core 完整版并保留 studio 跨分支引用行，B21 保留并标注 S17-A 已落地快赢）、DETAIL.zh.md（0.4.4 新条目补录 0.4.2/0.4.3 + 两边更新日志序列拼接，studio 折叠的 0.3.15 以下取 canvas-core 全文）
+- 逐块核对结论：studio 侧冲突行零业务逻辑需搬运——style.css 19 行硬编码色已令牌化、B14 阶段边界→S17-D playbook 指路版、StagesSection→S17-C 阶段随包、crash_guards 为 dev.8 移植同款
+- 验证：合并前 480 跑 477 绿（仅 client_smoke 3 条待重建）→ vite 重建 dist（85 模块 674 KB；esbuild TEMP 删除被拒的老坑用 .tmp-build 重定向 TMP 绕过；bundle 内 /studio/api×53、deepboard-dev 残留 0、--db- 令牌 509）→ **480 全绿**；package-lock 重生成仅 version 两行
+- 遗留：本机 Node 22.16 < engines 22.19（EBADENGINE 警告，测试与构建均正常）；plugin/dsh-deepboard-dev/ 本机残留（仅 node_modules + .esbuild-tmp，用户决定是否删）；发版 npm 未做（用户未明确要求）
+- 教训：①跨分支大合并先 merge-tree 预演量化再动手，命名对齐这一步能把「不可合」变「可合」②「哪边是超集」用「ours 冲突行是否出现在 theirs 全文」做差集验证，比逐块读可靠 ③PowerShell 单引号串里撇号写 ''、多行文本匹配前先查行尾（worktree 检出 CRLF）

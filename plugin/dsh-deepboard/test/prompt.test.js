@@ -241,9 +241,9 @@ test('buildAiNodePrompt：扁平路径图卡段置于指令文本之前', () => 
   assert.ok(text.includes('引用素材（按连线顺序）：'), '扁平行清单保留')
 })
 
-// ── S12-N2 ② 阶段资产包注入（替代 stageMode 二判断硬编码尾部）──
+// ── S12-N2 ② 阶段资产包注入 → S17-D/R0-8 压缩成指路行（B20：资产包退出 prompt 常驻位）──
 
-test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头设计）】，三段+意图优先（B2 瘦身）', () => {
+test('buildAiNodePrompt：cards 包注入两行指路版【阶段资产包 · 分镜（镜头设计）】（全文 studio_get_episode 自取）', () => {
   const text = buildAiNodePrompt({
     instruction: '',
     materials: [],
@@ -252,14 +252,15 @@ test('buildAiNodePrompt：cards 包注入【阶段资产包 · 分镜（镜头�
     projectCwd: 'F:\\emedai',
     stagePack: STAGE_PACKS.cards,
   })
-  assert.ok(text.includes('【阶段资产包 · 分镜（镜头设计）】'))
-  assert.ok(text.includes('阶段说明：'), '操作必需段逐行注入')
-  assert.ok(text.includes('产物规范：'))
-  assert.ok(text.includes('常见歧义：'))
-  assert.ok(text.includes('意图优先：用户指令或本路要求已明确任务时，以其为准'), '意图优先原则文案保留（B2 压缩篇幅）')
-  assert.ok(text.includes('studio_get_canvas'), '段尾指路查询工具（S12-R0-2）')
-  assert.ok(text.includes('术语表：') === false, 'B2 瘦身：术语表（教学段）不再随包注入')
-  assert.ok(text.includes('该连的图：') === false, 'B2 瘦身：该连的图（教学段）不再随包注入')
+  assert.ok(text.includes('【阶段资产包 · 分镜（镜头设计）】'), '段头带阶段名')
+  assert.ok(text.includes('（产物规范/常见歧义全文用 studio_get_episode 查询 stagePack 字段'), '指路行=真实可用契约（host 响应带 stagePack）')
+  assert.ok(text.includes('意图优先：用户指令或本路要求已明确任务时以其为准'), '意图优先原则压缩进括号行')
+  assert.ok(text.includes('阶段说明：') === false, 'R0-8：逐行全文不再随包')
+  assert.ok(text.includes('产物规范：') === false, 'R0-8：产物规范全文退出常驻位')
+  assert.ok(text.includes('常见歧义：') === false, 'R0-8：常见歧义全文退出常驻位')
+  assert.ok(text.includes('术语表：') === false, '术语表（教学段）维持不进包裹')
+  // 两行指路版仍带阶段说明首句（阶段语境）
+  assert.ok(text.includes('镜头设计期'), '首句保留阶段语境')
   const packIndex = text.indexOf('【阶段资产包')
   const inputIndex = text.indexOf('【输入1')
   assert.ok(packIndex > inputIndex, '资产包段在输入块之后（阶段指令尾部位置）')
@@ -293,8 +294,7 @@ test('buildAiNodePrompt：无 stagePack 不生成资产包段；通用包扁平�
     stagePack: GENERIC_STAGE_PACK,
   })
   assert.ok(flat.includes('【阶段资产包 · 通用】'), '扁平路径（无结构化连线）同样注入')
-  assert.ok(flat.includes('产物规范：'), '通用包带产物规范通用款')
-  assert.ok(!flat.includes('术语表：'), '通用包不带术语表（只含回写定位与产物规范通用款）')
+  assert.ok(flat.includes('studio_get_episode'), '通用包同样两行指路版')
 })
 
 test('buildAiNodePrompt：stageMode 旧二判断文案不再出现（S12-R0-3 删硬编码尾部）', () => {
@@ -316,15 +316,15 @@ test('buildAiNodePrompt：stageMode 旧二判断文案不再出现（S12-R0-3 �
   }
 })
 
-// ── B14 阶段边界（软约束）：处理请求注入「当前活跃阶段=X，产出不越过该阶段」──
-test('B14 stageBoundarySectionOf：包名=活跃阶段，通用包走通用话术；未传包不注入', () => {
+// ── B14 阶段边界（软约束）→ S17-D 单行压缩版 ──
+test('B14 stageBoundarySectionOf：包名=活跃阶段，单行话术；未传包不注入', () => {
   const cardsBoundary = stageBoundarySectionOf(STAGE_PACKS.cards)
   assert.ok(cardsBoundary.includes('【阶段边界】当前活跃阶段：分镜（镜头设计）'))
   assert.ok(cardsBoundary.includes('产出不越过该阶段'))
   assert.ok(cardsBoundary.includes('进入下一阶段'), '给用户侧栏推进的指路')
+  assert.equal(cardsBoundary.split('\n').length, 1, 'S17-D/R0-8：边界压缩成单行')
   const generic = stageBoundarySectionOf(GENERIC_STAGE_PACK)
-  assert.ok(generic.includes('【阶段边界】当前活跃阶段：通用'))
-  assert.ok(generic.includes('不越过当前所处工作阶段'))
+  assert.ok(generic.includes('【阶段边界】当前活跃阶段：通用'), '通用包同款单行（不再分通用/专用两套话术）')
   assert.equal(stageBoundarySectionOf(null), '', '未传包不注入')
 })
 
@@ -406,4 +406,71 @@ test('B15 批注归属：设计引文批注（target.rxx）挂对应镜头卡，
   assert.deepEqual(listR01.map(item => item.id), ['a1', 'a2'], '列表面板同源（含已解决由面板自行灰显）')
   const fmt = r01.map(formatAnnotation).join('\n')
   assert.ok(fmt.includes('（针对：「主体居中」）'), '进 prompt 的批注带设计引文')
+})
+
+// ── S17-D 剧本注入（playbook 最高优先级段，R0-3/R0-8）──
+
+test('buildAiNodePrompt：playbook {skill} 注入最顶（图卡/总要求之前），全量不压缩', () => {
+  const text = buildAiNodePrompt({
+    instruction: '整理素材',
+    materials: [],
+    wires: [{ kind: '便签', title: 'a', body: 'b', note: '' }],
+    skipped: 0,
+    graphCard: '【图卡】链上位置：（无上游 AI） → ai1 → （无下游）\n1. 便签 · a — b\n画布其余节点：共 0 个（无）',
+    playbook: { skill: 'em' },
+    playbookName: 'EM 轻流程',
+  })
+  assert.ok(text.startsWith('【工作流剧本 · EM 轻流程】'), '剧本为最顶段（最高优先级）')
+  assert.ok(text.includes('优先按技能 em 的流程执行'), 'skill 形态=引用技能剧本')
+  assert.ok(text.includes('不要自创流程'), '防自创流程兜底话术')
+  const pbIndex = text.indexOf('【工作流剧本')
+  const graphIndex = text.indexOf('【图卡】')
+  const totalIndex = text.indexOf('【总要求】')
+  assert.ok(pbIndex < graphIndex && graphIndex < totalIndex, '顺序：剧本 → 图卡 → 总要求')
+})
+
+test('buildAiNodePrompt：playbook {inline} 全文注入；无 playbook 零注入（宁缺勿错）', () => {
+  const inline = buildAiNodePrompt({
+    instruction: 'x',
+    materials: [],
+    skipped: 0,
+    playbook: { inline: '第一步：收集\n第二步：整理' },
+    playbookName: '轻流程',
+  })
+  assert.ok(inline.includes('按以下剧本执行（项目绑定工作流包声明）：\n第一步：收集\n第二步：整理'), 'inline 原文全量进发送')
+  const none = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0 })
+  assert.ok(!none.includes('【工作流剧本'), '未绑/未声明不注入')
+  const bad = buildAiNodePrompt({ instruction: 'x', materials: [], skipped: 0, playbook: { skill: '  ' }, playbookName: 'x' })
+  assert.ok(!bad.includes('【工作流剧本'), '空壳 playbook 不注入（宁缺勿错）')
+})
+
+test('buildCardPrompt：镜头卡路径同样注入剧本（最顶段）', () => {
+  const episode = { promptTemplate: '给 R{no} 做画面设计', script: { rows: [{ no: 'R01', voice: 'v' }] } }
+  const text = buildCardPrompt({
+    episode, row: episode.script.rows[0], card: null, annotations: [], projectCwd: 'F:\\emedai',
+    playbook: { skill: 'em' }, playbookName: 'EM 轻流程',
+  })
+  assert.ok(text.startsWith('【工作流剧本 · EM 轻流程】'), '镜头卡 prompt 剧本领头')
+  const without = buildCardPrompt({
+    episode, row: episode.script.rows[0], card: null, annotations: [], projectCwd: 'F:\\emedai',
+  })
+  assert.ok(!without.includes('【工作流剧本'), '未绑不注入（旧调用兼容）')
+})
+
+// ── S17-D/R0-8 图卡压缩：全貌→两行（链上位置+统计指路） ──
+
+test('buildAiNodePrompt：graphCard 压缩成首末两行（输入明细在输入块里不重复搬运）', () => {
+  const graphCard = '【图卡】链上位置：ai2 → ai1 → n1·宣传语\n1. 便签 · 记一笔 — 记一笔\n2. 素材 · b.mp4 — F:\\b.mp4\n画布其余节点：共 3 个（产物×2 · 文本×1）；全貌用 studio_get_canvas 查询，勿凭记忆猜'
+  const text = buildAiNodePrompt({
+    instruction: '剪成 15s',
+    materials: [],
+    wires: [{ kind: '便签', title: '记一笔', body: '记一笔', note: '' }],
+    skipped: 0,
+    projectCwd: 'F:\\emedai',
+    graphCard,
+  })
+  assert.ok(text.includes('【图卡】链上位置：ai2 → ai1 → n1·宣传语'), '首行=链上位置保留')
+  assert.ok(text.includes('画布其余节点：共 3 个'), '末行=统计+指路保留')
+  assert.ok(text.includes('1. 便签 · 记一笔 — 记一笔') === false, '中间输入明细行退出发送（与【输入N】块重复）')
+  assert.ok(text.includes('2. 素材 · b.mp4') === false)
 })

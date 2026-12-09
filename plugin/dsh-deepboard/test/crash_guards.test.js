@@ -1,8 +1,8 @@
-// 线上崩溃回归：`null.split` 类 TypeError（正式版 0.4.x 点击元素即崩，2026-12-06 用户实测复现）。
+// 线上崩溃回归：`null.split` 类 TypeError（工作台一打开/点胶囊就崩）。
 // 起因：路径末段/技能名分割函数只判了空串 `''`，未判 null/undefined——
-// projectCwd 未打开项目时是 null → wsNameOf(null) → TypeError → 整个工作台渲染崩/视图自动退出。
-// 同根因已在 dev 线 dev.8 修过（commit 85c1cf9），本文件把同款守卫+防回退测试落到正式版。
-// UI 是 jsx，node 测试无法 import：行为契约用纯函数复刻锁语义，源码守卫用文本断言防回退。
+// projectCwd 未打开项目时是 null → wsNameOf(null) → TypeError → 整个工作台渲染崩。
+// 这里锁住"非字符串输入不得抛错"的契约（纯函数层）。UI 里同款函数各自加了守卫，
+// 用源码级断言防回退（客户端组件是 jsx，node 测试无法 import，故做文本断言）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -34,7 +34,7 @@ test('wsNameOf 语义：正常路径取末段（Windows/正反斜杠/尾斜杠/�
   assert.equal(wsNameOf('bare'), 'bare', '单段原样')
 })
 
-test('源码守卫：bind-conversation 的 wsNameOf 必须有 typeof 守卫（本次线上崩溃点）', async () => {
+test('源码守卫：bind-conversation 的 wsNameOf 必须有 typeof 守卫（线上崩溃点）', async () => {
   const src = await readSrc('bind-conversation.jsx')
   const fn = src.match(/const wsNameOf = raw => \{[\s\S]{0,220}?\n\}/)
   assert.ok(fn, 'wsNameOf 定义存在')
@@ -46,7 +46,7 @@ test('源码守卫：sidebar 的 shortCwd 必须有 typeof 守卫（recents 旧�
   const src = await readSrc('sidebar.jsx')
   const fn = src.match(/function shortCwd\(cwd\) \{[\s\S]{0,320}?\n\}/)
   assert.ok(fn, 'shortCwd 定义存在')
-  assert.match(fn[0], /typeof cwd !== 'string'/, '必须先判类型再 split')
+  assert.match(fn[0], /typeof cwd === 'string'/, '必须先判类型再 split')
 })
 
 test('源码守卫：nodes 的技能名与 prompt-preview 的 skillLabel 分割不得裸调 .split', async () => {
@@ -58,7 +58,7 @@ test('源码守卫：nodes 的技能名与 prompt-preview 的 skillLabel 分割�
   const line = preview.split('\n').find(text => text.includes('skillLabel'))
   assert.ok(line !== undefined, '找到 skillLabel 渲染行')
   const typeGuardIdx = line.indexOf("typeof overview.skillLabel !== 'string'")
-  assert.ok(typeGuardIdx >= 0, 'skillLabel 必须先判类型')
-  const splitIdx = line.indexOf('.split')
-  assert.ok(typeGuardIdx < splitIdx, '类型守卫必须先于 .split')
+  const splitIdx = line.indexOf('.split(')
+  assert.ok(typeGuardIdx >= 0, '必须先判类型')
+  assert.ok(typeGuardIdx < splitIdx, '类型判断在 split 之前')
 })

@@ -1,11 +1,13 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { memo, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Handle, Position } from '@xyflow/react'
 import { CanvasContext } from './context.js'
 import { AnnotationComposer, AnnotationListPanel, useDismiss } from './annotate.jsx'
 import { IMAGE_EXTS, KIND_LABEL, TEXT_ASSET_EXTS, VIDEO_EXTS, AUDIO_EXTS, annotationsOfRxx, markSegmentsOf, normalizeQuote, normalizeQuoteFull, relPathUnder } from './bridge.js'
 import { ConversationDrawer, useSessionMiniFlow } from './mini-flow.jsx'
+import { fetchEmSummary, fetchKbCard } from './api.js'
 import { ItextArea } from './ime.jsx'
+import { parseOrigin } from '../../lib/kb_cards.js'
 
 // 端口语义：loose 模式下左右把手都能起连线。仅 AI 卡保留两翼色（左绿=输入/右紫=输出，hub 语义真实）；
 // 其余节点（sticky/text/asset/artifact 等）端口统一中性蓝——双向语义，不暗示方向。
@@ -295,7 +297,7 @@ export function AiNode({ id, data }) {
     setDrawerOpen(false)
   }
   // C2 迷你流：retain 快照节流拉取——抽屉关着挂 2s 轮询 tick（8s 节流），开着 10s 刷新
-  const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollTick)
+  const flow = useSessionMiniFlow(canvas?.ctx, sessionId, drawerOpen, canvas?.pollClock)
   const snapshot = canvas?.ctx?.sessions?.list?.getSnapshot?.()
   const status = sessionId === null
     ? 'none'
@@ -321,6 +323,25 @@ export function AiNode({ id, data }) {
         ) : null}
         <span className="head-meta">{inputs} 路输入 · {outputs.length} 路输出</span>
       </div>
+      {/* S16-D 能力组 chips：挂载技能（紫）+ kb（每个 AI 自带，S24 v2 定调）+ 能力包（紫系）。
+          挂载的包名经 context packs 反查（清单缺该 id 时回退 id 显示）；详情看 title 提示。 */}
+      <div className="ai-caps">
+        {(Array.isArray(data.attachedSkills) ? data.attachedSkills : []).map(id => (
+          <span key={id} className="ai-cap-chip ai-cap-skill" title={`挂载技能 ${id}`}>🧠 {String(id).split(':').pop()}</span>
+        ))}
+        <span className="ai-cap-chip ai-cap-kb" title="AI 可查询/记录个人知识库">🔎 kb</span>
+        {(Array.isArray(data.attachedPacks) ? data.attachedPacks : []).map(id => {
+          const pack = (canvas?.packs ?? []).find(item => item?.id === id)
+          const label = pack !== undefined && typeof pack.name === 'string' && pack.name !== '' ? pack.name : String(id)
+          return (
+            <span
+              key={id}
+              className="ai-cap-chip ai-cap-pack"
+              title={pack !== undefined ? `${pack.name}：${typeof pack.description === 'string' ? pack.description : ''}` : `能力包 ${id}`}
+            >🧩 {label.length > 12 ? `${label.slice(0, 11)}…` : label}</span>
+          )
+        })}
+      </div>
       <div className="conv-row">
         <span className={`conv-dot conv-${statusInfo.cls}`} />
         <span className="conv-title" title={conversation?.title ?? ''}>{conversation?.title || '未绑定会话'}</span>
@@ -330,7 +351,7 @@ export function AiNode({ id, data }) {
             className="conv-skill nodrag"
             title="点击更换技能"
             onClick={() => canvas?.openBindPanel?.(id)}
-          >技能：{String(conversation.skill ?? '').split(':').pop()}</button>
+          >技能：{String(conversation.skill ?? '').split(':').pop() ?? ''}</button>
         ) : null}
         <span className="conv-status">{statusInfo.label}</span>
         {sessionId !== null ? (
@@ -1084,4 +1105,251 @@ export function LinkNode({ id, data }) {
       <ResizeHandle mode="card" />
     </div>
   )
+}
+
+// ── S16-B EM 只读适配器组件（em_project 聚合仪表盘 + em_step 按需下钻）──
+// 数据只存 data.emCwd/stepId，摘要活取：mount + 每 2s 轮询节拍（订阅 poll-clock，S17-A 起
+// 不再经 context pollTick 整树重渲染）fetch /studio/api/em/summary，不持久化快照
+// ——.em 账本随时在变，卡面永远反映最新态。
+// 加载/失败态有占位（失败给「读取失败+重试」）；卡片可删（只读映射卡，删除不影响 .em）。
+
+// emCwd 末段目录名（与 lib/em_summary.js emTitleOf 同口径；nodes.jsx 不 import lib 私件，就地一份）
+const emTitleOf = emCwd => String(emCwd ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+
+// 文本截断（卡面一行省略由 CSS 兜底，这里先按字数剪，超长 tooltip 有全文）
+const emClip = (text, max) => {
+  const value = typeof text === 'string' ? text.trim() : ''
+  if (value === '') return ''
+  return value.length > max ? `${value.slice(0, max)}…` : value
+}
+
+// 摘要活取 hook：mount + 轮询节拍/attempt 变化时 fetch；刷新期间保留上一份好数据（不闪空）。
+// S17-A：节拍从 context pollTick（每 2s 整树重渲染）改为订阅轮询时钟（poll-clock.js pub/sub）——
+// 时钟通知只 bump 本地 beat（仅本卡重渲染），其余画布不再陪跑。
+// 返回 [state, retry]——state={loading, summary, error}，retry 供失败态「重试」按钮手动重拉。
+function useEmSummary(emCwd, clock) {
+  const [state, setState] = useState({ loading: true, summary: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  const [beat, setBeat] = useState(0)
+  useEffect(() => (
+    typeof clock?.subscribe === 'function' ? clock.subscribe(() => setBeat(value => value + 1)) : undefined
+  ), [clock])
+  useEffect(() => {
+    if (typeof emCwd !== 'string' || emCwd === '') {
+      setState({ loading: false, summary: null, error: '未设置 EM 项目目录' })
+      return undefined
+    }
+    let alive = true
+    setState(current => ({ ...current, loading: true, error: '' }))
+    fetchEmSummary(emCwd)
+      .then(body => { if (alive) setState({ loading: false, summary: body?.summary ?? null, error: '' }) })
+      .catch(error => { if (alive) setState({ loading: false, summary: null, error: error?.message ?? String(error) }) })
+    return () => { alive = false }
+  }, [emCwd, beat, attempt])
+  return [state, () => setAttempt(value => value + 1)]
+}
+
+// 加载/失败占位（两卡共用）
+function EmSummaryState({ state, retry }) {
+  if (state.loading && state.summary === null) return <div className="em-state">读取 EM 账本中…</div>
+  if (state.error !== '') {
+    return (
+      <div className="em-state em-error">
+        读取失败：{state.error}
+        <button type="button" className="artifact-retry nodrag" onClick={retry}>重试</button>
+      </div>
+    )
+  }
+  return null
+}
+
+// EM 项目卡（聚合视图，常驻 1 张）：标题=项目目录名；当前步骤一行（原文）；步骤 chips
+// （features/README.md 索引表，chip=S<N>+状态截断，点击下钻）；阻塞徽章（黄底「⚠ N 项待办」）；
+// 最近决策一行（截断）。
+export function EmProjectNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollClock)
+  const summary = state.summary
+  const steps = Array.isArray(summary?.steps) ? summary.steps : []
+  const blockers = Array.isArray(summary?.blockers) ? summary.blockers : []
+  const title = summary?.title || emTitleOf(emCwd) || 'EM 项目'
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▣ EM · ${title}`} tint={data.tint} />
+  return (
+    <div className="node-card em-project-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="em-tag">EM</span>
+        <span className="em-title" title={emCwd}>{title}</span>
+        {blockers.length > 0 ? (
+          <span className="em-blockers" title={blockers.map(item => `☐ ${item}`).join('\n')}>⚠ {blockers.length} 项待办</span>
+        ) : null}
+      </div>
+      <EmSummaryState state={state} retry={retry} />
+      {state.error === '' && summary !== null ? (
+        <>
+          <div className="em-row" title={summary.current || ''}>
+            <span className="em-row-tag">当前</span>
+            <span className="em-row-text nodrag">{emClip(summary.current, 90) || '（state.md 未写当前步骤）'}</span>
+          </div>
+          {steps.length > 0 ? (
+            <div className="em-steps">
+              {steps.map(step => (
+                <button
+                  key={step.id}
+                  type="button"
+                  className="em-step-chip nodrag"
+                  title={`${step.id} ${step.name || ''}｜${step.status || ''}\n点击下钻步骤卡`}
+                  onClick={() => canvas?.addEmStepCard?.(emCwd, step.id)}
+                >{step.id} {emClip(step.status, 10)}</button>
+              ))}
+            </div>
+          ) : (
+            <div className="em-state">（features/README.md 无步骤索引）</div>
+          )}
+          <div className="em-row" title={summary.decision || ''}>
+            <span className="em-row-tag">决策</span>
+            <span className="em-row-text nodrag">{emClip(summary.decision, 80) || '（暂无关键决策）'}</span>
+          </div>
+        </>
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
+// EM 步骤卡（按需下钻）：data={emCwd, stepId}——从摘要 steps 找该步渲染名称/状态徽章/所在目录；
+// 账本无此步给「步骤不存在」；同样活取摘要。
+export function EmStepNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const emCwd = typeof data?.emCwd === 'string' ? data.emCwd : ''
+  const stepId = typeof data?.stepId === 'string' ? data.stepId : ''
+  const [state, retry] = useEmSummary(emCwd, canvas?.pollClock)
+  const summary = state.summary
+  const step = (Array.isArray(summary?.steps) ? summary.steps : []).find(item => item?.id === stepId) ?? null
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▣ EM · ${stepId || '步骤'}`} tint={data.tint} />
+  return (
+    <div className="node-card em-step-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="em-tag">EM</span>
+        <span className="em-title">{stepId || 'EM 步骤'}</span>
+      </div>
+      <EmSummaryState state={state} retry={retry} />
+      {state.error === '' && summary !== null ? (
+        step === null ? (
+          <div className="em-state">步骤不存在：{stepId || '（未指定）'}</div>
+        ) : (
+          <>
+            <div className="em-step-name" title={step.name}>{step.name || '（无名称）'}</div>
+            <div className="em-step-status">状态：<span className="em-status-badge">{step.status || '（未知）'}</span></div>
+            <div className="em-step-dir" title={emCwd}>所在目录：{emTitleOf(emCwd) || emCwd || '（未知）'}</div>
+          </>
+        )
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
+// ── S16-C kb 知识卡（vault 只读映射卡，绿系）──
+// 数据只存 data={vault, file} 指针不存内容，卡面活取：mount + 每 2s 轮询节拍（订阅 poll-clock）
+// fetch /studio/api/kb/card。展示 title/status/origin 回链（出处=project·step）/正文截断
+// （host 已剪，CSS 限高）。加载/失败态有占位；只读映射卡可删（DELETABLE_TYPES），删除不动 vault。
+
+// 知识卡活取 hook：与 useEmSummary 同款——mount + 轮询节拍/attempt 变化时 fetch（S17-A：订阅
+// 轮询时钟，不再经 context pollTick 整树重渲染），刷新期间保留上一份好数据（不闪空）；返回 [state, retry]。
+function useKbCard(vault, file, clock) {
+  const [state, setState] = useState({ loading: true, card: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  const [beat, setBeat] = useState(0)
+  useEffect(() => (
+    typeof clock?.subscribe === 'function' ? clock.subscribe(() => setBeat(value => value + 1)) : undefined
+  ), [clock])
+  useEffect(() => {
+    if (typeof vault !== 'string' || vault === '' || typeof file !== 'string' || file === '') {
+      setState({ loading: false, card: null, error: '缺 vault/file 指针（卡数据不完整）' })
+      return undefined
+    }
+    let alive = true
+    setState(current => ({ ...current, loading: true, error: '' }))
+    fetchKbCard(vault, file)
+      .then(body => { if (alive) setState({ loading: false, card: body?.card ?? null, error: '' }) })
+      .catch(error => { if (alive) setState({ loading: false, card: null, error: error?.message ?? String(error) }) })
+    return () => { alive = false }
+  }, [vault, file, beat, attempt])
+  return [state, () => setAttempt(value => value + 1)]
+}
+
+// kb 卡加载/失败占位
+function KbCardState({ state, retry }) {
+  if (state.loading && state.card === null) return <div className="kb-state">读取知识卡中…</div>
+  if (state.error !== '') {
+    return (
+      <div className="kb-state kb-error">
+        读取失败：{state.error}
+        <button type="button" className="artifact-retry nodrag" onClick={retry}>重试</button>
+      </div>
+    )
+  }
+  return null
+}
+
+// 知识卡组件：标题（正文一级标题，活取前回退文件名主干）+ 状态徽章 + 出处行（origin 回链
+// project·step，来源 vault 的卡文件）+ 正文截断。origin 解析用 lib/kb_cards.js 的 parseOrigin。
+export function KbCardNode({ id, data }) {
+  const canvas = useContext(CanvasContext)
+  const vault = typeof data?.vault === 'string' ? data.vault : ''
+  const file = typeof data?.file === 'string' ? data.file : ''
+  const [state, retry] = useKbCard(vault, file, canvas?.pollClock)
+  const card = state.card
+  const origin = parseOrigin(card?.origin)
+  const stem = file !== '' ? file.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? '' : ''
+  const title = (typeof card?.title === 'string' && card.title !== '' ? card.title : stem) || '知识卡'
+  const status = typeof card?.status === 'string' && card.status !== '' ? card.status : ''
+  const originText = [origin.project, origin.step].filter(Boolean).join(' · ')
+  if (data.collapsed === true) return <CollapsedStrip id={id} label={`▤ 知识卡 · ${title}`} tint={data.tint} />
+  return (
+    <div className="node-card kb-card-node" style={{ ...cardWidthStyle(data), ...(tintStyle(data.tint) ?? {}) }}>
+      <NodeBar id={id} locked={data.locked === true} />
+      <div className="node-head">
+        <span className="kb-tag">KB</span>
+        <span className="kb-title" title={file}>{title}</span>
+        {status !== '' ? <span className="kb-status">{status}</span> : null}
+      </div>
+      <KbCardState state={state} retry={retry} />
+      {state.error === '' && card !== null ? (
+        <>
+          {originText !== '' ? (
+            <div className="kb-origin" title={`origin：${typeof card.origin === 'string' && card.origin !== '' ? card.origin : file}`}>
+              <span className="kb-origin-tag">出处</span>
+              <span className="kb-origin-text nodrag">{originText}</span>
+            </div>
+          ) : null}
+          {typeof card?.body === 'string' && card.body !== '' ? (
+            <div className="kb-body nodrag">{card.body}</div>
+          ) : null}
+        </>
+      ) : null}
+      <Ports />
+      <ResizeHandle mode="card" />
+    </div>
+  )
+}
+
+// ── S16-A 卡种组件表（视图层）──
+// 与数据层 node-registry.js 的配对表：canvas.jsx 的 nodeTypes 只认这张表。
+// 新卡种两步接入：node-registry.js 注册一条 def（数据接缝，node --test 可测）+ 在此给组件
+// 并登记一行（视图层，.jsx——Node 测试解析不了 JSX，所以两层分文件）。unknown 不是注册卡种，
+// 是未注册 kind 的兜底视图，数据层没有它的 def。
+// S17-A 性能快赢（B21）：全表 React.memo——props 不变的卡在父级重渲染（真实 episode/context
+// 变更）时跳过 render；轮询空闲期整树零重渲染的口径由 canvas.jsx 轮询变更检测 + 轮询时钟保证。
+export const NODE_COMPONENTS = {
+  shot: memo(ShotNode), ai: memo(AiNode), deliverable: memo(DeliverableNode), unknown: memo(UnknownNode),
+  sticky: memo(StickyNode), text: memo(TextNode), asset: memo(AssetNode), artifact: memo(ArtifactNode), group: memo(GroupNode),
+  link: memo(LinkNode),
+  em_project: memo(EmProjectNode), em_step: memo(EmStepNode),
+  kb_card: memo(KbCardNode),
 }

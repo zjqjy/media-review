@@ -1,43 +1,49 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDismiss } from './annotate.jsx'
 import { readConversation, sessionMiniFlow, thisRoundMessages } from './bridge.js'
 import { computeDrawerPosition } from './anchor.js'
 
 // C2 卡上迷你流：数据通道=retain 快照（bridge.sessionMiniFlow / readConversation，retain-release 在桥内配对）。
-// 节流口径：抽屉关着时只刷状态行——挂画布现有 2s 轮询 tick（不另开 2s 定时器），retain 拉取 8s 节流；
-// 抽屉打开=打开即拉一次 + 10s 定时刷新。
+// 节流口径：抽屉关着时只刷状态行——挂画布轮询时钟（S17-A：pub/sub 订阅，不再经 context pollTick
+// 整树重渲染），retain 拉取 8s 节流；抽屉打开=打开即拉一次 + 10s 定时刷新。
 const POLL_CLOSED_MS = 8000
 const POLL_OPEN_MS = 10000
 
 // 迷你流 hook：返回 { running, failed, lastReply, lastPrompt, lastTurn } | null。
-export function useSessionMiniFlow(ctx, sessionId, open, pollTick) {
+// clock=画布轮询时钟（poll-clock.js createPollClock 实例，身份恒定）；抽屉关着时订阅它驱动拉取。
+export function useSessionMiniFlow(ctx, sessionId, open, clock) {
   const [flow, setFlow] = useState(null)
   const lastAtRef = useRef(0)
   const inflightRef = useRef(false)
+  const load = useCallback(async () => {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    if (inflightRef.current === true) return
+    if (Date.now() - lastAtRef.current < (open === true ? POLL_OPEN_MS : POLL_CLOSED_MS)) return
+    inflightRef.current = true
+    try {
+      const next = await sessionMiniFlow(ctx, sessionId)
+      lastAtRef.current = Date.now()
+      if (next !== null) setFlow(next)
+    } catch { /* 卡上迷你流失败静默，状态行走现有 2s 轮询 */ } finally {
+      inflightRef.current = false
+    }
+  }, [ctx, open, sessionId])
   useEffect(() => {
+    if (open !== true) return undefined
     if (typeof sessionId !== 'string' || sessionId === '') return undefined
-    const load = async () => {
-      if (inflightRef.current === true) return
-      if (Date.now() - lastAtRef.current < (open === true ? POLL_OPEN_MS : POLL_CLOSED_MS)) return
-      inflightRef.current = true
-      try {
-        const next = await sessionMiniFlow(ctx, sessionId)
-        lastAtRef.current = Date.now()
-        if (next !== null) setFlow(next)
-      } catch { /* 卡上迷你流失败静默，状态行走现有 2s 轮询 */ } finally {
-        inflightRef.current = false
-      }
-    }
-    if (open === true) {
-      lastAtRef.current = 0 // 打开抽屉立即拉一次
-      load()
-      const timer = setInterval(load, POLL_OPEN_MS)
-      return () => clearInterval(timer)
-    }
-    load() // 抽屉关着：由 2s 轮询 tick 驱动，桥拉取内部 8s 节流
-    return undefined
-  }, [ctx, open, pollTick, sessionId])
+    lastAtRef.current = 0 // 打开抽屉立即拉一次
+    load()
+    const timer = setInterval(load, POLL_OPEN_MS)
+    return () => clearInterval(timer)
+  }, [load, open, sessionId])
+  useEffect(() => {
+    // 抽屉关着：挂轮询时钟（挂上先拉一次，保持原 pollTick 依赖 effect 的首跑口径；8s 节流在 load 内）
+    if (open === true) return undefined
+    if (typeof clock?.subscribe !== 'function') return undefined
+    load()
+    return clock.subscribe(() => load())
+  }, [clock, load, open])
   return flow
 }
 

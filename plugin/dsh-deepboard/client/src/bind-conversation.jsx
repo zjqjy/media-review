@@ -10,6 +10,8 @@ const cwdOf = row => {
   const raw = row?.cwd ?? row?.header?.cwd
   return typeof raw === 'string' ? raw : ''
 }
+// 路径末段工作区名。防御：非字符串（null/undefined/数字）一律当空——projectCwd 未打开项目时是
+// null，早先只判了 '' 导致 null.split 抛 TypeError 把整个工作台打崩（真实线上崩溃）。
 const wsNameOf = raw => {
   if (typeof raw !== 'string' || raw === '') return '其他'
   const parts = raw.split(/[\\/]+/).filter(Boolean)

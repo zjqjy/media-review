@@ -1,4 +1,4 @@
-# Studio canvas (dsh-deepboard)
+# 画布工作台（dsh-deepboard）
 
 A persistent infinite-canvas workbench for one-video production: transcripts become shot cards, humans annotate, AI processes, artifacts land and wire themselves — no window switching.
 
@@ -16,7 +16,7 @@ A persistent infinite-canvas workbench for one-video production: transcripts bec
 - **Clipboard paste**: screenshot/file Ctrl+V → archived under `01_素材/剪贴板/` as an asset card; URL → live web-preview card; plain text → sticky note
 - **Live web/HTML rendering**: web link cards and HTML artifacts render inline (some sites forbid framing — use the in-card browser button)
 - **Image cards are height-capped**; click for the full-size overlay
-- **Update notices**: the canvas checks the official npm registry for newer versions and shows a banner (updates are confirmed in the Plugins panel)
+- **Update notices**: the canvas checks the private registry for newer versions and shows a banner (updates are confirmed in the Plugins panel)
 - **Right-click menu**: lock / tint / collapse / promote / organize / diff with previous version / rollback
 
 ## Keys
@@ -39,15 +39,6 @@ A persistent infinite-canvas workbench for one-video production: transcripts bec
 - **Does uninstall/update lose data** → no. Project data lives in `<project>/.studio/`, separate from the plugin
 
 ## Changelog
-
-### v0.4.0 (2026-12-02)
-
-**Renamed and moved to the official npm registry** (the install no longer needs a custom registry):
-
-- **Package renamed `dsh-studio` → `dsh-deepboard`**: the public `dsh-studio` name belongs to an unrelated third-party placeholder; this project now owns `dsh-deepboard` and publishes under it from v0.4.0
-- **Install from the default registry**: type `dsh-deepboard` in the Plugins panel; npmmirror mirrors it automatically for users in China. Update checks now query the official npm packument instead of a private registry
-- **Internal identifiers stay compatible**: data still lives in `.studio/`, HTTP routes stay `/studio/api`, tool names stay `studio_*`, and the UI label is still "Workbench" — upgrading migrates no data and changes no habits
-- **Local UI state resets once**: the localStorage prefix follows the package name (`dsh-deepboard.*`) for clipboard, recents, sidebar collapse, and switch position. Canvas and transcript data are untouched
 
 ### v0.3.0 (2026-11-29)
 

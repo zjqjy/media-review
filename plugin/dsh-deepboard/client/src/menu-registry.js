@@ -203,6 +203,7 @@ const PANE_MENU = [
   { id: 'paste', label: '粘贴', disabled: env => env.pasteReady !== true, title: env => (env.pasteReady === true ? '把剪贴板里的卡粘贴到鼠标位置' : '剪贴板是空的：先复制一张卡') },
   { id: 'new-sticky', label: '新建便签' },
   { id: 'new-text', label: '新建文本' },
+  { id: 'new-link', label: '新建网页卡', title: '粘贴 http(s) 链接，画布内实时预览' },
   { id: 'new-ai', label: '新建 AI 处理器' },
 ]
 

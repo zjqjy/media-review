@@ -1,6 +1,8 @@
 // 产物落位引擎（红线：AI 不算几何，坐标一律由 host 读 canvas 节点计算）。
 export const NODE_WIDTHS = {
   shot: 320, ai: 360, sticky: 220, text: 260, asset: 240, deliverable: 260, unknown: 200, artifact: 260, group: 320,
+  // S16-B EM 只读适配卡：项目卡=聚合仪表盘（340），步骤卡=下钻详情（260）
+  em_project: 340, em_step: 260,
   // S15 网页链接卡补录（B10：此前缺 link，落位碰撞按 320 兜底不精确）
   link: 300,
 }

@@ -24,9 +24,13 @@ async function call(api, method, url, body) {
 }
 
 // import-asset 只做文件复制，不需要 episode 初始化；cwd 显式传入走 assertProjectDir。
+// S17-E' 起目录按项目性质分流（媒体→01_素材/，中性裸画布→文件/）——本文件测的是媒体项目
+// 归档路径，fixture 落 .studio/episode.json 媒体指纹显式标成媒体项目（中性分流见 any_file_import.test.js）。
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-deepboard-import-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, '.studio'), { recursive: true })
+  await writeFile(join(dir, '.studio', 'episode.json'), '{"version":1}', 'utf8')
   const external = await mkdtemp(join(tmpdir(), 'dsh-deepboard-src-'))
   t.after(() => rm(external, { recursive: true, force: true }))
   const { registered, ctx } = fakeCtx({ sessions: [{ id: 's1', header: { cwd: dir } }] })
