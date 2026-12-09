@@ -1,0 +1,59 @@
+{
+  "name": "dsh-deepboard",
+  "version": "0.3.18-dev.9",
+  "description": "自媒体一条视频的常驻无限画布工作台：人批注、会话干活、零切换。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./dist/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client",
+    "dist",
+    "lib",
+    "docs",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node --check index.js && node --check lib/episode.js && node --check lib/stage_packs.js && node --check lib/script_md.js && node --check lib/script_ops.js && node --check lib/diff.js && node --check lib/bootstrap.js && node --check lib/artifacts.js && node --check lib/artifact_kind.js && node --check lib/asset_organizer.js && node --check lib/em_summary.js && node --check lib/kb_cards.js && node --check lib/kb_vault.js && node --check lib/pack_manifest.js && node --check lib/pack_binding.js && node --check lib/workflow_packs.js && node --check lib/pack_stages.js && node --check lib/theme.js && node --check lib/packs.js && node --check lib/pick_directory.js && node --check lib/pick_file.js && vite build",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "sessions",
+        "workspaces",
+        "uiWorkspace",
+        "uiConversation"
+      ],
+      "immediately": false
+    }
+  }
+}
